@@ -1,0 +1,11 @@
+Welcome to Manticore Asset Engine 1.0.0 — your private, offline inventory manager.
+
+• Organize Buildings → Rooms → Boxes → Items
+• Map rooms on a building floor plan and place boxes
+• Generate & scan QR codes for every box
+• Print labels (any thermal size) or export PDF/PNG
+• Snap item photos with background removal
+• Auto-valuation + insurance-ready PDF report
+• Full backup/restore and CSV export
+
+100% local — no account, no tracking.

@@ -1,0 +1,210 @@
+import { useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { db } from '@/db/database'
+import { buildingsRepo, roomsRepo } from '@/db/repositories'
+import type { Rect } from '@/types'
+import { TopBar } from '@/components/layout/TopBar'
+import { Button } from '@/components/ui/Button'
+import { Card } from '@/components/ui/Card'
+import { Modal } from '@/components/ui/Modal'
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { PageLoader } from '@/components/ui/Spinner'
+import {
+  ChevronRightIcon,
+  EditIcon,
+  PlusIcon,
+  RoomsIcon,
+  TrashIcon,
+} from '@/components/ui/Icon'
+import { BuildingMap } from './BuildingMap'
+import { autoTileRect } from './layout'
+
+export function BuildingDetailPage() {
+  const { buildingId } = useParams()
+  const navigate = useNavigate()
+  const [addOpen, setAddOpen] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+
+  const building = useLiveQuery(
+    () => (buildingId ? buildingsRepo.get(buildingId) : undefined),
+    [buildingId],
+  )
+  const rooms = useLiveQuery(
+    () => (buildingId ? roomsRepo.listByBuilding(buildingId) : []),
+    [buildingId],
+  )
+  const allRooms = useLiveQuery(() => db.rooms.toArray())
+  const boxes = useLiveQuery(() => db.boxes.toArray())
+
+  if (building === undefined || rooms === undefined) return <PageLoader />
+  if (!building) {
+    return (
+      <>
+        <TopBar title="Building" back />
+        <p className="p-6 text-center text-slate-500">Building not found.</p>
+      </>
+    )
+  }
+
+  const sortedRooms = [...rooms].sort((a, b) => a.name.localeCompare(b.name))
+  const unassigned = (allRooms ?? []).filter((r) => !r.buildingId)
+
+  const handleMoveRoom = (roomId: string, rect: Rect) => {
+    roomsRepo.setBuildingRect(roomId, rect)
+  }
+
+  const attach = async (roomId: string) => {
+    await roomsRepo.assignBuilding(roomId, building.id, autoTileRect(rooms.length))
+    setAddOpen(false)
+  }
+
+  const handleDelete = async () => {
+    await buildingsRepo.remove(building.id)
+    navigate('/buildings', { replace: true })
+  }
+
+  const boxCount = boxes?.filter(
+    (b) => b.roomId && rooms.some((r) => r.id === b.roomId),
+  ).length
+
+  return (
+    <>
+      <TopBar
+        title={building.name}
+        subtitle={`${rooms.length} room${rooms.length === 1 ? '' : 's'}${
+          boxCount ? ` · ${boxCount} box${boxCount === 1 ? '' : 'es'}` : ''
+        }`}
+        back
+        actions={
+          <button
+            type="button"
+            aria-label="Edit building"
+            onClick={() => navigate(`/buildings/${building.id}/edit`)}
+            className="flex h-10 w-10 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100 active:bg-slate-200"
+          >
+            <EditIcon />
+          </button>
+        }
+      />
+
+      <div className="flex flex-col gap-5 p-4">
+        {rooms.length === 0 ? (
+          <Card className="flex flex-col items-center gap-3 p-6 text-center">
+            <RoomsIcon className="text-slate-300" width={32} height={32} />
+            <p className="text-sm text-slate-500">
+              No rooms here yet. Add rooms to lay out this building.
+            </p>
+          </Card>
+        ) : (
+          <>
+            <BuildingMap
+              building={building}
+              rooms={rooms}
+              boxes={boxes ?? []}
+              onMoveRoom={handleMoveRoom}
+              onTapRoom={(id) => navigate(`/rooms/${id}`)}
+              onTapBox={(id) => navigate(`/boxes/${id}`)}
+            />
+            <p className="-mt-2 text-center text-xs text-slate-400">
+              Drag rooms to arrange them · drag a corner to resize · tap a room or
+              box to open it
+            </p>
+          </>
+        )}
+
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold tracking-wide text-slate-500 uppercase">
+            Rooms
+          </h2>
+          <Button
+            size="sm"
+            variant="secondary"
+            leftIcon={<PlusIcon width={16} height={16} />}
+            onClick={() => setAddOpen(true)}
+          >
+            Add room
+          </Button>
+        </div>
+
+        {sortedRooms.map((room) => (
+          <Link key={room.id} to={`/rooms/${room.id}`}>
+            <Card className="flex items-center gap-4 p-4 transition-colors active:bg-surface-muted">
+              <span
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white"
+                style={{ backgroundColor: room.color }}
+              >
+                <RoomsIcon width={20} height={20} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-medium text-slate-900">{room.name}</p>
+                <p className="truncate text-sm text-slate-500">
+                  {(() => {
+                    const n = boxes?.filter((b) => b.roomId === room.id).length ?? 0
+                    return `${n} box${n === 1 ? '' : 'es'}`
+                  })()}
+                </p>
+              </div>
+              <ChevronRightIcon className="shrink-0 text-slate-300" />
+            </Card>
+          </Link>
+        ))}
+
+        <Button
+          variant="ghost"
+          className="text-red-600"
+          leftIcon={<TrashIcon width={18} height={18} />}
+          onClick={() => setConfirmDelete(true)}
+        >
+          Delete building
+        </Button>
+      </div>
+
+      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add room">
+        <div className="flex flex-col gap-3">
+          <Button
+            block
+            leftIcon={<PlusIcon width={18} height={18} />}
+            onClick={() => navigate(`/rooms/new?building=${building.id}`)}
+          >
+            Create new room
+          </Button>
+          {unassigned.length > 0 && (
+            <>
+              <p className="pt-1 text-xs font-semibold tracking-wide text-slate-400 uppercase">
+                Attach existing room
+              </p>
+              {unassigned.map((room) => (
+                <button
+                  key={room.id}
+                  type="button"
+                  onClick={() => attach(room.id)}
+                  className="flex items-center gap-3 rounded-xl border border-border bg-white p-3 text-left active:bg-surface-muted"
+                >
+                  <span
+                    className="h-8 w-8 shrink-0 rounded-lg"
+                    style={{ backgroundColor: room.color }}
+                  />
+                  <span className="flex-1 truncate font-medium text-slate-800">
+                    {room.name}
+                  </span>
+                  <PlusIcon width={18} height={18} className="text-slate-400" />
+                </button>
+              ))}
+            </>
+          )}
+        </div>
+      </Modal>
+
+      <ConfirmDialog
+        open={confirmDelete}
+        title="Delete building?"
+        message="The building will be removed. Its rooms and boxes are kept and simply detached from the building."
+        confirmLabel="Delete building"
+        destructive
+        onConfirm={handleDelete}
+        onCancel={() => setConfirmDelete(false)}
+      />
+    </>
+  )
+}

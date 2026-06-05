@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>Manticore Asset Engine — Spatial Mapping</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #0a0a0f; font-family: "JetBrains Mono", ui-monospace, monospace; touch-action: none; -webkit-tap-highlight-color: transparent; }
+    canvas { display: block; width: 100%; height: 100%; }
+    #telemetry-overlay { position: fixed; top: 12px; left: 12px; right: 12px; max-width: 420px; z-index: 1000; pointer-events: none; background: rgba(8, 10, 18, 0.82); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 6px; padding: 10px 12px; backdrop-filter: blur(8px); box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45); }
+    #telemetry-overlay .header { font-size: 10px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: #38bdf8; margin-bottom: 8px; }
+    #telemetry-overlay .status { font-size: 11px; color: rgba(255, 255, 255, 0.55); margin-bottom: 8px; line-height: 1.4; }
+    #telemetry-overlay .log { font-size: 11px; line-height: 1.55; color: #e2e8f0; max-height: 38vh; overflow-y: auto; }
+    #telemetry-overlay .log-entry { border-left: 2px solid #38bdf8; padding-left: 8px; margin-bottom: 6px; }
+    #telemetry-overlay .log-entry .vec { color: #38bdf8; font-weight: 600; }
+    #telemetry-overlay .log-entry .meta { color: rgba(255, 255, 255, 0.4); font-size: 10px; }
+    #telemetry-overlay .empty { color: rgba(255, 255, 255, 0.35); font-style: italic; }
+  </style>
+  <script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.172.0/examples/jsm/" } }
+  </script>
+</head>
+<body>
+  <div id="telemetry-overlay">
+    <div class="header">Manticore · Local Grid Telemetry</div>
+    <div class="status" id="session-status">Awaiting WebXR AR session…</div>
+    <div class="log" id="telemetry-log"><div class="empty">Tap a surface to emit anchor vectors.</div></div>
+  </div>
+  <script type="module">
+    import * as THREE from "three";
+    import { ARButton } from "three/addons/webxr/ARButton.js";
+    const ANCHOR_COLOR = 0x38bdf8, ANCHOR_SIZE = 0.08, MAX_LOG = 48;
+    class TelemetryOverlay {
+      constructor(s, l) { this.statusEl = s; this.logEl = l; this.records = []; }
+      setStatus(m) { this.statusEl.textContent = m; }
+      emit(i, p) {
+        this.records.unshift({ index: i, position: p, timestamp: performance.now() });
+        if (this.records.length > MAX_LOG) this.records.length = MAX_LOG;
+        this.logEl.innerHTML = this.records.length ? this.records.map(r => `<div class="log-entry"><div class="meta">#${r.index}</div><div><span class="vec">X</span> ${r.position.x.toFixed(4)} <span class="vec">Y</span> ${r.position.y.toFixed(4)} <span class="vec">Z</span> ${r.position.z.toFixed(4)}</div></div>`).join("") : `<div class="empty">Tap a surface to emit anchor vectors.</div>`;
+        console.log(`[Manticore:Grid] anchor#${i} → X:${p.x.toFixed(4)} Y:${p.y.toFixed(4)} Z:${p.z.toFixed(4)}`);
+      }
+    }
+    class SpatialAnchorTracker {
+      constructor(scene, t) {
+        this.t = t; this.root = new THREE.Group(); scene.add(this.root); this.count = 0;
+        this.geo = new THREE.BoxGeometry(ANCHOR_SIZE, ANCHOR_SIZE, ANCHOR_SIZE);
+        this.mat = new THREE.MeshStandardMaterial({ color: ANCHOR_COLOR, emissive: ANCHOR_COLOR, emissiveIntensity: 0.25 });
+      }
+      place(m) {
+        const mesh = new THREE.Mesh(this.geo, this.mat); mesh.matrixAutoUpdate = false; mesh.matrix.copy(m);
+        const p = new THREE.Vector3().setFromMatrixPosition(m); this.root.add(mesh); this.count++; this.t.emit(this.count, { x: p.x, y: p.y, z: p.z });
+      }
+    }
+    class SpatialEngine {
+      constructor() {
+        this.telemetry = new TelemetryOverlay(document.getElementById("session-status"), document.getElementById("telemetry-log"));
+        this.scene = new THREE.Scene();
+        this.camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.01, 20);
+        this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        this.renderer.setPixelRatio(devicePixelRatio); this.renderer.setSize(innerWidth, innerHeight); this.renderer.xr.enabled = true;
+        document.body.appendChild(this.renderer.domElement);
+        this.scene.add(new THREE.HemisphereLight(0xffffff, 0x1a2030, 1.1));
+        this.tracker = new SpatialAnchorTracker(this.scene, this.telemetry);
+        this.refSpace = null; this.hitSource = null;
+        this.renderer.xr.addEventListener("sessionstart", async () => {
+          const s = this.renderer.xr.getSession(); if (!s) return;
+          try {
+            this.refSpace = await s.requestReferenceSpace("local-floor");
+            this.hitSource = await s.requestHitTestSourceForTransientInput({ profile: "generic-touchscreen", offsetRay: new XRRay() });
+            this.telemetry.setStatus("AR active · tap to anchor");
+          } catch (e) { this.telemetry.setStatus(`Session error: ${e.message}`); }
+          s.addEventListener("end", () => { this.refSpace = null; this.hitSource = null; });
+        });
+        document.body.appendChild(ARButton.createButton(this.renderer, { requiredFeatures: ["hit-test", "local-floor"] }));
+        this.renderer.setAnimationLoop((_, frame) => {
+          if (frame && this.hitSource && this.refSpace) {
+            for (const input of frame.getHitTestResultsForTransientInput(this.hitSource)) {
+              const hit = input.results[0]; if (!hit) continue;
+              const pose = hit.getPose(this.refSpace); if (!pose) continue;
+              this.tracker.place(new THREE.Matrix4().fromArray(pose.transform.matrix)); break;
+            }
+          }
+          this.renderer.render(this.scene, this.camera);
+        });
+      }
+    }
+    if (!("xr" in navigator)) document.getElementById("session-status").textContent = "WebXR unavailable · use Chrome on ARCore Android";
+    else new SpatialEngine();
+  </script>
+</body>
+</html>
