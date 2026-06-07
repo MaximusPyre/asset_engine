@@ -1,17 +1,19 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { containersRepo } from '@/db/repositories'
+import { containersRepo, tagsRepo } from '@/db/repositories'
 import { TopBar } from '@/components/layout/TopBar'
 import { Button } from '@/components/ui/Button'
 import { TextField, TextAreaField } from '@/components/ui/Field'
 import { ColorPicker, DEFAULT_COLOR } from '@/components/ui/ColorPicker'
 import { PageLoader } from '@/components/ui/Spinner'
 import { cn } from '@/lib/cn'
+import { captureItemPhoto } from '@/lib/photo'
+import { useObjectUrl } from '@/lib/useObjectUrl'
 import { usePro } from '@/features/pro/ProContext'
 import { useCapacity } from '@/features/pro/useCapacity'
-import { CONTAINER_TYPES, defaultMobileFor } from './containerTypes'
+import { CONTAINER_TYPES, containerEmoji, defaultMobileFor } from './containerTypes'
 import { LocationPicker } from './LocationPicker'
-import type { ContainerType, LocationRef, LocationType } from '@/types'
+import type { ContainerType, LocationRef, LocationType, TagMaterial } from '@/types'
 
 export function ContainerFormPage() {
   const navigate = useNavigate()
@@ -20,6 +22,9 @@ export function ContainerFormPage() {
   const isEdit = Boolean(containerId)
   const { openPaywall } = usePro()
   const { atLimit } = useCapacity()
+  // When arriving from the tag claim flow, bind the tag to the new container.
+  const pendingTagCode = !containerId ? searchParams.get('tag') : null
+  const pendingTagMaterial = (searchParams.get('material') as TagMaterial | null) ?? undefined
 
   const [loading, setLoading] = useState(isEdit)
   const [saving, setSaving] = useState(false)
@@ -36,9 +41,23 @@ export function ContainerFormPage() {
     return null
   })
   const [color, setColor] = useState<string>(DEFAULT_COLOR)
+  const [photo, setPhoto] = useState<Blob | null>(null)
+  const [photoBusy, setPhotoBusy] = useState(false)
   const [error, setError] = useState<string>()
   // Track whether the user manually toggled mobility so type changes don't stomp it.
   const [mobileTouched, setMobileTouched] = useState(false)
+
+  const photoUrl = useObjectUrl(photo)
+
+  const choosePhoto = async () => {
+    setPhotoBusy(true)
+    try {
+      const blob = await captureItemPhoto()
+      if (blob) setPhoto(blob)
+    } finally {
+      setPhotoBusy(false)
+    }
+  }
 
   useEffect(() => {
     if (!containerId) return
@@ -52,6 +71,7 @@ export function ContainerFormPage() {
         setIsMobile(container.isMobile)
         setMobileTouched(true)
         setColor(container.color)
+        setPhoto(container.photo ?? null)
         if (container.parentType && container.parentId) {
           setLocation({ type: container.parentType, id: container.parentId })
         } else if (container.roomId) {
@@ -90,6 +110,7 @@ export function ContainerFormPage() {
         containerType,
         isMobile,
         color,
+        photo: photo ?? undefined,
       })
       // Apply location separately so cycle/normalisation rules run.
       if (location) {
@@ -120,8 +141,21 @@ export function ContainerFormPage() {
         parentId: location?.id,
         roomId: isRoom ? location?.id : undefined,
         color,
+        photo: photo ?? undefined,
         status: 'active',
       })
+      if (pendingTagCode) {
+        try {
+          await tagsRepo.claim({
+            code: pendingTagCode.toUpperCase(),
+            targetType: 'container',
+            targetId: container.id,
+            material: pendingTagMaterial,
+          })
+        } catch {
+          // Tag may have been claimed elsewhere; container is still created.
+        }
+      }
       navigate(`/containers/${container.id}`, { replace: true })
     }
   }
@@ -139,6 +173,12 @@ export function ContainerFormPage() {
     <>
       <TopBar title={isEdit ? 'Edit container' : 'New container'} back />
       <div className="flex flex-col gap-5 p-4">
+        {pendingTagCode && (
+          <div className="rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-700">
+            Tag <span className="font-mono font-semibold">{pendingTagCode.toUpperCase()}</span>{' '}
+            will be linked to this container once you create it.
+          </div>
+        )}
         <TextField
           label="Name"
           placeholder="e.g. Winter clothes, Tool bag"
@@ -150,6 +190,45 @@ export function ContainerFormPage() {
           error={error}
           autoFocus
         />
+
+        <div className="flex items-center gap-4">
+          <div
+            className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border"
+            style={{ backgroundColor: `${color}1a` }}
+          >
+            {photoUrl ? (
+              <img src={photoUrl} alt="Container" className="h-full w-full object-cover" />
+            ) : (
+              <span className="text-3xl leading-none">{containerEmoji(containerType)}</span>
+            )}
+          </div>
+          <div className="flex flex-1 flex-col gap-2">
+            <p className="text-xs text-slate-500">
+              A photo makes it easy to recognise — no tag needed.
+            </p>
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={photoBusy}
+                onClick={choosePhoto}
+              >
+                {photoBusy ? 'Opening…' : photo ? 'Replace photo' : 'Add photo'}
+              </Button>
+              {photo && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-red-600"
+                  disabled={photoBusy}
+                  onClick={() => setPhoto(null)}
+                >
+                  Clear
+                </Button>
+              )}
+            </div>
+          </div>
+        </div>
 
         <div className="flex flex-col gap-2">
           <span className="text-sm font-medium text-slate-700">Type</span>

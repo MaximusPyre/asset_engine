@@ -213,12 +213,7 @@ export function ContainersListPage() {
           {filtered.map((container) => (
             <Link key={container.id} to={`/containers/${container.id}`}>
               <Card className="flex items-center gap-4 p-4 transition-colors active:bg-surface-muted">
-                <span
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-xl"
-                  style={{ backgroundColor: `${container.color}1a` }}
-                >
-                  {containerEmoji(container.containerType)}
-                </span>
+                <RowAvatar container={container} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium text-slate-900">{container.label}</p>
                   <p className="truncate text-sm text-slate-500">
@@ -239,7 +234,7 @@ export function ContainersListPage() {
               placePath={pathFor(container.id)}
               itemCount={itemIndex?.counts[container.id] ?? 0}
               value={valuation?.byContainer[container.id] ?? 0}
-              photo={itemIndex?.photos[container.id]}
+              photo={container.photo ?? itemIndex?.photos[container.id]}
               withYou={isCarrying(container.id)}
             />
           ))}
@@ -249,12 +244,7 @@ export function ContainersListPage() {
           {filtered.map((container) => (
             <Link key={container.id} to={`/containers/${container.id}`}>
               <Card className="flex items-center gap-4 p-4 transition-colors active:bg-surface-muted">
-                <span
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-xl"
-                  style={{ backgroundColor: `${container.color}1a` }}
-                >
-                  {containerEmoji(container.containerType)}
-                </span>
+                <RowAvatar container={container} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium text-slate-900">{container.label}</p>
                   <div className="mt-0.5 flex items-center gap-2 text-sm text-slate-500">
@@ -309,6 +299,22 @@ function ViewToggle({
         )
       })}
     </div>
+  )
+}
+
+function RowAvatar({ container }: { container: Container }) {
+  const url = useObjectUrl(container.photo)
+  return (
+    <span
+      className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl text-xl"
+      style={{ backgroundColor: `${container.color}1a` }}
+    >
+      {url ? (
+        <img src={url} alt={container.label} className="h-full w-full object-cover" />
+      ) : (
+        containerEmoji(container.containerType)
+      )}
+    </span>
   )
 }
 

@@ -10,10 +10,10 @@
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
 
-        <!-- Pre-fetch the ML Kit barcode scanner module so the first scan is instant. -->
+        <!-- Pre-fetch ML Kit barcode + OCR (written-code) models so the first scan is instant. -->
         <meta-data
             android:name="com.google.mlkit.vision.DEPENDENCIES"
-            android:value="barcode_ui" />
+            android:value="barcode_ui,ocr" />
 
         <!-- AdMob application id. TEST id below: replace with your real
              ca-app-pub-XXXX~YYYY before publishing the production release. -->
@@ -52,6 +52,7 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.NFC" />
 
     <!-- Ads are disabled for the initial (ad-free) launch, so strip every
          advertising/measurement permission the AdMob SDK contributes. To enable
@@ -66,4 +67,5 @@
         tools:node="remove" />
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
 </manifest>

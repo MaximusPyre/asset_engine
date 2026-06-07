@@ -1,7 +1,7 @@
 {
   "name": "manticore-asset-engine",
   "private": true,
-  "version": "1.6.1",
+  "version": "1.9.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -19,8 +19,10 @@
     "@capacitor/core": "^8.4.0",
     "@capacitor/geolocation": "^8.2.0",
     "@capacitor/local-notifications": "^8.2.0",
+    "@capgo/capacitor-nfc": "^8.0.28",
     "@capgo/capacitor-printer": "^8.0.14",
     "@imgly/background-removal": "^1.7.0",
+    "@pantrist/capacitor-plugin-ml-kit-text-recognition": "^8.0.0",
     "capacitor-plugin-cdv-purchase": "^13.16.1",
     "dexie": "^4.4.3",
     "dexie-react-hooks": "^4.4.0",

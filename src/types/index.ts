@@ -139,6 +139,11 @@ export interface Container {
   x?: number
   y?: number
   color: string
+  /**
+   * Photo of the real container (box/bag/shelf), stored locally as an image
+   * blob. Gives tagless users a strong visual identity to recognise it by.
+   */
+  photo?: Blob
   status: ContainerStatus
   /** When this container was last moved to a new parent location. */
   lastMovedAt?: Timestamp
@@ -162,6 +167,48 @@ export interface ArrivalEvent {
 
 /** @deprecated Alias kept during the Box -> Container rebrand. Use `Container`. */
 export type Box = Container
+
+/**
+ * How a physical tag mounts to the real world. Drives the icon and the store's
+ * "ways to give physical things an identity" categories. (Legacy values
+ * `plastic`/`metal`/`plate` from earlier builds still render via a fallback.)
+ */
+export type TagMaterial =
+  | 'sticker'
+  | 'keychain'
+  | 'magnet'
+  | 'screw'
+  | 'ziptie'
+  | 'velcro'
+  | 'clip'
+  | 'hang'
+  | 'nfc'
+
+/** What a claimed physical tag points at. */
+export type TagTargetType = 'container' | 'item'
+
+export type TagStatus = 'active' | 'disabled'
+
+/**
+ * A physical Manticore tag (QR/NFC) bound to a container or item. Tags ship
+ * with unique unclaimed codes; scanning an unknown code starts the claim flow.
+ * A target may have multiple tags (e.g. lid + side of a toolbox).
+ */
+export interface Tag {
+  id: Id
+  /** Unique code printed on the physical tag, e.g. "MT-7Q3K9P". */
+  code: string
+  targetType: TagTargetType
+  targetId: Id
+  /** Material of the physical tag, when known. */
+  material?: TagMaterial
+  /** Short note about placement, e.g. "lid", "side". */
+  note?: string
+  status: TagStatus
+  claimedAt: Timestamp
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
 
 /** An inventory entry stored inside a box. */
 export interface Item {

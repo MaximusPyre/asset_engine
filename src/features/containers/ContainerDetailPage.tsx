@@ -22,7 +22,9 @@ import {
 import { formatDate, formatDateTime } from '@/lib/format'
 import { positionHint } from '@/lib/location'
 import { cn } from '@/lib/cn'
+import { useObjectUrl } from '@/lib/useObjectUrl'
 import { ItemsSection } from '@/features/items/ItemsSection'
+import { TagsSection } from '@/features/tags/TagsSection'
 import { movementSourceLabel } from '@/features/location/arrivalTracker'
 import { ContainerQrCard } from './ContainerQrCard'
 import { MoveContainerModal } from './MoveContainerModal'
@@ -119,12 +121,12 @@ export function ContainerDetailPage() {
 
       <div className="flex flex-col gap-5 p-4">
         <Card className="flex items-center gap-4 p-4">
-          <span
-            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-2xl"
-            style={{ backgroundColor: `${container.color}1a` }}
-          >
-            {containerEmoji(container.containerType)}
-          </span>
+          <ContainerAvatar
+            photo={container.photo}
+            emoji={containerEmoji(container.containerType)}
+            color={container.color}
+            label={container.label}
+          />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
               <Badge>{containerTypeLabel(container.containerType)}</Badge>
@@ -284,6 +286,8 @@ export function ContainerDetailPage() {
 
         <ItemsSection boxId={container.id} autoAddItem={autoAddItem} />
 
+        <TagsSection containerId={container.id} />
+
         <ContainerQrCard code={container.code} label={container.label} roomName={room?.name} />
 
         <Button
@@ -312,5 +316,31 @@ export function ContainerDetailPage() {
         onCancel={() => setConfirmDelete(false)}
       />
     </>
+  )
+}
+
+function ContainerAvatar({
+  photo,
+  emoji,
+  color,
+  label,
+}: {
+  photo?: Blob
+  emoji: string
+  color: string
+  label: string
+}) {
+  const url = useObjectUrl(photo)
+  return (
+    <span
+      className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl text-2xl"
+      style={{ backgroundColor: `${color}1a` }}
+    >
+      {url ? (
+        <img src={url} alt={label} className="h-full w-full object-cover" />
+      ) : (
+        emoji
+      )}
+    </span>
   )
 }

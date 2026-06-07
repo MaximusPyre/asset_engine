@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useNavigate } from 'react-router-dom'
 import { db } from '@/db/database'
+import { tagsRepo } from '@/db/repositories'
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
@@ -21,6 +22,23 @@ import {
 } from '@/components/ui/Icon'
 import { formatCurrency } from '@/lib/format'
 import { cn } from '@/lib/cn'
+import { useObjectUrl } from '@/lib/useObjectUrl'
+
+function CarriedAvatar({ container }: { container: Container }) {
+  const url = useObjectUrl(container.photo)
+  return (
+    <span
+      className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl text-xl"
+      style={{ backgroundColor: `${container.color}1a` }}
+    >
+      {url ? (
+        <img src={url} alt={container.label} className="h-full w-full object-cover" />
+      ) : (
+        containerEmoji(container.containerType)
+      )}
+    </span>
+  )
+}
 import { useValuation } from '@/features/valuation/useValuation'
 import { useCarrying } from '@/features/containers/carrying'
 import { containerEmoji } from '@/features/containers/containerTypes'
@@ -44,6 +62,7 @@ export function DashboardPage() {
   const containers = useLiveQuery(() => db.boxes.toArray(), [])
   const rooms = useLiveQuery(() => db.rooms.toArray(), [])
   const buildings = useLiveQuery(() => db.buildings.toArray(), [])
+  const taggedIds = useLiveQuery(() => tagsRepo.taggedContainerIds(), [])
   const valuation = useValuation()
   const { carryingIds } = useCarrying()
 
@@ -124,8 +143,23 @@ export function DashboardPage() {
       })
     }
 
+    // Soft tag upsell — only once they have a real inventory and some
+    // containers still have no tag. Tags stay an upgrade, never a wall.
+    if (taggedIds && containers.length >= 5) {
+      const untagged = containers.filter((c) => !taggedIds.has(c.id)).length
+      if (untagged >= 3) {
+        out.push({
+          key: 'tags',
+          tone: 'slate',
+          title: `${untagged} containers have no tag — tags make scanning faster`,
+          action: 'See tags',
+          onClick: () => navigate('/store'),
+        })
+      }
+    }
+
     return out.slice(0, 3)
-  }, [containers, items, carried, perContainer, navigate])
+  }, [containers, items, carried, perContainer, taggedIds, navigate])
 
   const loading =
     items === undefined ||
@@ -385,12 +419,7 @@ function WithYouCard({
                 onClick={() => onOpen(container)}
                 className="flex w-full items-center gap-3 p-3 text-left transition-colors active:bg-surface-muted"
               >
-                <span
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-xl"
-                  style={{ backgroundColor: `${container.color}1a` }}
-                >
-                  {containerEmoji(container.containerType)}
-                </span>
+                <CarriedAvatar container={container} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium text-slate-900">
                     {container.label}

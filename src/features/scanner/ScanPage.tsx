@@ -1,18 +1,23 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { containersRepo } from '@/db/repositories'
-import { parseBoxPayload } from '@/lib/qr'
+import { containersRepo, tagsRepo } from '@/db/repositories'
+import { db } from '@/db/database'
+import { parseScanPayload } from '@/lib/qr'
 import { isNativePlatform } from '@/lib/platform'
 import { TopBar } from '@/components/layout/TopBar'
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { TextField } from '@/components/ui/Field'
-import { ScanIcon } from '@/components/ui/Icon'
+import { EditIcon, ScanIcon, SearchIcon, TagIcon } from '@/components/ui/Icon'
+import { isNfcSupported, readNfcTag, NfcError } from '@/features/tags/nfc'
 import { scanQrCode, ScanError } from './scanner'
+import { isOcrSupported, scanWrittenCode, OcrError } from './ocr'
 
 type Status =
   | { kind: 'idle' }
   | { kind: 'scanning' }
+  | { kind: 'nfc' }
+  | { kind: 'ocr' }
   | { kind: 'error'; message: string }
 
 export function ScanPage() {
@@ -20,8 +25,23 @@ export function ScanPage() {
   const native = isNativePlatform()
   const [status, setStatus] = useState<Status>({ kind: 'idle' })
   const [manualCode, setManualCode] = useState('')
+  const [search, setSearch] = useState('')
+  const [nfcSupported, setNfcSupported] = useState(false)
+  const ocrSupported = isOcrSupported()
 
-  const resolveCode = async (code: string) => {
+  useEffect(() => {
+    void isNfcSupported().then(setNfcSupported)
+  }, [])
+
+  const busy =
+    status.kind === 'scanning' || status.kind === 'nfc' || status.kind === 'ocr'
+
+  const runSearch = () => {
+    const q = search.trim()
+    navigate(q ? `/find?q=${encodeURIComponent(q)}` : '/find')
+  }
+
+  const resolveBoxCode = async (code: string) => {
     const container = await containersRepo.getByCode(code.toUpperCase())
     if (container) {
       navigate(`/containers/${container.id}`)
@@ -33,6 +53,43 @@ export function ScanPage() {
     }
   }
 
+  const resolveTagCode = async (code: string) => {
+    const tag = await tagsRepo.getByCode(code)
+    if (!tag || tag.status === 'disabled') {
+      // Unknown (or disabled) tag → start the claim flow.
+      navigate(`/tags/claim?code=${encodeURIComponent(code)}`)
+      return
+    }
+    if (tag.targetType === 'item') {
+      const item = await db.items.get(tag.targetId)
+      if (item) {
+        navigate(`/containers/${item.boxId}`)
+        return
+      }
+    } else {
+      const container = await containersRepo.get(tag.targetId)
+      if (container) {
+        navigate(`/containers/${container.id}`)
+        return
+      }
+    }
+    // Bound to something that no longer exists — let the user re-claim.
+    navigate(`/tags/claim?code=${encodeURIComponent(code)}`)
+  }
+
+  const resolveRaw = async (raw: string) => {
+    const result = parseScanPayload(raw)
+    if (!result) {
+      setStatus({
+        kind: 'error',
+        message: 'That QR code is not a Manticore container or tag code.',
+      })
+      return
+    }
+    if (result.kind === 'tag') await resolveTagCode(result.code)
+    else await resolveBoxCode(result.code)
+  }
+
   const handleScan = async () => {
     setStatus({ kind: 'scanning' })
     try {
@@ -41,15 +98,7 @@ export function ScanPage() {
         setStatus({ kind: 'idle' })
         return
       }
-      const code = parseBoxPayload(raw)
-      if (!code) {
-        setStatus({
-          kind: 'error',
-          message: 'That QR code is not a Manticore container code.',
-        })
-        return
-      }
-      await resolveCode(code)
+      await resolveRaw(raw)
     } catch (err) {
       setStatus({
         kind: 'error',
@@ -61,41 +110,84 @@ export function ScanPage() {
     }
   }
 
+  const handleNfc = async () => {
+    setStatus({ kind: 'nfc' })
+    try {
+      const raw = await readNfcTag()
+      if (raw == null) {
+        setStatus({ kind: 'idle' })
+        return
+      }
+      await resolveRaw(raw)
+    } catch (err) {
+      setStatus({
+        kind: 'error',
+        message: err instanceof NfcError ? err.message : 'NFC read failed. Please try again.',
+      })
+    }
+  }
+
+  const handleOcr = async () => {
+    setStatus({ kind: 'ocr' })
+    try {
+      const code = await scanWrittenCode()
+      if (code == null) {
+        setStatus({ kind: 'idle' })
+        return
+      }
+      await resolveRaw(code)
+    } catch (err) {
+      setStatus({
+        kind: 'error',
+        message:
+          err instanceof OcrError ? err.message : 'Reading the code failed. Please try again.',
+      })
+    }
+  }
+
   const handleManual = async () => {
-    const code = parseBoxPayload(manualCode) ?? manualCode.trim().toUpperCase()
-    if (!code) return
-    await resolveCode(code)
+    const trimmed = manualCode.trim()
+    if (!trimmed) return
+    const result = parseScanPayload(trimmed)
+    if (result) {
+      if (result.kind === 'tag') await resolveTagCode(result.code)
+      else await resolveBoxCode(result.code)
+    } else {
+      await resolveBoxCode(trimmed.toUpperCase())
+    }
   }
 
   return (
     <>
-      <TopBar title="Scan" subtitle="Find a container by its QR code" />
+      <TopBar title="Scan / Find" subtitle="Search anything — or scan to jump straight there" />
       <div className="flex flex-col gap-5 p-4">
-        <Card className="flex flex-col items-center gap-4 p-6 text-center">
-          <span className="flex h-16 w-16 items-center justify-center rounded-2xl bg-brand-50 text-brand-600">
-            <ScanIcon width={30} height={30} />
-          </span>
-          {native ? (
-            <>
-              <p className="text-sm text-slate-600">
-                Point your camera at a container's QR code to jump straight to
-                it.
-              </p>
-              <Button
-                block
-                size="lg"
-                disabled={status.kind === 'scanning'}
-                onClick={handleScan}
-              >
-                {status.kind === 'scanning' ? 'Opening camera...' : 'Scan QR code'}
-              </Button>
-            </>
-          ) : (
-            <p className="text-sm text-slate-500">
-              Camera scanning runs on the Android app. While in the browser, look
-              up a container by entering its code below.
+        {/* Find — the core flow, works with no tags at all. */}
+        <Card className="flex flex-col gap-3 p-5">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">Find anything</h2>
+            <p className="mt-0.5 text-sm text-slate-500">
+              Search items, containers and locations — no tags needed.
             </p>
-          )}
+          </div>
+          <div className="relative">
+            <SearchIcon
+              width={18}
+              height={18}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+            />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') runSearch()
+              }}
+              placeholder="e.g. charger, Red Backpack, BX-CY3M"
+              className="w-full rounded-xl border border-border bg-white py-2.5 pl-10 pr-3 text-sm shadow-sm focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
+            />
+          </div>
+          <Button block onClick={runSearch} leftIcon={<SearchIcon width={18} height={18} />}>
+            Search
+          </Button>
         </Card>
 
         {status.kind === 'error' && (
@@ -104,13 +196,66 @@ export function ScanPage() {
           </Card>
         )}
 
+        {/* Fast access — optional shortcuts that open a container instantly. */}
+        <section className="flex flex-col gap-2">
+          <h2 className="px-1 text-xs font-semibold tracking-wide text-slate-400 uppercase">
+            Fast access
+          </h2>
+          {native ? (
+            <Card className="flex flex-col gap-2.5 p-4">
+              <p className="text-sm text-slate-500">
+                Already marked a container? Jump straight to it.
+              </p>
+              <Button
+                block
+                disabled={busy}
+                leftIcon={<ScanIcon width={18} height={18} />}
+                onClick={handleScan}
+              >
+                {status.kind === 'scanning' ? 'Opening camera…' : 'Scan QR code'}
+              </Button>
+              {ocrSupported && (
+                <Button
+                  block
+                  variant="secondary"
+                  disabled={busy}
+                  leftIcon={<EditIcon width={18} height={18} />}
+                  onClick={handleOcr}
+                >
+                  {status.kind === 'ocr' ? 'Reading code…' : 'Scan a written code'}
+                </Button>
+              )}
+              {nfcSupported && (
+                <Button
+                  block
+                  variant="secondary"
+                  disabled={busy}
+                  leftIcon={<TagIcon width={18} height={18} />}
+                  onClick={handleNfc}
+                >
+                  {status.kind === 'nfc' ? 'Hold tag to phone…' : 'Tap NFC tag'}
+                </Button>
+              )}
+              <p className="text-xs text-slate-400">
+                Write a code like <span className="font-mono">BX-CY3M</span> on the box with a
+                marker, then scan it here. Printed QR &amp; NFC tags are faster.
+              </p>
+            </Card>
+          ) : (
+            <Card className="p-4 text-sm text-slate-500">
+              Camera and NFC scanning run in the Android app. In the browser, look up a
+              container by entering its code below.
+            </Card>
+          )}
+        </section>
+
         <Card className="flex flex-col gap-4 p-5">
           <h2 className="text-sm font-semibold tracking-wide text-slate-500 uppercase">
             Enter code manually
           </h2>
           <TextField
-            label="Container code"
-            placeholder="BX-XXXX"
+            label="Container or tag code"
+            placeholder="BX-XXXX or MT-XXXXXX"
             value={manualCode}
             onChange={(e) => setManualCode(e.target.value)}
             autoCapitalize="characters"
@@ -121,7 +266,7 @@ export function ScanPage() {
             disabled={!manualCode.trim()}
             onClick={handleManual}
           >
-            Look up container
+            Look up code
           </Button>
         </Card>
       </div>

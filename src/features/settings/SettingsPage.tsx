@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
+import { useNavigate } from 'react-router-dom'
 import { db } from '@/db/database'
 import { getPlatform } from '@/lib/platform'
 import { TopBar } from '@/components/layout/TopBar'
@@ -12,8 +13,10 @@ import {
   CrownIcon,
   DownloadIcon,
   LockIcon,
+  ChevronRightIcon,
   MapPinIcon,
   ReportIcon,
+  TagIcon,
   TrashIcon,
   UploadIcon,
 } from '@/components/ui/Icon'
@@ -29,10 +32,11 @@ import { useArrival } from '@/features/location/ArrivalDetectionProvider'
 import { DebugToolsSection } from '@/features/settings/DebugToolsSection'
 import { cn } from '@/lib/cn'
 
-const APP_VERSION = '1.6.1'
+const APP_VERSION = '1.9.0'
 const today = () => new Date().toISOString().slice(0, 10)
 
 export function SettingsPage() {
+  const navigate = useNavigate()
   const { isPro, price, busy: proBusy, restore, openPaywall, devOverride, setDevOverride } =
     usePro()
   const [confirmClear, setConfirmClear] = useState(false)
@@ -260,6 +264,23 @@ export function SettingsPage() {
           <Row label="Containers" value={stats?.boxes ?? '-'} />
           <Row label="Items" value={stats?.items ?? '-'} />
         </Card>
+
+        <button
+          type="button"
+          onClick={() => navigate('/store')}
+          className="flex w-full items-center gap-4 rounded-2xl border border-border bg-gradient-to-br from-brand-600 to-brand-700 p-4 text-left text-white shadow-sm transition active:scale-[0.99]"
+        >
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/15">
+            <TagIcon width={24} height={24} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-base font-bold">Manticore Tags</p>
+            <p className="text-xs text-brand-100">
+              Durable QR &amp; NFC tags to make your world scannable.
+            </p>
+          </div>
+          <ChevronRightIcon className="shrink-0 text-brand-100" />
+        </button>
 
         <div className="flex flex-col gap-1.5">
           <h2 className="px-1 text-sm font-semibold tracking-wide text-slate-500 uppercase">
