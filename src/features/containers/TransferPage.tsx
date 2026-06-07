@@ -5,7 +5,6 @@ import { db } from '@/db/database'
 import { containersRepo } from '@/db/repositories'
 import { TopBar } from '@/components/layout/TopBar'
 import { Card } from '@/components/ui/Card'
-import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { cn } from '@/lib/cn'
 import { BuildingIcon, ChevronRightIcon } from '@/components/ui/Icon'
@@ -63,9 +62,9 @@ export function TransferPage() {
 
   useEffect(() => {
     const b = params.get('building')
-    const bag = params.get('bag')
+    const bagParam = params.get('bag')
     if (b && !location) setLocation({ type: 'building', id: b })
-    if (bag && !bagId) setBagId(bag)
+    if (bagParam && !bagId) setBagId(bagParam)
   }, [params, location, bagId])
 
   useEffect(() => {
@@ -78,78 +77,75 @@ export function TransferPage() {
     }
   }, [stashOptions, stashId])
 
+  const ready = Boolean(location && bag && maps)
+
   return (
-    <>
+    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
       <TopBar title="Transfer" subtitle="Move gear between place and bag" back />
 
-      <div className="flex flex-col gap-4 p-4">
-        <Card className="flex flex-col gap-3 p-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden px-4 pb-2 pt-1">
+        <Card className="flex shrink-0 flex-col gap-2.5 p-3">
           <button
             type="button"
             onClick={() => setPickingLocation(true)}
-            className="flex items-center gap-3 rounded-xl border border-border bg-surface-muted p-3 text-left active:bg-white"
+            className="flex items-center gap-2.5 rounded-xl border border-border bg-surface-muted p-2.5 text-left active:bg-white"
           >
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white">
-              <BuildingIcon width={20} height={20} className="text-brand-600" />
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white">
+              <BuildingIcon width={18} height={18} className="text-brand-600" />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block text-xs text-slate-500">At location</span>
-              <span className="block truncate font-semibold text-slate-900">
+              <span className="block text-[10px] text-slate-500">At location</span>
+              <span className="block truncate text-sm font-semibold text-slate-900">
                 {location ? locationTitle : 'Choose building or room…'}
               </span>
             </span>
-            <ChevronRightIcon className="shrink-0 text-slate-300" />
+            <ChevronRightIcon className="shrink-0 text-slate-300" width={16} height={16} />
           </button>
 
-          <div>
-            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Mobile container
+          {!mobile?.length ? (
+            <p className="text-xs text-slate-500">
+              Create a mobile container (backpack, bag, vehicle) first.
             </p>
-            {!mobile?.length ? (
-              <p className="text-sm text-slate-500">
-                Create a mobile container (backpack, bag, vehicle) first.
-              </p>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                {mobile.map((c) => (
-                  <BagChip
-                    key={c.id}
-                    container={c}
-                    active={bagId === c.id}
-                    onClick={() => setBagId(c.id)}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
+          ) : (
+            <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+              {mobile.map((c) => (
+                <BagChip
+                  key={c.id}
+                  container={c}
+                  active={bagId === c.id}
+                  onClick={() => setBagId(c.id)}
+                />
+              ))}
+            </div>
+          )}
+
+          {bag && (
+            <button
+              type="button"
+              onClick={() => {
+                setCarrying(bag.id, false)
+                navigate('/containers')
+              }}
+              className="text-left text-xs text-slate-400 underline-offset-2 active:text-slate-600 active:underline"
+            >
+              Mark {bag.label} not with me
+            </button>
+          )}
         </Card>
 
-        {location && bag && maps ? (
+        {ready ? (
           <InventoryTransferPanel
+            fillHeight
             locationTitle={locationTitle}
-            bag={bag}
+            bag={bag!}
             stashContainerId={stashId}
             stashOptions={stashOptions}
             onStashChange={setStashId}
           />
         ) : (
-          <p className="text-center text-sm text-slate-400">
+          <p className="shrink-0 py-6 text-center text-sm text-slate-400">
             Pick a location and a bag to open the transfer window.
           </p>
-        )}
-
-        {bag && (
-          <Button
-            variant="ghost"
-            block
-            className="text-slate-500"
-            onClick={() => {
-              setCarrying(bag.id, false)
-              navigate('/containers')
-            }}
-          >
-            Mark {bag.label} not with me
-          </Button>
         )}
       </div>
 
@@ -163,7 +159,7 @@ export function TransferPage() {
           }}
         />
       </Modal>
-    </>
+    </div>
   )
 }
 
@@ -181,7 +177,7 @@ function BagChip({
       type="button"
       onClick={onClick}
       className={cn(
-        'flex items-center gap-2 rounded-full border-2 px-3 py-2 text-sm font-medium',
+        'flex shrink-0 items-center gap-1.5 rounded-full border-2 px-2.5 py-1.5 text-xs font-medium',
         active
           ? 'border-brand-500 bg-brand-500 text-white'
           : 'border-border bg-white text-slate-700',

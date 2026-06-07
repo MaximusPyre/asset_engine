@@ -1,5 +1,6 @@
 import { Outlet, useLocation } from 'react-router-dom'
 import { ArrivalDetectionProvider } from '@/features/location/ArrivalDetectionProvider'
+import { cn } from '@/lib/cn'
 import { BottomNav } from './BottomNav'
 
 /**
@@ -10,6 +11,7 @@ export function AppShell() {
   const location = useLocation()
   // Re-key the content on navigation so each screen animates in.
   const routeKey = location.pathname.split('/').slice(0, 3).join('/')
+  const isTransfer = location.pathname === '/transfer'
 
   return (
     <ArrivalDetectionProvider>
@@ -17,8 +19,19 @@ export function AppShell() {
         className="mx-auto flex h-full w-full max-w-2xl flex-col bg-canvas"
         style={{ paddingBottom: 'var(--ad-banner-height, 0px)' }}
       >
-        <main className="no-scrollbar flex flex-1 flex-col overflow-y-auto">
-          <div key={routeKey} className="animate-page flex flex-1 flex-col">
+        <main
+          className={cn(
+            'no-scrollbar flex flex-1 flex-col',
+            isTransfer ? 'min-h-0 overflow-hidden' : 'overflow-y-auto',
+          )}
+        >
+          <div
+            key={routeKey}
+            className={cn(
+              'animate-page flex flex-1 flex-col',
+              isTransfer && 'min-h-0 overflow-hidden',
+            )}
+          >
             <Outlet />
           </div>
         </main>

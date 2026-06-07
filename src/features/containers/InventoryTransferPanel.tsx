@@ -23,6 +23,8 @@ export interface InventoryTransferPanelProps {
   onStashChange: (id: Id) => void
   /** Called after items move with count moved this action. */
   onMoved?: (count: number) => void
+  /** Fill remaining viewport — only item columns scroll. Used on TransferPage. */
+  fillHeight?: boolean
   compact?: boolean
 }
 
@@ -33,6 +35,7 @@ export function InventoryTransferPanel({
   stashOptions,
   onStashChange,
   onMoved,
+  fillHeight,
   compact,
 }: InventoryTransferPanelProps) {
   const [selLeft, setSelLeft] = useState<Set<Id>>(new Set())
@@ -117,8 +120,13 @@ export function InventoryTransferPanel({
   }
 
   return (
-    <div className={cn('flex flex-col gap-3', compact && 'gap-2')}>
-      <div className="flex items-center justify-center gap-2 text-center">
+    <div
+      className={cn(
+        'flex flex-col',
+        fillHeight ? 'min-h-0 flex-1 overflow-hidden gap-2' : compact ? 'gap-2' : 'gap-3',
+      )}
+    >
+      <div className="flex shrink-0 items-center justify-center gap-2 text-center">
         <span className="truncate text-sm font-bold text-slate-800">{locationTitle}</span>
         <span className="text-lg text-brand-500">←→</span>
         <span className="flex items-center gap-1 truncate text-sm font-bold text-slate-800">
@@ -128,7 +136,7 @@ export function InventoryTransferPanel({
       </div>
 
       {stashOptions.length > 1 && (
-        <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+        <div className="flex shrink-0 gap-1.5 overflow-x-auto pb-0.5">
           {stashOptions.map((c) => (
             <button
               key={c.id}
@@ -155,8 +163,22 @@ export function InventoryTransferPanel({
           Add a container at {locationTitle} to transfer items into.
         </p>
       ) : (
-        <>
-          <div className="grid grid-cols-2 gap-2">
+        <div
+          className={cn(
+            'flex min-h-0 flex-col',
+            fillHeight ? 'flex-1 overflow-hidden gap-2' : 'gap-2',
+          )}
+        >
+          <div
+            className={cn(
+              'grid min-h-0 grid-cols-2 gap-2 overflow-hidden',
+              fillHeight
+                ? 'flex-1'
+                : compact
+                  ? 'h-[min(32vh,14rem)]'
+                  : 'h-[min(40vh,18rem)]',
+            )}
+          >
             <SideColumn
               title={stash?.label ?? locationTitle}
               summary={leftSummary}
@@ -185,73 +207,149 @@ export function InventoryTransferPanel({
             />
           </div>
 
-          <div className="flex flex-wrap gap-1.5">
-            <MiniAction label="Select all ←" onClick={() => selectAll('left')} />
-            <MiniAction label="Clear ←" onClick={() => clearSel('left')} />
-            <MiniAction label="Select all →" onClick={() => selectAll('right')} />
-            <MiniAction label="Clear →" onClick={() => clearSel('right')} />
-          </div>
-
-          <div className="flex gap-2">
-            <Button
-              block
-              variant="secondary"
-              size="sm"
-              disabled={busy || selRight.size === 0 || !stashContainerId}
-              leftIcon={<ChevronLeftIcon width={16} height={16} />}
-              onClick={() =>
-                stashContainerId &&
-                moveItems([...selRight], stashContainerId, 'toLocation')
-              }
-            >
-              Move {selRight.size || ''} to {locationTitle}
-            </Button>
-            <Button
-              block
-              size="sm"
-              disabled={busy || selLeft.size === 0}
-              onClick={() => moveItems([...selLeft], bag.id, 'toBag')}
-            >
-              Move {selLeft.size || ''} to bag
-              <ChevronRightIcon width={16} height={16} />
-            </Button>
-          </div>
-
-          <div className="flex flex-wrap gap-1.5">
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={busy || !rightItems?.length || !stashContainerId}
-              onClick={() =>
-                stashContainerId &&
-                moveItems(
-                  (rightItems ?? []).map((it) => it.id),
-                  stashContainerId,
-                  'toLocation',
-                )
-              }
-            >
-              Move all to {locationTitle}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={busy || !leftItems?.length}
-              onClick={() =>
-                moveItems((leftItems ?? []).map((it) => it.id), bag.id, 'toBag')
-              }
-            >
-              Move all to bag
-            </Button>
-          </div>
-        </>
+          <TransferActionBar
+            staticBar={fillHeight}
+            busy={busy}
+            flash={flash}
+            locationTitle={locationTitle}
+            bagLabel={bag.label}
+            stashContainerId={stashContainerId}
+            selLeft={selLeft}
+            selRight={selRight}
+            leftCount={leftItems?.length ?? 0}
+            rightCount={rightItems?.length ?? 0}
+            onSelectAllLeft={() => selectAll('left')}
+            onClearLeft={() => clearSel('left')}
+            onSelectAllRight={() => selectAll('right')}
+            onClearRight={() => clearSel('right')}
+            onMoveRightToLocation={() =>
+              stashContainerId &&
+              moveItems([...selRight], stashContainerId, 'toLocation')
+            }
+            onMoveLeftToBag={() => moveItems([...selLeft], bag.id, 'toBag')}
+            onMoveAllToLocation={() =>
+              stashContainerId &&
+              moveItems(
+                (rightItems ?? []).map((it) => it.id),
+                stashContainerId,
+                'toLocation',
+              )
+            }
+            onMoveAllToBag={() =>
+              moveItems((leftItems ?? []).map((it) => it.id), bag.id, 'toBag')
+            }
+          />
+        </div>
       )}
 
-      {flash && (
+      {flash && !stashContainerId && (
         <p className="animate-pulse rounded-xl bg-emerald-50 px-3 py-2 text-center text-sm font-medium text-emerald-700">
           {flash}
         </p>
       )}
+    </div>
+  )
+}
+
+function TransferActionBar({
+  staticBar,
+  busy,
+  flash,
+  locationTitle,
+  bagLabel,
+  stashContainerId,
+  selLeft,
+  selRight,
+  leftCount,
+  rightCount,
+  onSelectAllLeft,
+  onClearLeft,
+  onSelectAllRight,
+  onClearRight,
+  onMoveRightToLocation,
+  onMoveLeftToBag,
+  onMoveAllToLocation,
+  onMoveAllToBag,
+}: {
+  staticBar?: boolean
+  busy: boolean
+  flash?: string
+  locationTitle: string
+  bagLabel: string
+  stashContainerId: Id | null
+  selLeft: Set<Id>
+  selRight: Set<Id>
+  leftCount: number
+  rightCount: number
+  onSelectAllLeft: () => void
+  onClearLeft: () => void
+  onSelectAllRight: () => void
+  onClearRight: () => void
+  onMoveRightToLocation: () => void
+  onMoveLeftToBag: () => void
+  onMoveAllToLocation: () => void
+  onMoveAllToBag: () => void
+}) {
+  return (
+    <div
+      className={cn(
+        'z-10 shrink-0 space-y-2 border-t border-border bg-canvas px-0.5 pt-2 pb-0.5',
+        staticBar ? '' : 'sticky bottom-0 -mx-1 mt-1 bg-canvas/95 pt-3 backdrop-blur-sm',
+      )}
+    >
+      {flash && (
+        <p className="animate-pulse rounded-lg bg-emerald-50 px-2 py-1.5 text-center text-xs font-medium text-emerald-700">
+          {flash}
+        </p>
+      )}
+
+      <div className="flex flex-wrap gap-1.5">
+        <MiniAction label="All ←" onClick={onSelectAllLeft} />
+        <MiniAction label="Clear ←" onClick={onClearLeft} />
+        <MiniAction label="All →" onClick={onSelectAllRight} />
+        <MiniAction label="Clear →" onClick={onClearRight} />
+      </div>
+
+      <div className="flex gap-2">
+        <Button
+          block
+          variant="secondary"
+          size="sm"
+          disabled={busy || selRight.size === 0 || !stashContainerId}
+          leftIcon={<ChevronLeftIcon width={16} height={16} />}
+          onClick={onMoveRightToLocation}
+        >
+          {selRight.size > 0 ? `Move ${selRight.size} ←` : 'Move ←'}
+        </Button>
+        <Button
+          block
+          size="sm"
+          disabled={busy || selLeft.size === 0}
+          onClick={onMoveLeftToBag}
+        >
+          {selLeft.size > 0 ? `Move ${selLeft.size} →` : 'Move →'}
+          <ChevronRightIcon width={16} height={16} />
+        </Button>
+      </div>
+
+      <div className="flex flex-wrap gap-1.5">
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={busy || rightCount === 0 || !stashContainerId}
+          onClick={onMoveAllToLocation}
+        >
+          All to {locationTitle}
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={busy || leftCount === 0}
+          onClick={onMoveAllToBag}
+        >
+          All to {bagLabel}
+        </Button>
+      </div>
     </div>
   )
 }
@@ -284,7 +382,7 @@ function SideColumn({
   return (
     <Card
       className={cn(
-        'flex min-h-[14rem] flex-col overflow-hidden transition-colors',
+        'flex h-full min-h-0 flex-col overflow-hidden transition-colors',
         dropHighlight && 'ring-2 ring-brand-400 ring-offset-1',
       )}
       onDragOver={onDragOver}
@@ -300,11 +398,12 @@ function SideColumn({
           {summary.value > 0 ? ` · ${formatCurrency(summary.value)}` : ''}
         </p>
       </div>
-      <div className="flex flex-1 flex-col gap-1 overflow-y-auto p-1.5">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5">
         {items.length === 0 ? (
           <p className="py-8 text-center text-[11px] text-slate-400">Empty</p>
         ) : (
-          items.map((item) => (
+          <div className="flex flex-col gap-1">
+            {items.map((item) => (
             <ItemTile
               key={item.id}
               item={item}
@@ -314,7 +413,8 @@ function SideColumn({
               onDragStart={() => onItemDragStart?.(item.id)}
               onDragEnd={onItemDragEnd}
             />
-          ))
+          ))}
+          </div>
         )}
       </div>
     </Card>

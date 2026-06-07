@@ -291,7 +291,7 @@ export function ArrivalTransferModal({
         )}
 
         {step === 'transfer' && currentBag && destination && (
-          <>
+          <div className="flex flex-col gap-3">
             <p className="text-center text-xs text-slate-500">
               Bag {bagIndex + 1} of {selectedBags.length}
             </p>
@@ -304,7 +304,7 @@ export function ArrivalTransferModal({
               onStashChange={setStashId}
               onMoved={(n) => setSessionMoved((m) => m + n)}
             />
-            <div className="flex flex-col gap-2">
+            <div className="sticky bottom-0 z-10 -mx-1 space-y-2 border-t border-border bg-surface/95 px-1 pt-3 backdrop-blur-sm">
               <Button block disabled={busy} onClick={() => finishCurrentBag(sessionMoved)}>
                 {busy
                   ? 'Updating…'
@@ -319,7 +319,7 @@ export function ArrivalTransferModal({
                 Open full transfer screen
               </Button>
             </div>
-          </>
+          </div>
         )}
 
         {step === 'summary' && (
