@@ -1,0 +1,313 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { db } from '@/db/database'
+import { TopBar } from '@/components/layout/TopBar'
+import { Card } from '@/components/ui/Card'
+import { PageLoader } from '@/components/ui/Spinner'
+import { MapPinIcon, SearchIcon } from '@/components/ui/Icon'
+import { formatCurrency } from '@/lib/format'
+import { useObjectUrl } from '@/lib/useObjectUrl'
+import { containerEmoji } from '@/features/containers/containerTypes'
+import { useCarrying } from '@/features/containers/carrying'
+import {
+  buildLocationMaps,
+  formatLocationPath,
+  resolveContainerPath,
+  resolveItemPath,
+  type LocationMaps,
+} from '@/features/containers/location'
+import type { Container, Item } from '@/types'
+
+const MAX_RESULTS = 40
+
+export function FindPage() {
+  const navigate = useNavigate()
+  const [params, setParams] = useSearchParams()
+  const [query, setQuery] = useState(params.get('q') ?? '')
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  const items = useLiveQuery(() => db.items.toArray(), [])
+  const containers = useLiveQuery(() => db.boxes.toArray(), [])
+  const rooms = useLiveQuery(() => db.rooms.toArray(), [])
+  const buildings = useLiveQuery(() => db.buildings.toArray(), [])
+  const { carryingIds } = useCarrying()
+
+  const maps = useMemo(
+    () =>
+      containers && rooms && buildings
+        ? buildLocationMaps(containers, rooms, buildings)
+        : null,
+    [containers, rooms, buildings],
+  )
+
+  useEffect(() => {
+    inputRef.current?.focus()
+  }, [])
+
+  useEffect(() => {
+    const q = query.trim()
+    setParams(q ? { q } : {}, { replace: true })
+  }, [query, setParams])
+
+  const q = query.trim().toLowerCase()
+
+  const itemResults = useMemo(() => {
+    if (!items || !q) return []
+    return items
+      .filter(
+        (it) =>
+          it.name.toLowerCase().includes(q) ||
+          (it.notes?.toLowerCase().includes(q) ?? false),
+      )
+      .slice(0, MAX_RESULTS)
+  }, [items, q])
+
+  const containerResults = useMemo(() => {
+    if (!containers || !q) return []
+    return containers
+      .filter(
+        (c) =>
+          c.label.toLowerCase().includes(q) ||
+          c.code.toLowerCase().includes(q) ||
+          (c.description?.toLowerCase().includes(q) ?? false),
+      )
+      .slice(0, MAX_RESULTS)
+  }, [containers, q])
+
+  const carried = useMemo(
+    () => (containers ?? []).filter((c) => carryingIds.has(c.id)),
+    [containers, carryingIds],
+  )
+
+  const loading =
+    items === undefined ||
+    containers === undefined ||
+    rooms === undefined ||
+    buildings === undefined
+
+  const hasQuery = q.length > 0
+  const noResults = hasQuery && itemResults.length === 0 && containerResults.length === 0
+
+  return (
+    <>
+      <TopBar title="Find" subtitle="Do I have it, and where is it?" />
+
+      <div className="sticky top-[3.75rem] z-20 border-b border-border bg-canvas/95 px-4 pb-3 pt-2 backdrop-blur-sm">
+        <div className="relative">
+          <SearchIcon
+            width={20}
+            height={20}
+            className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-brand-500"
+          />
+          <input
+            ref={inputRef}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search anything you own…"
+            className="w-full rounded-2xl border border-border bg-surface py-3.5 pl-11 pr-10 text-sm shadow-sm focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
+          />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              aria-label="Clear search"
+              className="absolute right-2.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-slate-400 active:bg-slate-100"
+            >
+              ✕
+            </button>
+          )}
+        </div>
+      </div>
+
+      {loading ? (
+        <PageLoader />
+      ) : !hasQuery ? (
+        <EmptyFind
+          carried={carried}
+          maps={maps}
+          onOpenContainer={(id) => navigate(`/containers/${id}`)}
+        />
+      ) : noResults ? (
+        <div className="p-10 text-center">
+          <p className="text-sm font-medium text-slate-600">No matches for “{query}”.</p>
+          <p className="mt-1 text-xs text-slate-400">
+            Try a different word, or scan a container's QR code.
+          </p>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-5 p-4">
+          {itemResults.length > 0 && maps && (
+            <section className="flex flex-col gap-2">
+              <SectionHeader label="Items" count={itemResults.length} />
+              <Card className="divide-y divide-border overflow-hidden">
+                {itemResults.map((item) => (
+                  <ItemResultRow
+                    key={item.id}
+                    item={item}
+                    maps={maps}
+                    onClick={() => navigate(`/containers/${item.boxId}`)}
+                  />
+                ))}
+              </Card>
+            </section>
+          )}
+
+          {containerResults.length > 0 && maps && (
+            <section className="flex flex-col gap-2">
+              <SectionHeader label="Containers" count={containerResults.length} />
+              <Card className="divide-y divide-border overflow-hidden">
+                {containerResults.map((c) => (
+                  <ContainerResultRow
+                    key={c.id}
+                    container={c}
+                    maps={maps}
+                    onClick={() => navigate(`/containers/${c.id}`)}
+                  />
+                ))}
+              </Card>
+            </section>
+          )}
+        </div>
+      )}
+    </>
+  )
+}
+
+function SectionHeader({ label, count }: { label: string; count: number }) {
+  return (
+    <h2 className="px-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
+      {label} <span className="text-slate-400">({count})</span>
+    </h2>
+  )
+}
+
+function ItemResultRow({
+  item,
+  maps,
+  onClick,
+}: {
+  item: Item
+  maps: LocationMaps
+  onClick: () => void
+}) {
+  const url = useObjectUrl(item.photo)
+  const path = formatLocationPath(resolveItemPath(item.boxId, maps))
+  const lineValue = (item.value ?? 0) * (item.quantity ?? 1)
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex w-full items-center gap-3 p-3 text-left transition-colors active:bg-surface-muted"
+    >
+      <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-surface-muted">
+        {url ? (
+          <img src={url} alt="" className="h-full w-full object-cover" />
+        ) : (
+          <span className="text-lg font-bold text-slate-400">
+            {item.name.charAt(0).toUpperCase()}
+          </span>
+        )}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline justify-between gap-2">
+          <span className="truncate font-medium text-slate-900">{item.name}</span>
+          {item.quantity > 1 && (
+            <span className="shrink-0 text-xs text-slate-400">×{item.quantity}</span>
+          )}
+        </span>
+        <span className="mt-0.5 flex items-center gap-1 text-xs text-slate-500">
+          <MapPinIcon width={12} height={12} className="shrink-0 text-brand-500" />
+          <span className="truncate">{path || 'No location'}</span>
+        </span>
+      </span>
+      {lineValue > 0 && (
+        <span className="shrink-0 text-xs font-semibold text-slate-600">
+          {formatCurrency(lineValue)}
+        </span>
+      )}
+    </button>
+  )
+}
+
+function ContainerResultRow({
+  container,
+  maps,
+  onClick,
+}: {
+  container: Container
+  maps: LocationMaps
+  onClick: () => void
+}) {
+  const chain = resolveContainerPath(container.id, maps).slice(1)
+  const path = formatLocationPath(chain)
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex w-full items-center gap-3 p-3 text-left transition-colors active:bg-surface-muted"
+    >
+      <span
+        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-xl"
+        style={{ backgroundColor: `${container.color}1a` }}
+      >
+        {containerEmoji(container.containerType)}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline gap-2">
+          <span className="truncate font-medium text-slate-900">{container.label}</span>
+          <span className="shrink-0 font-mono text-[10px] text-slate-400">
+            {container.code}
+          </span>
+        </span>
+        <span className="mt-0.5 flex items-center gap-1 text-xs text-slate-500">
+          <MapPinIcon width={12} height={12} className="shrink-0 text-brand-500" />
+          <span className="truncate">{path || 'No location'}</span>
+        </span>
+      </span>
+    </button>
+  )
+}
+
+function EmptyFind({
+  carried,
+  maps,
+  onOpenContainer,
+}: {
+  carried: Container[]
+  maps: LocationMaps | null
+  onOpenContainer: (id: string) => void
+}) {
+  return (
+    <div className="flex flex-col gap-5 p-4">
+      {carried.length > 0 && maps && (
+        <section className="flex flex-col gap-2">
+          <SectionHeader label="With you" count={carried.length} />
+          <Card className="divide-y divide-border overflow-hidden">
+            {carried.map((c) => (
+              <ContainerResultRow
+                key={c.id}
+                container={c}
+                maps={maps}
+                onClick={() => onOpenContainer(c.id)}
+              />
+            ))}
+          </Card>
+        </section>
+      )}
+
+      <Card className="flex flex-col items-center gap-2 p-8 text-center">
+        <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-50 text-brand-600">
+          <SearchIcon width={28} height={28} />
+        </span>
+        <p className="text-sm font-medium text-slate-700">Search everything you own</p>
+        <p className="max-w-xs text-xs text-slate-400">
+          Find any item or container by name, code, or notes — and see exactly where
+          it lives.
+        </p>
+      </Card>
+    </div>
+  )
+}

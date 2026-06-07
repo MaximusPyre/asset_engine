@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { PageLoader } from '@/components/ui/Spinner'
-import { BuildingIcon, ChevronRightIcon, PlusIcon } from '@/components/ui/Icon'
+import { BuildingIcon, ChevronRightIcon, PlusIcon, RoomsIcon } from '@/components/ui/Icon'
 import { usePro } from '@/features/pro/ProContext'
 import { useCapacity } from '@/features/pro/useCapacity'
 
@@ -34,16 +34,26 @@ export function BuildingsListPage() {
   return (
     <>
       <TopBar
-        title="Buildings"
-        subtitle="Sites and their connected rooms"
+        title="Locations"
+        subtitle="Buildings and their connected rooms"
         actions={
-          <Button
-            size="sm"
-            leftIcon={<PlusIcon width={18} height={18} />}
-            onClick={createBuilding}
-          >
-            New
-          </Button>
+          <>
+            <Button
+              size="sm"
+              variant="secondary"
+              leftIcon={<RoomsIcon width={18} height={18} />}
+              onClick={() => navigate('/rooms')}
+            >
+              Rooms
+            </Button>
+            <Button
+              size="sm"
+              leftIcon={<PlusIcon width={18} height={18} />}
+              onClick={createBuilding}
+            >
+              New
+            </Button>
+          </>
         }
       />
 

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { itemsRepo } from '@/db/repositories'
 import type { Item } from '@/types'
@@ -16,11 +16,17 @@ import { usePro } from '@/features/pro/ProContext'
 
 interface ItemsSectionProps {
   boxId: string
+  /** Open the "Add item" editor immediately (e.g. from a dashboard shortcut). */
+  autoAddItem?: boolean
 }
 
-export function ItemsSection({ boxId }: ItemsSectionProps) {
+export function ItemsSection({ boxId, autoAddItem }: ItemsSectionProps) {
   const items = useLiveQuery(() => itemsRepo.listByBox(boxId), [boxId])
   const [editing, setEditing] = useState<Item | 'new' | null>(null)
+
+  useEffect(() => {
+    if (autoAddItem) setEditing('new')
+  }, [autoAddItem])
 
   const total = useMemo(
     () =>

@@ -1,0 +1,1 @@
+New Home dashboard (value, assets, with-you containers, suggestions) and a Find search screen for locating any item or container. Bottom tabs reorganized to Home/Find/Containers/Locations/Settings with Scan as a floating button.

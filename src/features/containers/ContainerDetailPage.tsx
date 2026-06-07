@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { db } from '@/db/database'
 import { containersRepo, roomsRepo } from '@/db/repositories'
 import { TopBar } from '@/components/layout/TopBar'
@@ -36,6 +36,8 @@ import {
 
 export function ContainerDetailPage() {
   const { containerId } = useParams()
+  const [searchParams] = useSearchParams()
+  const autoAddItem = searchParams.get('add') === '1'
   const navigate = useNavigate()
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [moveOpen, setMoveOpen] = useState(false)
@@ -280,7 +282,7 @@ export function ContainerDetailPage() {
           </section>
         )}
 
-        <ItemsSection boxId={container.id} />
+        <ItemsSection boxId={container.id} autoAddItem={autoAddItem} />
 
         <ContainerQrCard code={container.code} label={container.label} roomName={room?.name} />
 

@@ -236,3 +236,27 @@ export const TruckIcon = (p: IconProps) => (
     <circle cx="17" cy="18" r="2" />
   </svg>
 )
+
+export const HomeIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M3 10.5 12 3l9 7.5" />
+    <path d="M5 9.5V21h14V9.5" />
+    <path d="M9 21v-6h6v6" />
+  </svg>
+)
+
+export const RadarIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <circle cx="12" cy="12" r="2" />
+    <path d="M12 12 7 7" />
+    <path d="M12 4a8 8 0 1 0 8 8" />
+    <path d="M12 8a4 4 0 1 0 4 4" />
+  </svg>
+)
+
+export const SparkIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M12 3v4M12 17v4M3 12h4M17 12h4" />
+    <path d="M12 8a4 4 0 0 0 4 4 4 4 0 0 0-4 4 4 4 0 0 0-4-4 4 4 0 0 0 4-4Z" />
+  </svg>
+)

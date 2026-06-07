@@ -2,6 +2,7 @@ import { Outlet, useLocation } from 'react-router-dom'
 import { ArrivalDetectionProvider } from '@/features/location/ArrivalDetectionProvider'
 import { cn } from '@/lib/cn'
 import { BottomNav } from './BottomNav'
+import { ScanFab } from './ScanFab'
 
 /**
  * Top-level layout: a scrollable content area framed by the persistent
@@ -35,6 +36,7 @@ export function AppShell() {
             <Outlet />
           </div>
         </main>
+        <ScanFab />
         <BottomNav />
       </div>
     </ArrivalDetectionProvider>

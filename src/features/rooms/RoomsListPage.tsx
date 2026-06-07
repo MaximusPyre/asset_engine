@@ -40,6 +40,7 @@ export function RoomsListPage() {
       <TopBar
         title="Rooms"
         subtitle="Spaces and their floor plans"
+        back={() => navigate('/buildings')}
         actions={
           <Button
             size="sm"

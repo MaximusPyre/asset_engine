@@ -13,6 +13,8 @@ import { ContainerDetailPage } from '@/features/containers/ContainerDetailPage'
 import { TransferPage } from '@/features/containers/TransferPage'
 import { ScanPage } from '@/features/scanner/ScanPage'
 import { SettingsPage } from '@/features/settings/SettingsPage'
+import { DashboardPage } from '@/features/dashboard/DashboardPage'
+import { FindPage } from '@/features/find/FindPage'
 
 /** Redirects legacy /boxes/:id deep links to the rebranded /containers/:id. */
 function BoxRedirect({ edit }: { edit?: boolean }) {
@@ -30,7 +32,8 @@ export const router = createHashRouter([
     element: <AppShell />,
     errorElement: <RouteError />,
     children: [
-      { index: true, element: <Navigate to="/buildings" replace /> },
+      { index: true, element: <DashboardPage /> },
+      { path: 'find', element: <FindPage /> },
       { path: 'buildings', element: <BuildingsListPage /> },
       { path: 'buildings/new', element: <BuildingFormPage /> },
       { path: 'buildings/:buildingId', element: <BuildingDetailPage /> },
@@ -51,7 +54,7 @@ export const router = createHashRouter([
       { path: 'boxes/:containerId/edit', element: <BoxRedirect edit /> },
       { path: 'scan', element: <ScanPage /> },
       { path: 'settings', element: <SettingsPage /> },
-      { path: '*', element: <Navigate to="/buildings" replace /> },
+      { path: '*', element: <Navigate to="/" replace /> },
     ],
   },
 ])
