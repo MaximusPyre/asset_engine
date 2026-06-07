@@ -28,15 +28,32 @@ export const buildingsRepo = {
     await db.buildings.update(id, { ...changes, updatedAt: now() })
   },
 
-  /** Delete a building and detach its rooms (rooms themselves are kept). */
+  /**
+   * Delete a building and detach its rooms (rooms themselves are kept). Any
+   * containers parented directly to the building are detached too.
+   */
   async remove(id: Id): Promise<void> {
-    await db.transaction('rw', db.buildings, db.rooms, async () => {
+    await db.transaction('rw', db.buildings, db.rooms, db.boxes, async () => {
       const rooms = await db.rooms.where('buildingId').equals(id).toArray()
       await Promise.all(
         rooms.map((room) =>
           db.rooms.update(room.id, {
             buildingId: undefined,
             buildingRect: undefined,
+            updatedAt: now(),
+          }),
+        ),
+      )
+      const directContainers = await db.boxes
+        .where('parentId')
+        .equals(id)
+        .filter((c) => c.parentType === 'building')
+        .toArray()
+      await Promise.all(
+        directContainers.map((c) =>
+          db.boxes.update(c.id, {
+            parentType: undefined,
+            parentId: undefined,
             updatedAt: now(),
           }),
         ),

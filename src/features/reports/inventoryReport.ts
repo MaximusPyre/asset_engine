@@ -96,7 +96,7 @@ export async function generateInventoryReport(
   doc.setTextColor(...MUTED)
   const stats =
     `${rooms.length} ${rooms.length === 1 ? 'room' : 'rooms'}   ·   ` +
-    `${boxes.length} ${boxes.length === 1 ? 'box' : 'boxes'}   ·   ` +
+    `${boxes.length} ${boxes.length === 1 ? 'container' : 'containers'}   ·   ` +
     `${items.length} ${items.length === 1 ? 'item' : 'items'}`
   doc.text(stats, pageW - MARGIN - 8, y + 25, { align: 'right' })
   y += cardH + 12
@@ -128,7 +128,7 @@ export async function generateInventoryReport(
     if (group.boxes.length === 0) {
       doc.setTextColor(...MUTED)
       doc.setFontSize(9)
-      doc.text('No boxes in this room.', MARGIN, y)
+      doc.text('No containers in this room.', MARGIN, y)
       y += 8
       continue
     }

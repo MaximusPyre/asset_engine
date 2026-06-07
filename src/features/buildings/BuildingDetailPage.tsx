@@ -17,12 +17,17 @@ import {
   RoomsIcon,
   TrashIcon,
 } from '@/components/ui/Icon'
+import { usePro } from '@/features/pro/ProContext'
+import { useCapacity } from '@/features/pro/useCapacity'
+import { containerEmoji, containerTypeLabel } from '@/features/containers/containerTypes'
 import { BuildingMap } from './BuildingMap'
 import { autoTileRect } from './layout'
 
 export function BuildingDetailPage() {
   const { buildingId } = useParams()
   const navigate = useNavigate()
+  const { openPaywall } = usePro()
+  const { atLimit } = useCapacity()
   const [addOpen, setAddOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
 
@@ -68,12 +73,17 @@ export function BuildingDetailPage() {
     (b) => b.roomId && rooms.some((r) => r.id === b.roomId),
   ).length
 
+  // Containers parked directly at the building (e.g. a vehicle at a factory).
+  const directContainers = (boxes ?? []).filter(
+    (b) => b.parentType === 'building' && b.parentId === building.id,
+  )
+
   return (
     <>
       <TopBar
         title={building.name}
         subtitle={`${rooms.length} room${rooms.length === 1 ? '' : 's'}${
-          boxCount ? ` · ${boxCount} box${boxCount === 1 ? '' : 'es'}` : ''
+          boxCount ? ` · ${boxCount} container${boxCount === 1 ? '' : 's'}` : ''
         }`}
         back
         actions={
@@ -104,7 +114,7 @@ export function BuildingDetailPage() {
               boxes={boxes ?? []}
               onMoveRoom={handleMoveRoom}
               onTapRoom={(id) => navigate(`/rooms/${id}`)}
-              onTapBox={(id) => navigate(`/boxes/${id}`)}
+              onTapBox={(id) => navigate(`/containers/${id}`)}
             />
             <p className="-mt-2 text-center text-xs text-slate-400">
               Drag rooms to arrange them · drag a corner to resize · tap a room or
@@ -141,7 +151,7 @@ export function BuildingDetailPage() {
                 <p className="truncate text-sm text-slate-500">
                   {(() => {
                     const n = boxes?.filter((b) => b.roomId === room.id).length ?? 0
-                    return `${n} box${n === 1 ? '' : 'es'}`
+                    return `${n} container${n === 1 ? '' : 's'}`
                   })()}
                 </p>
               </div>
@@ -149,6 +159,34 @@ export function BuildingDetailPage() {
             </Card>
           </Link>
         ))}
+
+        {directContainers.length > 0 && (
+          <section className="flex flex-col gap-3">
+            <h2 className="text-sm font-semibold tracking-wide text-slate-500 uppercase">
+              Containers here ({directContainers.length})
+            </h2>
+            {directContainers.map((container) => (
+              <Link key={container.id} to={`/containers/${container.id}`}>
+                <Card className="flex items-center gap-4 p-4 transition-colors active:bg-surface-muted">
+                  <span
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xl"
+                    style={{ backgroundColor: `${container.color}1a` }}
+                  >
+                    {containerEmoji(container.containerType)}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium text-slate-900">{container.label}</p>
+                    <p className="truncate text-sm text-slate-500">
+                      {containerTypeLabel(container.containerType)}
+                      {container.isMobile ? ' · Mobile' : ''}
+                    </p>
+                  </div>
+                  <ChevronRightIcon className="shrink-0 text-slate-300" />
+                </Card>
+              </Link>
+            ))}
+          </section>
+        )}
 
         <Button
           variant="ghost"
@@ -165,7 +203,14 @@ export function BuildingDetailPage() {
           <Button
             block
             leftIcon={<PlusIcon width={18} height={18} />}
-            onClick={() => navigate(`/rooms/new?building=${building.id}`)}
+            onClick={() => {
+              if (atLimit('rooms')) {
+                setAddOpen(false)
+                openPaywall('capacity')
+              } else {
+                navigate(`/rooms/new?building=${building.id}`)
+              }
+            }}
           >
             Create new room
           </Button>
@@ -199,7 +244,7 @@ export function BuildingDetailPage() {
       <ConfirmDialog
         open={confirmDelete}
         title="Delete building?"
-        message="The building will be removed. Its rooms and boxes are kept and simply detached from the building."
+        message="The building will be removed. Its rooms and containers are kept and simply detached from the building."
         confirmLabel="Delete building"
         destructive
         onConfirm={handleDelete}

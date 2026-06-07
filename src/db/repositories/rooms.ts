@@ -49,16 +49,20 @@ export const roomsRepo = {
     await db.rooms.update(id, { ...changes, updatedAt: now() })
   },
 
-  /** Delete a room and unassign any boxes that lived in it. */
+  /** Delete a room and unassign any containers that lived in it. */
   async remove(id: Id): Promise<void> {
     await db.transaction('rw', db.rooms, db.boxes, async () => {
-      const boxes = await db.boxes.where('roomId').equals(id).toArray()
+      const containers = await db.boxes.where('roomId').equals(id).toArray()
       await Promise.all(
-        boxes.map((box) =>
-          db.boxes.update(box.id, {
+        containers.map((container) =>
+          db.boxes.update(container.id, {
             roomId: undefined,
             x: undefined,
             y: undefined,
+            // Also detach the polymorphic parent if it pointed at this room.
+            ...(container.parentType === 'room' && container.parentId === id
+              ? { parentType: undefined, parentId: undefined }
+              : {}),
             updatedAt: now(),
           }),
         ),

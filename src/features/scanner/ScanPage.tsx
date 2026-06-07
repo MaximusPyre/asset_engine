@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { boxesRepo } from '@/db/repositories'
+import { containersRepo } from '@/db/repositories'
 import { parseBoxPayload } from '@/lib/qr'
 import { isNativePlatform } from '@/lib/platform'
 import { TopBar } from '@/components/layout/TopBar'
@@ -22,13 +22,13 @@ export function ScanPage() {
   const [manualCode, setManualCode] = useState('')
 
   const resolveCode = async (code: string) => {
-    const box = await boxesRepo.getByCode(code.toUpperCase())
-    if (box) {
-      navigate(`/boxes/${box.id}`)
+    const container = await containersRepo.getByCode(code.toUpperCase())
+    if (container) {
+      navigate(`/containers/${container.id}`)
     } else {
       setStatus({
         kind: 'error',
-        message: `No box found for code "${code}".`,
+        message: `No container found for code "${code}".`,
       })
     }
   }
@@ -45,7 +45,7 @@ export function ScanPage() {
       if (!code) {
         setStatus({
           kind: 'error',
-          message: 'That QR code is not a Manticore box code.',
+          message: 'That QR code is not a Manticore container code.',
         })
         return
       }
@@ -69,7 +69,7 @@ export function ScanPage() {
 
   return (
     <>
-      <TopBar title="Scan" subtitle="Find a box by its QR code" />
+      <TopBar title="Scan" subtitle="Find a container by its QR code" />
       <div className="flex flex-col gap-5 p-4">
         <Card className="flex flex-col items-center gap-4 p-6 text-center">
           <span className="flex h-16 w-16 items-center justify-center rounded-2xl bg-brand-50 text-brand-600">
@@ -78,7 +78,8 @@ export function ScanPage() {
           {native ? (
             <>
               <p className="text-sm text-slate-600">
-                Point your camera at a box's QR code to jump straight to it.
+                Point your camera at a container's QR code to jump straight to
+                it.
               </p>
               <Button
                 block
@@ -92,7 +93,7 @@ export function ScanPage() {
           ) : (
             <p className="text-sm text-slate-500">
               Camera scanning runs on the Android app. While in the browser, look
-              up a box by entering its code below.
+              up a container by entering its code below.
             </p>
           )}
         </Card>
@@ -108,7 +109,7 @@ export function ScanPage() {
             Enter code manually
           </h2>
           <TextField
-            label="Box code"
+            label="Container code"
             placeholder="BX-XXXX"
             value={manualCode}
             onChange={(e) => setManualCode(e.target.value)}
@@ -120,7 +121,7 @@ export function ScanPage() {
             disabled={!manualCode.trim()}
             onClick={handleManual}
           >
-            Look up box
+            Look up container
           </Button>
         </Card>
       </div>

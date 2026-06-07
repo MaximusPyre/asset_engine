@@ -1,0 +1,267 @@
+import { useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { db } from '@/db/database'
+import { containersRepo, roomsRepo } from '@/db/repositories'
+import { TopBar } from '@/components/layout/TopBar'
+import { Card } from '@/components/ui/Card'
+import { Button } from '@/components/ui/Button'
+import { Badge } from '@/components/ui/Badge'
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { PageLoader } from '@/components/ui/Spinner'
+import { EmptyState } from '@/components/ui/EmptyState'
+import {
+  BoxIcon,
+  ChevronRightIcon,
+  EditIcon,
+  MapPinIcon,
+  MoveIcon,
+  TrashIcon,
+} from '@/components/ui/Icon'
+import { formatDate } from '@/lib/format'
+import { positionHint } from '@/lib/location'
+import { ItemsSection } from '@/features/items/ItemsSection'
+import { ContainerQrCard } from './ContainerQrCard'
+import { MoveContainerModal } from './MoveContainerModal'
+import { containerEmoji, containerTypeLabel } from './containerTypes'
+import {
+  buildLocationMaps,
+  resolveContainerChain,
+  type PathNode,
+} from './location'
+
+export function ContainerDetailPage() {
+  const { containerId } = useParams()
+  const navigate = useNavigate()
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [moveOpen, setMoveOpen] = useState(false)
+
+  const container = useLiveQuery(
+    () => (containerId ? containersRepo.get(containerId) : undefined),
+    [containerId],
+  )
+  const room = useLiveQuery(
+    () => (container?.roomId ? roomsRepo.get(container.roomId) : undefined),
+    [container?.roomId],
+  )
+  const children = useLiveQuery(
+    () => (containerId ? containersRepo.children(containerId) : []),
+    [containerId],
+  )
+  const allContainers = useLiveQuery(() => db.boxes.toArray(), [])
+  const rooms = useLiveQuery(() => db.rooms.toArray(), [])
+  const buildings = useLiveQuery(() => db.buildings.toArray(), [])
+
+  if (container === undefined) {
+    return (
+      <>
+        <TopBar title="Container" back />
+        <PageLoader />
+      </>
+    )
+  }
+
+  if (container === null) {
+    return (
+      <>
+        <TopBar title="Container" back />
+        <EmptyState
+          icon={<BoxIcon />}
+          title="Container not found"
+          description="This container may have been deleted."
+          action={<Button onClick={() => navigate('/containers')}>Back to containers</Button>}
+        />
+      </>
+    )
+  }
+
+  const handleDelete = async () => {
+    await containersRepo.remove(container.id)
+    navigate('/containers', { replace: true })
+  }
+
+  const maps =
+    allContainers && rooms && buildings
+      ? buildLocationMaps(allContainers, rooms, buildings)
+      : null
+  const chain = maps ? resolveContainerChain(container.id, maps) : []
+
+  const goToNode = (node: PathNode) => {
+    if (node.type === 'building') navigate(`/buildings/${node.id}`)
+    else if (node.type === 'room') navigate(`/rooms/${node.id}`)
+    else navigate(`/containers/${node.id}`)
+  }
+
+  return (
+    <>
+      <TopBar
+        title={container.label}
+        subtitle={container.code}
+        back
+        actions={
+          <button
+            type="button"
+            onClick={() => navigate(`/containers/${container.id}/edit`)}
+            aria-label="Edit container"
+            className="flex h-10 w-10 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100"
+          >
+            <EditIcon width={20} height={20} />
+          </button>
+        }
+      />
+
+      <div className="flex flex-col gap-5 p-4">
+        <Card className="flex items-center gap-4 p-4">
+          <span
+            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-2xl"
+            style={{ backgroundColor: `${container.color}1a` }}
+          >
+            {containerEmoji(container.containerType)}
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge>{containerTypeLabel(container.containerType)}</Badge>
+              {container.isMobile && <Badge tone="brand">Mobile</Badge>}
+            </div>
+            {container.description ? (
+              <p className="mt-1 text-sm text-slate-600">{container.description}</p>
+            ) : (
+              <p className="mt-1 text-sm text-slate-400">No description</p>
+            )}
+            <p className="mt-1 text-xs text-slate-400">
+              Added {formatDate(container.createdAt)}
+            </p>
+          </div>
+        </Card>
+
+        {/* Location: breadcrumb + move */}
+        <Card className="flex flex-col gap-3 p-4">
+          <div className="flex items-start gap-3">
+            <MapPinIcon className="mt-0.5 shrink-0 text-brand-600" />
+            <div className="min-w-0 flex-1">
+              <p className="text-xs text-slate-500">Location</p>
+              {chain.length === 0 ? (
+                <p className="font-medium text-slate-400">No location set</p>
+              ) : (
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-1 gap-y-0.5">
+                  {chain.map((node, i) => (
+                    <span key={`${node.type}:${node.id}`} className="flex items-center gap-1">
+                      {i > 0 && <span className="text-slate-300">→</span>}
+                      <button
+                        type="button"
+                        onClick={() => goToNode(node)}
+                        className="font-medium text-slate-800 underline-offset-2 active:underline"
+                      >
+                        {node.name}
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              {room && container.x != null && container.y != null && (
+                <p className="mt-0.5 text-sm text-slate-500">
+                  {positionHint(container.x, container.y)}
+                </p>
+              )}
+            </div>
+            {room ? (
+              container.x != null && container.y != null ? (
+                <Badge tone="success">Mapped</Badge>
+              ) : (
+                <Badge tone="warning">Not placed</Badge>
+              )
+            ) : null}
+          </div>
+
+          <div className="flex gap-2">
+            <Button
+              variant="secondary"
+              block
+              leftIcon={<MoveIcon width={18} height={18} />}
+              onClick={() => setMoveOpen(true)}
+            >
+              Move
+            </Button>
+            {room &&
+              (container.x != null && container.y != null ? (
+                <Button
+                  variant="secondary"
+                  block
+                  leftIcon={<MapPinIcon width={18} height={18} />}
+                  onClick={() => navigate(`/rooms/${room.id}?locate=${container.id}`)}
+                >
+                  Locate
+                </Button>
+              ) : (
+                <Button
+                  variant="secondary"
+                  block
+                  onClick={() => navigate(`/rooms/${room.id}`)}
+                >
+                  Place on map
+                </Button>
+              ))}
+          </div>
+        </Card>
+
+        {/* Contained containers */}
+        {children && children.length > 0 && (
+          <section className="flex flex-col gap-3">
+            <h2 className="text-sm font-semibold tracking-wide text-slate-500 uppercase">
+              Contained containers ({children.length})
+            </h2>
+            {children.map((child) => (
+              <Link key={child.id} to={`/containers/${child.id}`}>
+                <Card className="flex items-center gap-4 p-4 transition-colors active:bg-surface-muted">
+                  <span
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-xl"
+                    style={{ backgroundColor: `${child.color}1a` }}
+                  >
+                    {containerEmoji(child.containerType)}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium text-slate-900">{child.label}</p>
+                    <p className="truncate text-sm text-slate-500">
+                      {containerTypeLabel(child.containerType)}
+                      {child.isMobile ? ' · Mobile' : ''}
+                    </p>
+                  </div>
+                  <ChevronRightIcon className="shrink-0 text-slate-300" />
+                </Card>
+              </Link>
+            ))}
+          </section>
+        )}
+
+        <ItemsSection boxId={container.id} />
+
+        <ContainerQrCard code={container.code} label={container.label} roomName={room?.name} />
+
+        <Button
+          variant="ghost"
+          className="text-red-600"
+          leftIcon={<TrashIcon width={18} height={18} />}
+          onClick={() => setConfirmDelete(true)}
+        >
+          Delete container
+        </Button>
+      </div>
+
+      <MoveContainerModal
+        container={container}
+        open={moveOpen}
+        onClose={() => setMoveOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={confirmDelete}
+        title="Delete container?"
+        message="This container and its items will be permanently removed. Any containers nested inside it are kept and moved up to its current location."
+        confirmLabel="Delete"
+        destructive
+        onConfirm={handleDelete}
+        onCancel={() => setConfirmDelete(false)}
+      />
+    </>
+  )
+}

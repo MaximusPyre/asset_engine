@@ -66,24 +66,68 @@ export interface Room {
 }
 
 export type BoxStatus = 'active' | 'archived'
+/** @deprecated Alias kept during the Box -> Container rebrand. */
+export type ContainerStatus = BoxStatus
 
-/** A container that lives in a room and holds items. Drives QR codes. */
-export interface Box {
+/** The kind of a container; drives its icon and default mobility. */
+export type ContainerType =
+  | 'BOX'
+  | 'TOTE'
+  | 'BACKPACK'
+  | 'TOOL_BAG'
+  | 'SHELF'
+  | 'DRAWER'
+  | 'CABINET'
+  | 'VEHICLE'
+  | 'SUITCASE'
+  | 'PELICAN_CASE'
+  | 'CUSTOM'
+
+/** What kind of place a container currently sits in. */
+export type LocationType = 'building' | 'room' | 'container'
+
+/** A reference to wherever a container currently lives. */
+export interface LocationRef {
+  type: LocationType
+  id: Id
+}
+
+/**
+ * A container holds items and/or other containers. It can live directly in a
+ * building, in a room, or inside another container (e.g. a backpack inside a
+ * vehicle). Its physical location is derived by walking up the parent chain.
+ * Drives QR codes.
+ */
+export interface Container {
   id: Id
   /** Short, human-readable, unique code encoded into the QR (e.g. "BX-7Q3K"). */
   code: string
   label: string
   description?: string
-  /** Owning room, if the box has been assigned to one. */
+  /** Kind of container (box, backpack, vehicle, ...). */
+  containerType: ContainerType
+  /** True when this container is carried/driven around (backpack, vehicle). */
+  isMobile: boolean
+  /** Current location: a building, room, or another container. */
+  parentType?: LocationType
+  parentId?: Id
+  /**
+   * Owning room, if placed in one. Mirrors `parentId` when
+   * `parentType === 'room'`; kept as a dedicated field so the room floor-plan
+   * map and existing queries keep working.
+   */
   roomId?: Id
   /** Normalised position on the room map (0-1 range), if placed. */
   x?: number
   y?: number
   color: string
-  status: BoxStatus
+  status: ContainerStatus
   createdAt: Timestamp
   updatedAt: Timestamp
 }
+
+/** @deprecated Alias kept during the Box -> Container rebrand. Use `Container`. */
+export type Box = Container
 
 /** An inventory entry stored inside a box. */
 export interface Item {
@@ -103,8 +147,10 @@ export interface Item {
 /** Payload shapes accepted when creating entities (server-managed fields omitted). */
 export type CreateBuildingInput = Omit<Building, 'id' | 'createdAt' | 'updatedAt'>
 export type CreateRoomInput = Omit<Room, 'id' | 'createdAt' | 'updatedAt'>
-export type CreateBoxInput = Omit<
-  Box,
+export type CreateContainerInput = Omit<
+  Container,
   'id' | 'code' | 'createdAt' | 'updatedAt'
 > & { code?: string }
+/** @deprecated Alias kept during the Box -> Container rebrand. */
+export type CreateBoxInput = CreateContainerInput
 export type CreateItemInput = Omit<Item, 'id' | 'createdAt' | 'updatedAt'>

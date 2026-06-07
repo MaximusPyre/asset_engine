@@ -188,3 +188,51 @@ export const CoinsIcon = (p: IconProps) => (
     <path d="m16.71 13.88.7.71-2.82 2.82" />
   </svg>
 )
+
+export const CheckIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M20 6 9 17l-5-5" />
+  </svg>
+)
+
+export const LockIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <rect x="3" y="11" width="18" height="11" rx="2" />
+    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+  </svg>
+)
+
+export const CrownIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M2 6l4.5 4L12 4l5.5 6L22 6l-2 13H4L2 6Z" />
+    <path d="M4 19h16" />
+  </svg>
+)
+
+export const MoveIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M5 9 2 12l3 3" />
+    <path d="M9 5l3-3 3 3" />
+    <path d="M15 19l-3 3-3-3" />
+    <path d="M19 9l3 3-3 3" />
+    <path d="M2 12h20M12 2v20" />
+  </svg>
+)
+
+export const TransferIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M16 3l4 4-4 4" />
+    <path d="M20 7H4" />
+    <path d="M8 21l-4-4 4-4" />
+    <path d="M4 17h16" />
+  </svg>
+)
+
+export const TruckIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M1 5h11v11H1z" />
+    <path d="M12 8h5l4 4v4h-9" />
+    <circle cx="6" cy="18" r="2" />
+    <circle cx="17" cy="18" r="2" />
+  </svg>
+)

@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
-import type { Box, Building, Item, Room } from '@/types'
+import type { Container, Building, Item, Room } from '@/types'
 
 /**
  * Local-only IndexedDB database, accessed exclusively through the
@@ -8,7 +8,8 @@ import type { Box, Building, Item, Room } from '@/types'
  */
 export class ManticoreDatabase extends Dexie {
   rooms!: EntityTable<Room, 'id'>
-  boxes!: EntityTable<Box, 'id'>
+  /** Physical store stays named `boxes`; the domain type is `Container`. */
+  boxes!: EntityTable<Container, 'id'>
   items!: EntityTable<Item, 'id'>
   buildings!: EntityTable<Building, 'id'>
 
@@ -29,6 +30,30 @@ export class ManticoreDatabase extends Dexie {
       items: 'id, boxId, name, createdAt',
       buildings: 'id, name, createdAt',
     })
+
+    // v3: containers gain a type, a mobile flag, and a polymorphic parent
+    // (building/room/container) so containers can nest and be moved around.
+    this.version(3)
+      .stores({
+        rooms: 'id, name, buildingId, createdAt',
+        boxes: 'id, code, label, roomId, parentId, parentType, containerType, status, createdAt',
+        items: 'id, boxId, name, createdAt',
+        buildings: 'id, name, createdAt',
+      })
+      .upgrade(async (tx) => {
+        await tx
+          .table('boxes')
+          .toCollection()
+          .modify((b: Container) => {
+            if (b.containerType == null) b.containerType = 'BOX'
+            if (b.isMobile == null) b.isMobile = false
+            // Existing room-assigned boxes become room-parented containers.
+            if (b.roomId && b.parentId == null) {
+              b.parentType = 'room'
+              b.parentId = b.roomId
+            }
+          })
+      })
   }
 }
 

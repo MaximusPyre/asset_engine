@@ -11,7 +11,10 @@ export function AppShell() {
   const routeKey = location.pathname.split('/').slice(0, 3).join('/')
 
   return (
-    <div className="mx-auto flex h-full w-full max-w-2xl flex-col bg-canvas">
+    <div
+      className="mx-auto flex h-full w-full max-w-2xl flex-col bg-canvas"
+      style={{ paddingBottom: 'var(--ad-banner-height, 0px)' }}
+    >
       <main className="no-scrollbar flex flex-1 flex-col overflow-y-auto">
         <div key={routeKey} className="animate-page flex flex-1 flex-col">
           <Outlet />

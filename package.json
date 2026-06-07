@@ -1,7 +1,7 @@
 {
   "name": "manticore-asset-engine",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,6 +10,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@capacitor-community/admob": "^8.0.0",
     "@capacitor-mlkit/barcode-scanning": "^8.1.0",
     "@capacitor/android": "^8.4.0",
     "@capacitor/browser": "^8.0.3",
@@ -17,6 +18,7 @@
     "@capacitor/core": "^8.4.0",
     "@capgo/capacitor-printer": "^8.0.14",
     "@imgly/background-removal": "^1.7.0",
+    "capacitor-plugin-cdv-purchase": "^13.16.1",
     "dexie": "^4.4.3",
     "dexie-react-hooks": "^4.4.0",
     "jspdf": "^4.2.1",

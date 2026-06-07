@@ -12,9 +12,18 @@ import {
   PlusIcon,
   RoomsIcon,
 } from '@/components/ui/Icon'
+import { usePro } from '@/features/pro/ProContext'
+import { useCapacity } from '@/features/pro/useCapacity'
 
 export function RoomsListPage() {
   const navigate = useNavigate()
+  const { openPaywall } = usePro()
+  const { atLimit } = useCapacity()
+
+  const createRoom = () => {
+    if (atLimit('rooms')) openPaywall('capacity')
+    else navigate('/rooms/new')
+  }
 
   const rooms = useLiveQuery(() => roomsRepo.list())
   const boxCounts = useLiveQuery(async () => {
@@ -35,7 +44,7 @@ export function RoomsListPage() {
           <Button
             size="sm"
             leftIcon={<PlusIcon width={18} height={18} />}
-            onClick={() => navigate('/rooms/new')}
+            onClick={createRoom}
           >
             New
           </Button>
@@ -48,11 +57,11 @@ export function RoomsListPage() {
         <EmptyState
           icon={<RoomsIcon />}
           title="No rooms yet"
-          description="Create your first room to start mapping where your boxes live."
+          description="Create your first room to start mapping where your containers live."
           action={
             <Button
               leftIcon={<PlusIcon width={18} height={18} />}
-              onClick={() => navigate('/rooms/new')}
+              onClick={createRoom}
             >
               Create room
             </Button>
@@ -74,8 +83,8 @@ export function RoomsListPage() {
                     {room.name}
                   </p>
                   <p className="truncate text-sm text-slate-500">
-                    {(boxCounts?.[room.id] ?? 0)} box
-                    {(boxCounts?.[room.id] ?? 0) === 1 ? '' : 'es'}
+                    {(boxCounts?.[room.id] ?? 0)} container
+                    {(boxCounts?.[room.id] ?? 0) === 1 ? '' : 's'}
                     {room.description ? ` · ${room.description}` : ''}
                   </p>
                 </div>

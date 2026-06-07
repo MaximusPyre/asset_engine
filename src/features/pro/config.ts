@@ -1,0 +1,83 @@
+/**
+ * Central monetization configuration.
+ *
+ * Manticore Asset Engine is free to download. A one-time "Pro" unlock removes
+ * ads and lifts the free-tier capacity limits while unlocking the professional
+ * output features.
+ */
+
+/** Google Play in-app product id. Must match the product created in Play Console. */
+export const PRO_PRODUCT_ID = 'pro_unlock'
+
+/** Shown until the real localized price is loaded from the store. */
+export const PRO_PRICE_FALLBACK = '$14.99'
+
+/**
+ * Master switch for ads. Kept OFF for the initial launch so the app ships
+ * fully ad-free. To turn ads on later (once the app is listed and AdMob is
+ * approved): set this to true, drop in real AdMob ids in `ads.ts` + the
+ * AndroidManifest, and re-enable the AD_ID permission in the manifest.
+ */
+export const ADS_ENABLED = false
+
+/** Free-tier structural capacity. Pro lifts all of these. */
+export const FREE_LIMITS = {
+  buildings: 1,
+  rooms: 5,
+  containers: 25,
+} as const
+
+export type LimitedEntity = keyof typeof FREE_LIMITS
+
+/** Pro-only features, used for paywall messaging. */
+export type ProFeature =
+  | 'report'
+  | 'label'
+  | 'background-removal'
+  | 'valuation'
+  | 'backup'
+  | 'capacity'
+
+export const PRO_FEATURE_LABELS: Record<ProFeature, string> = {
+  report: 'PDF inventory reports',
+  label: 'Label printing & the label designer',
+  'background-removal': 'One-tap photo background removal',
+  valuation: 'Inventory valuation',
+  backup: 'Full backup, restore & CSV export',
+  capacity: 'Unlimited buildings, rooms & containers',
+}
+
+/** Marketing bullet list shown on the paywall. */
+export const PRO_BENEFITS: string[] = [
+  ...(ADS_ENABLED ? ['Remove all ads'] : []),
+  'Unlimited buildings, rooms & containers',
+  'PDF inventory reports (insurance-ready)',
+  'Label printing & custom label designer',
+  'One-tap photo background removal',
+  'Live inventory valuation',
+  'Full backup, restore & CSV export',
+  'All future Pro features included',
+]
+
+const DEV_OVERRIDE_KEY = 'manticore.pro.devOverride'
+
+/**
+ * Web/dev escape hatch so Pro can be toggled without a real purchase while
+ * developing in the browser. Never affects native release builds (billing is
+ * the source of truth there).
+ */
+export function getDevOverride(): boolean {
+  try {
+    return localStorage.getItem(DEV_OVERRIDE_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+
+export function setDevOverride(on: boolean): void {
+  try {
+    localStorage.setItem(DEV_OVERRIDE_KEY, String(on))
+  } catch {
+    // ignore
+  }
+}

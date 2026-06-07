@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { boxesRepo, roomsRepo } from '@/db/repositories'
+import { containersRepo, roomsRepo } from '@/db/repositories'
 import { TopBar } from '@/components/layout/TopBar'
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
@@ -36,7 +36,7 @@ export function RoomDetailPage() {
     [roomId],
   )
   const boxes = useLiveQuery(
-    () => (roomId ? boxesRepo.listByRoom(roomId) : []),
+    () => (roomId ? containersRepo.listByRoom(roomId) : []),
     [roomId],
   )
 
@@ -76,11 +76,11 @@ export function RoomDetailPage() {
   }
 
   const handlePlace = async (boxId: string, x: number, y: number) => {
-    await boxesRepo.setPosition(boxId, x, y)
+    await containersRepo.setPosition(boxId, x, y)
     setPlacingBoxId(null)
   }
   const handleMove = (boxId: string, x: number, y: number) => {
-    void boxesRepo.setPosition(boxId, x, y)
+    void containersRepo.setPosition(boxId, x, y)
   }
   const handleDeleteRoom = async () => {
     await roomsRepo.remove(room.id)
@@ -92,7 +92,7 @@ export function RoomDetailPage() {
       <TopBar
         title={room.name}
         subtitle={
-          `${boxes.length} box${boxes.length === 1 ? '' : 'es'} · ${placedBoxes.length} mapped` +
+          `${boxes.length} container${boxes.length === 1 ? '' : 's'} · ${placedBoxes.length} mapped` +
           (valuation && (valuation.byRoom[room.id] ?? 0) > 0
             ? ` · ${formatCurrency(valuation.byRoom[room.id])}`
             : '')
@@ -154,38 +154,38 @@ export function RoomDetailPage() {
           highlightBoxId={placingBox ? null : locateBoxId}
           onPlace={handlePlace}
           onMove={handleMove}
-          onMarkerTap={(boxId) => navigate(`/boxes/${boxId}`)}
+          onMarkerTap={(boxId) => navigate(`/containers/${boxId}`)}
         />
 
         <p className="px-1 text-xs text-slate-400">
-          Tip: drag a marker to reposition it, or tap to open the box. Pinch or
-          use the controls to zoom.
+          Tip: drag a marker to reposition it, or tap to open the container.
+          Pinch or use the controls to zoom.
         </p>
 
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold tracking-wide text-slate-500 uppercase">
-            Boxes in this room
+            Containers in this room
           </h2>
           <Button
             size="sm"
             variant="secondary"
             leftIcon={<PlusIcon width={16} height={16} />}
-            onClick={() => navigate(`/boxes/new?roomId=${room.id}`)}
+            onClick={() => navigate(`/containers/new?roomId=${room.id}`)}
           >
-            Add box
+            Add container
           </Button>
         </div>
 
         {boxes.length === 0 ? (
           <Card className="p-5 text-center text-sm text-slate-500">
-            No boxes here yet. Add one, then place it on the map.
+            No containers here yet. Add one, then place it on the map.
           </Card>
         ) : (
           <div className="flex flex-col gap-2">
             {unplacedBoxes.length > 0 && (
               <p className="text-xs font-medium text-amber-600">
-                {unplacedBoxes.length} box
-                {unplacedBoxes.length === 1 ? '' : 'es'} not yet placed
+                {unplacedBoxes.length} container
+                {unplacedBoxes.length === 1 ? '' : 's'} not yet placed
               </p>
             )}
             {boxes.map((box) => {
@@ -201,7 +201,7 @@ export function RoomDetailPage() {
                   <button
                     type="button"
                     className="min-w-0 flex-1 text-left"
-                    onClick={() => navigate(`/boxes/${box.id}`)}
+                    onClick={() => navigate(`/containers/${box.id}`)}
                   >
                     <p className="truncate font-medium text-slate-900">
                       {box.label}
@@ -237,7 +237,7 @@ export function RoomDetailPage() {
       <ConfirmDialog
         open={confirmDelete}
         title="Delete room?"
-        message="The room will be removed. Boxes in it will be kept but unassigned."
+        message="The room will be removed. Containers in it will be kept but unassigned."
         confirmLabel="Delete"
         destructive
         onConfirm={handleDeleteRoom}

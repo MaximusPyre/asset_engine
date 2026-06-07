@@ -1,5 +1,10 @@
 import { db } from '@/db/database'
-import type { Box, Building, Item, Room } from '@/types'
+import type { Container, Building, Item, Room } from '@/types'
+import {
+  buildLocationMaps,
+  formatLocationPath,
+  resolveContainerChain,
+} from '@/features/containers/location'
 
 /**
  * Full local backup: every building, room, box, and item — including item
@@ -19,8 +24,20 @@ interface BackupFile {
   counts: { buildings: number; rooms: number; boxes: number; items: number }
   buildings: Building[]
   rooms: Room[]
-  boxes: Box[]
+  boxes: Container[]
   items: SerializedItem[]
+}
+
+/** Apply defaults so backups written before the Container model still restore. */
+function normalizeContainer(c: Container): Container {
+  const containerType = c.containerType ?? 'BOX'
+  const isMobile = c.isMobile ?? false
+  let { parentType, parentId } = c
+  if (!parentType && c.roomId) {
+    parentType = 'room'
+    parentId = c.roomId
+  }
+  return { ...c, containerType, isMobile, parentType, parentId }
 }
 
 export interface RestoreResult {
@@ -97,7 +114,7 @@ export async function restoreBackup(file: File): Promise<RestoreResult> {
 
   const buildings = (parsed.buildings ?? []) as Building[]
   const rooms = (parsed.rooms ?? []) as Room[]
-  const boxes = (parsed.boxes ?? []) as Box[]
+  const boxes = ((parsed.boxes ?? []) as Container[]).map(normalizeContainer)
   const items: Item[] = await Promise.all(
     (parsed.items as SerializedItem[]).map(async ({ photo, ...rest }) => ({
       ...rest,
@@ -147,12 +164,14 @@ export async function exportCsv(): Promise<Blob> {
   const buildingName = new Map(buildings.map((b) => [b.id, b.name]))
   const roomById = new Map(rooms.map((r) => [r.id, r]))
   const boxById = new Map(boxes.map((b) => [b.id, b]))
+  const maps = buildLocationMaps(boxes, rooms, buildings)
 
   const headers = [
     'Building',
     'Room',
-    'Box code',
-    'Box label',
+    'Container code',
+    'Container label',
+    'Location path',
     'Item',
     'Quantity',
     'Unit value',
@@ -164,6 +183,7 @@ export async function exportCsv(): Promise<Blob> {
     const box = boxById.get(item.boxId)
     const room = box?.roomId ? roomById.get(box.roomId) : undefined
     const building = room?.buildingId ? buildingName.get(room.buildingId) : ''
+    const path = box ? formatLocationPath(resolveContainerChain(box.id, maps), ' > ') : ''
     const qty = item.quantity ?? 1
     const unit = item.value ?? 0
     return [
@@ -171,6 +191,7 @@ export async function exportCsv(): Promise<Blob> {
       room?.name ?? '',
       box?.code ?? '',
       box?.label ?? '',
+      path,
       item.name,
       String(qty),
       unit ? unit.toFixed(2) : '',

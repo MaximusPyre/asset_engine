@@ -1,16 +1,25 @@
-import { createHashRouter, Navigate } from 'react-router-dom'
+import { createHashRouter, Navigate, useParams } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
+import { RouteError } from '@/components/layout/RouteError'
 import { BuildingsListPage } from '@/features/buildings/BuildingsListPage'
 import { BuildingFormPage } from '@/features/buildings/BuildingFormPage'
 import { BuildingDetailPage } from '@/features/buildings/BuildingDetailPage'
 import { RoomsListPage } from '@/features/rooms/RoomsListPage'
 import { RoomFormPage } from '@/features/rooms/RoomFormPage'
 import { RoomDetailPage } from '@/features/rooms/RoomDetailPage'
-import { BoxesListPage } from '@/features/boxes/BoxesListPage'
-import { BoxFormPage } from '@/features/boxes/BoxFormPage'
-import { BoxDetailPage } from '@/features/boxes/BoxDetailPage'
+import { ContainersListPage } from '@/features/containers/ContainersListPage'
+import { ContainerFormPage } from '@/features/containers/ContainerFormPage'
+import { ContainerDetailPage } from '@/features/containers/ContainerDetailPage'
+import { TransferPage } from '@/features/containers/TransferPage'
 import { ScanPage } from '@/features/scanner/ScanPage'
 import { SettingsPage } from '@/features/settings/SettingsPage'
+
+/** Redirects legacy /boxes/:id deep links to the rebranded /containers/:id. */
+function BoxRedirect({ edit }: { edit?: boolean }) {
+  const { containerId } = useParams()
+  const suffix = edit ? '/edit' : ''
+  return <Navigate to={`/containers/${containerId}${suffix}`} replace />
+}
 
 /**
  * Hash-based routing keeps deep links working reliably inside the static
@@ -19,6 +28,7 @@ import { SettingsPage } from '@/features/settings/SettingsPage'
 export const router = createHashRouter([
   {
     element: <AppShell />,
+    errorElement: <RouteError />,
     children: [
       { index: true, element: <Navigate to="/buildings" replace /> },
       { path: 'buildings', element: <BuildingsListPage /> },
@@ -29,10 +39,16 @@ export const router = createHashRouter([
       { path: 'rooms/new', element: <RoomFormPage /> },
       { path: 'rooms/:roomId', element: <RoomDetailPage /> },
       { path: 'rooms/:roomId/edit', element: <RoomFormPage /> },
-      { path: 'boxes', element: <BoxesListPage /> },
-      { path: 'boxes/new', element: <BoxFormPage /> },
-      { path: 'boxes/:boxId', element: <BoxDetailPage /> },
-      { path: 'boxes/:boxId/edit', element: <BoxFormPage /> },
+      { path: 'containers', element: <ContainersListPage /> },
+      { path: 'containers/new', element: <ContainerFormPage /> },
+      { path: 'containers/:containerId', element: <ContainerDetailPage /> },
+      { path: 'containers/:containerId/edit', element: <ContainerFormPage /> },
+      { path: 'transfer', element: <TransferPage /> },
+      // Back-compat redirects for old /boxes deep links and saved QR routes.
+      { path: 'boxes', element: <Navigate to="/containers" replace /> },
+      { path: 'boxes/new', element: <Navigate to="/containers/new" replace /> },
+      { path: 'boxes/:containerId', element: <BoxRedirect /> },
+      { path: 'boxes/:containerId/edit', element: <BoxRedirect edit /> },
       { path: 'scan', element: <ScanPage /> },
       { path: 'settings', element: <SettingsPage /> },
       { path: '*', element: <Navigate to="/buildings" replace /> },

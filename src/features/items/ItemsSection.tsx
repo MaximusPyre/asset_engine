@@ -7,11 +7,12 @@ import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { TextField, TextAreaField } from '@/components/ui/Field'
 import { Spinner } from '@/components/ui/Spinner'
-import { ExternalLinkIcon, PlusIcon, TrashIcon } from '@/components/ui/Icon'
+import { ExternalLinkIcon, LockIcon, PlusIcon, TrashIcon } from '@/components/ui/Icon'
 import { formatCurrency } from '@/lib/format'
 import { useObjectUrl } from '@/lib/useObjectUrl'
 import { captureItemPhoto, removeImageBackground } from '@/lib/photo'
 import { openExternal } from '@/lib/openExternal'
+import { usePro } from '@/features/pro/ProContext'
 
 interface ItemsSectionProps {
   boxId: string
@@ -48,7 +49,7 @@ export function ItemsSection({ boxId }: ItemsSectionProps) {
 
       {items && items.length === 0 ? (
         <Card className="p-5 text-center text-sm text-slate-500">
-          No items recorded in this box yet.
+          No items recorded in this container yet.
         </Card>
       ) : (
         <div className="grid grid-cols-3 gap-2.5">
@@ -60,7 +61,7 @@ export function ItemsSection({ boxId }: ItemsSectionProps) {
 
       {total > 0 && (
         <div className="flex items-center justify-between rounded-xl bg-surface-muted px-4 py-2.5 text-sm">
-          <span className="text-slate-500">Box value</span>
+          <span className="text-slate-500">Container value</span>
           <span className="font-semibold text-slate-900">
             {formatCurrency(total)}
           </span>
@@ -133,6 +134,7 @@ interface ItemFormProps {
 }
 
 function ItemForm({ boxId, item, onDone }: ItemFormProps) {
+  const { isPro, openPaywall } = usePro()
   const [name, setName] = useState(item?.name ?? '')
   const [quantity, setQuantity] = useState(String(item?.quantity ?? 1))
   const [value, setValue] = useState(item?.value != null ? String(item.value) : '')
@@ -155,6 +157,10 @@ function ItemForm({ boxId, item, onDone }: ItemFormProps) {
 
   const removeBg = async () => {
     if (!photo) return
+    if (!isPro) {
+      openPaywall('background-removal')
+      return
+    }
     setBusy('bg')
     setError(undefined)
     try {
@@ -240,7 +246,10 @@ function ItemForm({ boxId, item, onDone }: ItemFormProps) {
                     <Spinner className="h-4 w-4" /> Working
                   </span>
                 ) : (
-                  'Remove background'
+                  <span className="flex items-center gap-1.5">
+                    {!isPro && <LockIcon width={14} height={14} />}
+                    Remove background
+                  </span>
                 )}
               </Button>
               <Button

@@ -14,5 +14,10 @@ export default defineConfig({
   server: {
     host: true,
     port: 5173,
+    watch: {
+      // Don't watch native build output / deps — it blows past the OS file
+      // watcher limit (ENOSPC) and isn't part of the web app.
+      ignored: ['**/android/**', '**/dist/**', '**/node_modules/**'],
+    },
   },
 })

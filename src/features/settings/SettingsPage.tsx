@@ -7,8 +7,11 @@ import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import {
+  CheckIcon,
   CoinsIcon,
+  CrownIcon,
   DownloadIcon,
+  LockIcon,
   ReportIcon,
   TrashIcon,
   UploadIcon,
@@ -18,20 +21,27 @@ import { useValuation } from '@/features/valuation/useValuation'
 import { generateInventoryReport } from '@/features/reports/inventoryReport'
 import { shareOrDownload } from '@/lib/labelRender'
 import { createBackup, exportCsv, restoreBackup } from '@/features/backup/backup'
+import { usePro } from '@/features/pro/ProContext'
+import { ProCodeRedeem } from '@/features/pro/ProCodeRedeem'
+import { ADS_ENABLED } from '@/features/pro/config'
 import { cn } from '@/lib/cn'
 
-const APP_VERSION = '1.0.0'
+const APP_VERSION = '1.1.1'
 const today = () => new Date().toISOString().slice(0, 10)
 
 export function SettingsPage() {
+  const { isPro, price, busy: proBusy, restore, openPaywall, devOverride, setDevOverride } =
+    usePro()
   const [confirmClear, setConfirmClear] = useState(false)
   const [includePhotos, setIncludePhotos] = useState(true)
   const [reporting, setReporting] = useState(false)
   const [busy, setBusy] = useState<null | 'backup' | 'csv' | 'restore'>(null)
   const [pendingFile, setPendingFile] = useState<File | null>(null)
   const [restoreMsg, setRestoreMsg] = useState<string>()
+  const [showProCode, setShowProCode] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const valuation = useValuation()
+  const isWeb = getPlatform() === 'web'
 
   const stats = useLiveQuery(async () => ({
     rooms: await db.rooms.count(),
@@ -40,6 +50,7 @@ export function SettingsPage() {
   }))
 
   const handleBackup = async () => {
+    if (!isPro) return openPaywall('backup')
     setBusy('backup')
     try {
       const blob = await createBackup()
@@ -50,6 +61,7 @@ export function SettingsPage() {
   }
 
   const handleCsv = async () => {
+    if (!isPro) return openPaywall('backup')
     setBusy('csv')
     try {
       const blob = await exportCsv()
@@ -74,7 +86,7 @@ export function SettingsPage() {
     try {
       const result = await restoreBackup(pendingFile)
       setRestoreMsg(
-        `Restored ${result.buildings} buildings, ${result.rooms} rooms, ${result.boxes} boxes, ${result.items} items.`,
+        `Restored ${result.buildings} buildings, ${result.rooms} rooms, ${result.boxes} containers, ${result.items} items.`,
       )
     } catch (err) {
       setRestoreMsg(err instanceof Error ? err.message : 'Restore failed.')
@@ -85,6 +97,7 @@ export function SettingsPage() {
   }
 
   const handleReport = async () => {
+    if (!isPro) return openPaywall('report')
     setReporting(true)
     try {
       const blob = await generateInventoryReport({ includePhotos })
@@ -109,25 +122,99 @@ export function SettingsPage() {
     <>
       <TopBar title="Settings" subtitle="Manticore Asset Engine" />
       <div className="flex flex-col gap-5 p-4">
-        <Card className="flex items-center gap-4 bg-gradient-to-br from-brand-600 to-brand-700 p-5 text-white">
-          <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/15">
-            <CoinsIcon width={24} height={24} />
-          </span>
-          <div>
-            <p className="text-xs text-brand-100">Estimated inventory value</p>
-            <p className="text-3xl font-bold">
-              {formatCurrency(valuation?.total ?? 0)}
-            </p>
-            <p className="text-xs text-brand-100">
-              across {valuation?.pricedItems ?? 0} priced item
-              {(valuation?.pricedItems ?? 0) === 1 ? '' : 's'}
-            </p>
-          </div>
-        </Card>
+        {isPro ? (
+          <Card className="flex items-center gap-4 bg-gradient-to-br from-amber-500 to-amber-600 p-5 text-white">
+            <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/15">
+              <CrownIcon width={24} height={24} />
+            </span>
+            <div className="flex-1">
+              <p className="text-base font-bold">Manticore Pro</p>
+              <p className="text-xs text-amber-50">
+                All features unlocked. Thanks for your support!
+              </p>
+            </div>
+            <CheckIcon width={22} height={22} />
+          </Card>
+        ) : (
+          <Card className="flex flex-col gap-3 bg-gradient-to-br from-slate-800 to-slate-900 p-5 text-white">
+            <div className="flex items-center gap-3">
+              <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-400/20 text-amber-300">
+                <CrownIcon width={22} height={22} />
+              </span>
+              <div>
+                <p className="text-base font-bold">Upgrade to Manticore Pro</p>
+                <p className="text-xs text-slate-300">
+                  {ADS_ENABLED ? 'Remove ads, unlock' : 'Unlock'} everything · one-time{' '}
+                  {price}
+                </p>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <Button
+                className="flex-1 bg-amber-400 text-slate-900 hover:bg-amber-300"
+                disabled={proBusy}
+                onClick={() => openPaywall()}
+              >
+                Unlock Pro
+              </Button>
+              <Button
+                variant="ghost"
+                className="text-slate-200 hover:bg-white/10"
+                disabled={proBusy}
+                onClick={() => {
+                  setShowProCode(true)
+                  void restore()
+                }}
+              >
+                Restore
+              </Button>
+            </div>
+            {showProCode && (
+              <div className="rounded-xl bg-white/10 p-3">
+                <ProCodeRedeem compact />
+              </div>
+            )}
+          </Card>
+        )}
+
+        {isPro ? (
+          <Card className="flex items-center gap-4 bg-gradient-to-br from-brand-600 to-brand-700 p-5 text-white">
+            <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/15">
+              <CoinsIcon width={24} height={24} />
+            </span>
+            <div>
+              <p className="text-xs text-brand-100">Estimated inventory value</p>
+              <p className="text-3xl font-bold">
+                {formatCurrency(valuation?.total ?? 0)}
+              </p>
+              <p className="text-xs text-brand-100">
+                across {valuation?.pricedItems ?? 0} priced item
+                {(valuation?.pricedItems ?? 0) === 1 ? '' : 's'}
+              </p>
+            </div>
+          </Card>
+        ) : (
+          <button
+            type="button"
+            onClick={() => openPaywall('valuation')}
+            className="flex w-full items-center gap-4 rounded-2xl bg-gradient-to-br from-brand-600 to-brand-700 p-5 text-left text-white"
+          >
+            <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/15">
+              <LockIcon width={24} height={24} />
+            </span>
+            <div>
+              <p className="text-xs text-brand-100">Estimated inventory value</p>
+              <p className="text-xl font-bold">Unlock with Pro</p>
+              <p className="text-xs text-brand-100">
+                See the total value of everything you own.
+              </p>
+            </div>
+          </button>
+        )}
 
         <Card className="divide-y divide-border">
           <Row label="Rooms" value={stats?.rooms ?? '-'} />
-          <Row label="Boxes" value={stats?.boxes ?? '-'} />
+          <Row label="Containers" value={stats?.boxes ?? '-'} />
           <Row label="Items" value={stats?.items ?? '-'} />
         </Card>
 
@@ -146,7 +233,7 @@ export function SettingsPage() {
                 </p>
                 <p className="text-sm text-slate-500">
                   An insurance-ready document with your total valuation and every
-                  room, box, item, and photo.
+                  room, container, item, and photo.
                 </p>
               </div>
             </div>
@@ -175,7 +262,13 @@ export function SettingsPage() {
             <Button
               block
               disabled={reporting}
-              leftIcon={<ReportIcon width={18} height={18} />}
+              leftIcon={
+                isPro ? (
+                  <ReportIcon width={18} height={18} />
+                ) : (
+                  <LockIcon width={16} height={16} />
+                )
+              }
               onClick={handleReport}
             >
               {reporting ? 'Building report…' : 'Generate inventory report'}
@@ -196,7 +289,13 @@ export function SettingsPage() {
             <Button
               block
               disabled={busy !== null}
-              leftIcon={<DownloadIcon width={18} height={18} />}
+              leftIcon={
+                isPro ? (
+                  <DownloadIcon width={18} height={18} />
+                ) : (
+                  <LockIcon width={16} height={16} />
+                )
+              }
               onClick={handleBackup}
             >
               {busy === 'backup' ? 'Preparing backup…' : 'Back up everything (with photos)'}
@@ -205,7 +304,13 @@ export function SettingsPage() {
               variant="secondary"
               block
               disabled={busy !== null}
-              leftIcon={<DownloadIcon width={18} height={18} />}
+              leftIcon={
+                isPro ? (
+                  <DownloadIcon width={18} height={18} />
+                ) : (
+                  <LockIcon width={16} height={16} />
+                )
+              }
               onClick={handleCsv}
             >
               {busy === 'csv' ? 'Exporting…' : 'Export inventory (CSV)'}
@@ -214,8 +319,16 @@ export function SettingsPage() {
               variant="secondary"
               block
               disabled={busy !== null}
-              leftIcon={<UploadIcon width={18} height={18} />}
-              onClick={() => fileInputRef.current?.click()}
+              leftIcon={
+                isPro ? (
+                  <UploadIcon width={18} height={18} />
+                ) : (
+                  <LockIcon width={16} height={16} />
+                )
+              }
+              onClick={() =>
+                isPro ? fileInputRef.current?.click() : openPaywall('backup')
+              }
             >
               Restore from backup
             </Button>
@@ -254,13 +367,24 @@ export function SettingsPage() {
         <Card className="divide-y divide-border">
           <Row label="Version" value={APP_VERSION} />
           <Row label="Platform" value={getPlatform()} />
+          <Row label="Plan" value={isPro ? 'Pro' : 'Free'} />
         </Card>
+
+        {isWeb && (
+          <button
+            type="button"
+            onClick={() => setDevOverride(!devOverride)}
+            className="rounded-xl border border-dashed border-slate-300 px-4 py-2.5 text-xs text-slate-400"
+          >
+            [dev] {devOverride ? 'Disable' : 'Enable'} Pro override
+          </button>
+        )}
       </div>
 
       <ConfirmDialog
         open={confirmClear}
         title="Clear all data?"
-        message="Every building, room, box, and item will be permanently deleted from this device. This cannot be undone."
+        message="Every building, room, container, and item will be permanently deleted from this device. This cannot be undone."
         confirmLabel="Delete everything"
         destructive
         onConfirm={handleClear}

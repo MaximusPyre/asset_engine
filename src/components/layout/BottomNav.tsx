@@ -18,7 +18,7 @@ interface NavItem {
 const ITEMS: NavItem[] = [
   { to: '/buildings', label: 'Buildings', icon: BuildingIcon },
   { to: '/rooms', label: 'Rooms', icon: RoomsIcon },
-  { to: '/boxes', label: 'Boxes', icon: BoxIcon },
+  { to: '/containers', label: 'Containers', icon: BoxIcon },
   { to: '/scan', label: 'Scan', icon: ScanIcon },
   { to: '/settings', label: 'Settings', icon: SettingsIcon },
 ]

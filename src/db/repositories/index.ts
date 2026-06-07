@@ -1,4 +1,5 @@
 export { roomsRepo } from './rooms'
-export { boxesRepo } from './boxes'
+export { containersRepo } from './containers'
+export type { ContainerSummary } from './containers'
 export { itemsRepo } from './items'
 export { buildingsRepo } from './buildings'

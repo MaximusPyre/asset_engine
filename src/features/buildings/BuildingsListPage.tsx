@@ -8,9 +8,18 @@ import { Card } from '@/components/ui/Card'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { PageLoader } from '@/components/ui/Spinner'
 import { BuildingIcon, ChevronRightIcon, PlusIcon } from '@/components/ui/Icon'
+import { usePro } from '@/features/pro/ProContext'
+import { useCapacity } from '@/features/pro/useCapacity'
 
 export function BuildingsListPage() {
   const navigate = useNavigate()
+  const { openPaywall } = usePro()
+  const { atLimit } = useCapacity()
+
+  const createBuilding = () => {
+    if (atLimit('buildings')) openPaywall('capacity')
+    else navigate('/buildings/new')
+  }
 
   const buildings = useLiveQuery(() => buildingsRepo.list())
   const roomCounts = useLiveQuery(async () => {
@@ -31,7 +40,7 @@ export function BuildingsListPage() {
           <Button
             size="sm"
             leftIcon={<PlusIcon width={18} height={18} />}
-            onClick={() => navigate('/buildings/new')}
+            onClick={createBuilding}
           >
             New
           </Button>
@@ -48,7 +57,7 @@ export function BuildingsListPage() {
           action={
             <Button
               leftIcon={<PlusIcon width={18} height={18} />}
-              onClick={() => navigate('/buildings/new')}
+              onClick={createBuilding}
             >
               Create building
             </Button>

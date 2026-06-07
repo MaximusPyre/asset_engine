@@ -107,16 +107,20 @@ export function FloorPlanEditor({
     const prev = pointers.current.get(e.pointerId)!
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
 
-    if (pointers.current.size >= 2 && gesture.current) {
+    const prev2 = gesture.current
+    if (pointers.current.size >= 2 && prev2) {
       const next = computeGesture()
+      // Capture `prev2` in the closure rather than reading `gesture.current`
+      // inside the updater: the ref may be nulled by a pointerup before React
+      // runs this updater, which would otherwise throw on `.dist`.
       setTransform((t) => {
-        const factor = next.dist / (gesture.current!.dist || next.dist)
+        const factor = next.dist / (prev2.dist || next.dist)
         const newScale = clamp(t.scale * factor, MIN_SCALE, MAX_SCALE)
         const ratio = newScale / t.scale
         return {
           scale: newScale,
-          tx: next.mid.x - ratio * (gesture.current!.mid.x - t.tx),
-          ty: next.mid.y - ratio * (gesture.current!.mid.y - t.ty),
+          tx: next.mid.x - ratio * (prev2.mid.x - t.tx),
+          ty: next.mid.y - ratio * (prev2.mid.y - t.ty),
         }
       })
       gesture.current = next

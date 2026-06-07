@@ -1,0 +1,1 @@
+Boxes are now Containers: add container types, a mobile flag, and container nesting. Move whole containers (and their contents) between buildings, rooms, and other containers. New Transfer screen and "I arrived" workflow. Search now shows the full location path.

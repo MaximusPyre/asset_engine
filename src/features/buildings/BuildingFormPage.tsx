@@ -6,12 +6,16 @@ import { Button } from '@/components/ui/Button'
 import { TextField, TextAreaField } from '@/components/ui/Field'
 import { ColorPicker, DEFAULT_COLOR } from '@/components/ui/ColorPicker'
 import { PageLoader } from '@/components/ui/Spinner'
+import { usePro } from '@/features/pro/ProContext'
+import { useCapacity } from '@/features/pro/useCapacity'
 import { BUILDING_CANVAS } from './layout'
 
 export function BuildingFormPage() {
   const navigate = useNavigate()
   const { buildingId } = useParams()
   const isEdit = Boolean(buildingId)
+  const { openPaywall } = usePro()
+  const { atLimit } = useCapacity()
 
   const [loading, setLoading] = useState(isEdit)
   const [saving, setSaving] = useState(false)
@@ -40,6 +44,10 @@ export function BuildingFormPage() {
   const handleSave = async () => {
     if (!name.trim()) {
       setError('Please enter a building name.')
+      return
+    }
+    if (!buildingId && atLimit('buildings')) {
+      openPaywall('capacity')
       return
     }
     setSaving(true)
