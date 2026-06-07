@@ -2,7 +2,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { ScanIcon } from '@/components/ui/Icon'
 
 /** Routes (top-level tabs) where the floating Scan button is shown. */
-const VISIBLE_ON = new Set(['/', '/find', '/containers', '/buildings', '/rooms'])
+const VISIBLE_ON = new Set(['/', '/find', '/world', '/containers'])
 
 /**
  * Floating action button that launches the QR scanner. Replaces the old Scan

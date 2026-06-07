@@ -17,7 +17,6 @@ import {
   SearchIcon,
   SparkIcon,
   TransferIcon,
-  TreeIcon,
   MapPinIcon,
 } from '@/components/ui/Icon'
 import { formatCurrency } from '@/lib/format'
@@ -156,8 +155,6 @@ export function DashboardPage() {
         onTransfer={() => navigate('/transfer')}
       />
 
-      {!isEmpty && <WorldViewBanner onClick={() => navigate('/world')} />}
-
       {isEmpty ? (
         <GettingStarted
           onAddLocation={() => navigate('/buildings/new')}
@@ -228,27 +225,6 @@ function StatusHeader({
         </span>
       </div>
     </Card>
-  )
-}
-
-function WorldViewBanner({ onClick }: { onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex w-full items-center gap-3 rounded-2xl border border-border bg-gradient-to-br from-slate-900 to-slate-800 p-4 text-left text-white shadow-sm transition-transform active:scale-[0.99]"
-    >
-      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/10">
-        <TreeIcon width={22} height={22} />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-sm font-semibold">World view</span>
-        <span className="block text-xs text-slate-300">
-          See everything you own — by place, container & value
-        </span>
-      </span>
-      <ChevronRightIcon className="shrink-0 text-slate-400" />
-    </button>
   )
 }
 

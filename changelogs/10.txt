@@ -1,0 +1,1 @@
+World is now a main tab with search, pinned With You / No location sections, tap-to-open details, and long-press quick actions (move, transfer, edit, mark with me, find).

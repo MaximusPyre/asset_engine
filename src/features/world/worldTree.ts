@@ -18,6 +18,10 @@ export interface WorldNode {
   value: number
   /** Route to this node's detail screen, when it has one. */
   href?: string
+  /** Set on container nodes — used for quick actions. */
+  isMobile?: boolean
+  /** Set on item nodes — parent container for transfer shortcuts. */
+  parentContainerId?: Id
   children: WorldNode[]
 }
 
@@ -62,6 +66,7 @@ function itemNode(item: Item): WorldNode {
     itemCount: qty,
     value: (item.value ?? 0) * qty,
     href: `/containers/${item.boxId}`,
+    parentContainerId: item.boxId,
     children: [],
   }
 }
@@ -91,6 +96,7 @@ function containerSubtree(c: Container, ctx: Ctx): WorldNode {
     itemCount,
     value,
     href: `/containers/${c.id}`,
+    isMobile: c.isMobile,
     children,
   }
 }
@@ -115,6 +121,7 @@ function placedContainerNode(c: Container, ctx: Ctx): WorldNode {
     itemCount,
     value,
     href: `/containers/${c.id}`,
+    isMobile: c.isMobile,
     children,
   }
 }
@@ -233,24 +240,22 @@ export function buildWorldTree(
 
   const roots: WorldNode[] = []
 
-  // With you: carried containers that aren't already inside another carried one.
+  // With you: always pinned at the top (even when empty).
   const withYouRoots = containers.filter(
     (c) => ctx.carried.has(c.id) && !hasCarriedAncestor(c, ctx),
   )
-  if (withYouRoots.length > 0) {
-    const children = sortChildren(withYouRoots.map((c) => containerSubtree(c, ctx)))
-    const { itemCount, value } = rollup(children)
-    roots.push({
-      key: 'group:with-you',
-      kind: 'group',
-      id: 'with-you',
-      name: 'With you',
-      emoji: '🎒',
-      itemCount,
-      value,
-      children,
-    })
-  }
+  const withYouChildren = sortChildren(withYouRoots.map((c) => containerSubtree(c, ctx)))
+  const withYouRollup = rollup(withYouChildren)
+  roots.push({
+    key: 'group:with-you',
+    kind: 'group',
+    id: 'with-you',
+    name: 'With you',
+    emoji: '🎒',
+    itemCount: withYouRollup.itemCount,
+    value: withYouRollup.value,
+    children: withYouChildren,
+  })
 
   // Buildings (sorted by value, biggest first).
   const buildingNodes = sortChildren(buildings.map((b) => buildingNode(b, ctx)))
@@ -262,10 +267,10 @@ export function buildWorldTree(
     const children = sortChildren(unplacedRoots.map((c) => placedContainerNode(c, ctx)))
     const { itemCount, value } = rollup(children)
     roots.push({
-      key: 'group:unplaced',
+      key: 'group:no-location',
       kind: 'group',
-      id: 'unplaced',
-      name: 'Unplaced',
+      id: 'no-location',
+      name: 'No location',
       emoji: '📭',
       itemCount,
       value,
@@ -286,4 +291,36 @@ export function collectKeys(nodes: WorldNode[], acc: Set<string> = new Set()): S
     }
   }
   return acc
+}
+
+/** Filter the tree to nodes matching `query`, keeping ancestor paths. */
+export function filterWorldTree(
+  roots: WorldNode[],
+  query: string,
+): { roots: WorldNode[]; expandKeys: Set<string> } {
+  const q = query.trim().toLowerCase()
+  if (!q) return { roots, expandKeys: new Set() }
+
+  const expandKeys = new Set<string>()
+
+  function walk(node: WorldNode): WorldNode | null {
+    const selfMatch = node.name.toLowerCase().includes(q)
+    if (selfMatch) {
+      for (const key of collectKeys([node])) expandKeys.add(key)
+      return node
+    }
+
+    const filteredChildren: WorldNode[] = []
+    for (const child of node.children) {
+      const kept = walk(child)
+      if (kept) filteredChildren.push(kept)
+    }
+
+    if (filteredChildren.length === 0) return null
+    if (node.children.length > 0) expandKeys.add(node.key)
+    return { ...node, children: filteredChildren }
+  }
+
+  const filtered = roots.map(walk).filter((n): n is WorldNode => n !== null)
+  return { roots: filtered, expandKeys }
 }

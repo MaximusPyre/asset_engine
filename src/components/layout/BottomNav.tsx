@@ -3,10 +3,10 @@ import type { ComponentType, SVGProps } from 'react'
 import { cn } from '@/lib/cn'
 import {
   BoxIcon,
-  BuildingIcon,
   HomeIcon,
   RadarIcon,
   SettingsIcon,
+  TreeIcon,
 } from '@/components/ui/Icon'
 
 interface NavItem {
@@ -20,8 +20,8 @@ interface NavItem {
 const ITEMS: NavItem[] = [
   { to: '/', label: 'Home', icon: HomeIcon, end: true },
   { to: '/find', label: 'Find', icon: RadarIcon },
+  { to: '/world', label: 'World', icon: TreeIcon },
   { to: '/containers', label: 'Containers', icon: BoxIcon },
-  { to: '/buildings', label: 'Locations', icon: BuildingIcon },
   { to: '/settings', label: 'Settings', icon: SettingsIcon },
 ]
 
