@@ -15,6 +15,7 @@ import { ScanPage } from '@/features/scanner/ScanPage'
 import { SettingsPage } from '@/features/settings/SettingsPage'
 import { DashboardPage } from '@/features/dashboard/DashboardPage'
 import { FindPage } from '@/features/find/FindPage'
+import { WorldViewPage } from '@/features/world/WorldViewPage'
 
 /** Redirects legacy /boxes/:id deep links to the rebranded /containers/:id. */
 function BoxRedirect({ edit }: { edit?: boolean }) {
@@ -34,6 +35,7 @@ export const router = createHashRouter([
     children: [
       { index: true, element: <DashboardPage /> },
       { path: 'find', element: <FindPage /> },
+      { path: 'world', element: <WorldViewPage /> },
       { path: 'buildings', element: <BuildingsListPage /> },
       { path: 'buildings/new', element: <BuildingFormPage /> },
       { path: 'buildings/:buildingId', element: <BuildingDetailPage /> },

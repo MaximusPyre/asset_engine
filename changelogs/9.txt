@@ -1,0 +1,1 @@
+New World View: a collapsible asset tree showing Location > Room > Container > Item with rolled-up value and counts, value bars, plus With You and Unplaced branches. Reachable from a new dashboard banner.

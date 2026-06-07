@@ -237,6 +237,22 @@ export const TruckIcon = (p: IconProps) => (
   </svg>
 )
 
+export const ChevronDownIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="m6 9 6 6 6-6" />
+  </svg>
+)
+
+export const TreeIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <rect x="4" y="3" width="6" height="5" rx="1" />
+    <rect x="14" y="9.5" width="6" height="5" rx="1" />
+    <rect x="4" y="16" width="6" height="5" rx="1" />
+    <path d="M7 8v4a2 2 0 0 0 2 2h5" />
+    <path d="M7 14v2" />
+  </svg>
+)
+
 export const HomeIcon = (p: IconProps) => (
   <svg {...base(p)}>
     <path d="M3 10.5 12 3l9 7.5" />
