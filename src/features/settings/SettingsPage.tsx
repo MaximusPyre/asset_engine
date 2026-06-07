@@ -12,6 +12,7 @@ import {
   CrownIcon,
   DownloadIcon,
   LockIcon,
+  MapPinIcon,
   ReportIcon,
   TrashIcon,
   UploadIcon,
@@ -24,9 +25,11 @@ import { createBackup, exportCsv, restoreBackup } from '@/features/backup/backup
 import { usePro } from '@/features/pro/ProContext'
 import { ProCodeRedeem } from '@/features/pro/ProCodeRedeem'
 import { ADS_ENABLED } from '@/features/pro/config'
+import { useArrival } from '@/features/location/ArrivalDetectionProvider'
+import { DebugToolsSection } from '@/features/settings/DebugToolsSection'
 import { cn } from '@/lib/cn'
 
-const APP_VERSION = '1.1.1'
+const APP_VERSION = '1.4.0'
 const today = () => new Date().toISOString().slice(0, 10)
 
 export function SettingsPage() {
@@ -40,8 +43,16 @@ export function SettingsPage() {
   const [restoreMsg, setRestoreMsg] = useState<string>()
   const [showProCode, setShowProCode] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const { permissionMode, requestPermission, refreshPermission, checkNow } = useArrival()
   const valuation = useValuation()
   const isWeb = getPlatform() === 'web'
+
+  const permissionLabel =
+    permissionMode === 'when_in_use'
+      ? 'While using app'
+      : permissionMode === 'denied'
+        ? 'Denied — manual mode'
+        : 'Not granted'
 
   const stats = useLiveQuery(async () => ({
     rooms: await db.rooms.count(),
@@ -112,8 +123,14 @@ export function SettingsPage() {
   }
 
   const handleClear = async () => {
-    await db.transaction('rw', db.rooms, db.boxes, db.items, async () => {
-      await Promise.all([db.rooms.clear(), db.boxes.clear(), db.items.clear()])
+    await db.transaction('rw', [db.buildings, db.rooms, db.boxes, db.items, db.arrivalEvents], async () => {
+      await Promise.all([
+        db.buildings.clear(),
+        db.rooms.clear(),
+        db.boxes.clear(),
+        db.items.clear(),
+        db.arrivalEvents.clear(),
+      ])
     })
     setConfirmClear(false)
   }
@@ -211,6 +228,32 @@ export function SettingsPage() {
             </div>
           </button>
         )}
+
+        <Card className="divide-y divide-border">
+          <div className="flex items-center gap-3 px-4 py-3.5">
+            <MapPinIcon width={20} height={20} className="shrink-0 text-brand-600" />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium text-slate-800">Location & arrival</p>
+              <p className="text-xs text-slate-500">
+                GPS detects when you enter a saved location ({permissionLabel}).
+                Use &ldquo;I arrived&rdquo; on the Containers tab if GPS is off.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2 px-4 pb-3.5">
+            {permissionMode !== 'when_in_use' && (
+              <Button size="sm" variant="secondary" onClick={() => void requestPermission()}>
+                Enable location
+              </Button>
+            )}
+            <Button size="sm" variant="ghost" onClick={() => void refreshPermission()}>
+              Refresh status
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => void checkNow()}>
+              Check GPS now
+            </Button>
+          </div>
+        </Card>
 
         <Card className="divide-y divide-border">
           <Row label="Rooms" value={stats?.rooms ?? '-'} />
@@ -363,6 +406,8 @@ export function SettingsPage() {
             </Button>
           </Card>
         </div>
+
+        <DebugToolsSection />
 
         <Card className="divide-y divide-border">
           <Row label="Version" value={APP_VERSION} />

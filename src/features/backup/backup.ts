@@ -28,6 +28,14 @@ interface BackupFile {
   items: SerializedItem[]
 }
 
+/** Apply defaults so backups written before v1.3 still restore. */
+function normalizeBuilding(b: Building): Building {
+  return {
+    ...b,
+    arrivalRadiusMeters: b.arrivalRadiusMeters ?? 100,
+  }
+}
+
 /** Apply defaults so backups written before the Container model still restore. */
 function normalizeContainer(c: Container): Container {
   const containerType = c.containerType ?? 'BOX'
@@ -112,7 +120,7 @@ export async function restoreBackup(file: File): Promise<RestoreResult> {
     throw new Error('This does not look like a Manticore backup file.')
   }
 
-  const buildings = (parsed.buildings ?? []) as Building[]
+  const buildings = ((parsed.buildings ?? []) as Building[]).map(normalizeBuilding)
   const rooms = (parsed.rooms ?? []) as Room[]
   const boxes = ((parsed.boxes ?? []) as Container[]).map(normalizeContainer)
   const items: Item[] = await Promise.all(

@@ -31,4 +31,13 @@ export const itemsRepo = {
   async remove(id: Id): Promise<void> {
     await db.items.delete(id)
   },
+
+  async moveMany(ids: Id[], targetBoxId: Id): Promise<void> {
+    const timestamp = now()
+    await db.transaction('rw', db.items, async () => {
+      for (const id of ids) {
+        await db.items.update(id, { boxId: targetBoxId, updatedAt: timestamp })
+      }
+    })
+  },
 }

@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
-import type { Container, Building, Item, Room } from '@/types'
+import type { ArrivalEvent, Container, Building, Item, Room } from '@/types'
 
 /**
  * Local-only IndexedDB database, accessed exclusively through the
@@ -12,6 +12,8 @@ export class ManticoreDatabase extends Dexie {
   boxes!: EntityTable<Container, 'id'>
   items!: EntityTable<Item, 'id'>
   buildings!: EntityTable<Building, 'id'>
+  /** GPS / manual arrival events for debounce and history. */
+  arrivalEvents!: EntityTable<ArrivalEvent, 'id'>
 
   constructor() {
     super('manticore-asset-engine')
@@ -52,6 +54,24 @@ export class ManticoreDatabase extends Dexie {
               b.parentType = 'room'
               b.parentId = b.roomId
             }
+          })
+      })
+
+    // v4: buildings gain real-world address + geofence; containers track last move.
+    this.version(4)
+      .stores({
+        rooms: 'id, name, buildingId, createdAt',
+        boxes: 'id, code, label, roomId, parentId, parentType, containerType, status, createdAt',
+        items: 'id, boxId, name, createdAt',
+        buildings: 'id, name, createdAt',
+        arrivalEvents: 'id, buildingId, triggeredAt',
+      })
+      .upgrade(async (tx) => {
+        await tx
+          .table('buildings')
+          .toCollection()
+          .modify((b: Building) => {
+            if (b.arrivalRadiusMeters == null) b.arrivalRadiusMeters = 100
           })
       })
   }

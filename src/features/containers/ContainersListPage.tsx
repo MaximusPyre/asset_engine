@@ -35,6 +35,8 @@ import {
   resolveContainerChain,
 } from './location'
 import { ArrivalModal } from './ArrivalModal'
+import { WithMePanel } from './WithMePanel'
+import { useCarrying } from './carrying'
 
 export function ContainersListPage() {
   const navigate = useNavigate()
@@ -94,6 +96,7 @@ export function ContainersListPage() {
   }, [containers, query, itemIndex])
 
   const hasMobile = (containers ?? []).some((c) => c.isMobile)
+  const { isCarrying } = useCarrying()
 
   return (
     <>
@@ -145,6 +148,8 @@ export function ContainersListPage() {
               </button>
             )
           )}
+
+          {hasMobile && <WithMePanel />}
 
           <div className="flex gap-2">
             <Button
@@ -235,6 +240,7 @@ export function ContainersListPage() {
               itemCount={itemIndex?.counts[container.id] ?? 0}
               value={valuation?.byContainer[container.id] ?? 0}
               photo={itemIndex?.photos[container.id]}
+              withYou={isCarrying(container.id)}
             />
           ))}
         </div>
@@ -257,7 +263,12 @@ export function ContainersListPage() {
                     <span>{itemIndex?.counts[container.id] ?? 0} items</span>
                   </div>
                 </div>
-                {container.isMobile && <Badge tone="brand">Mobile</Badge>}
+                {container.isMobile && isCarrying(container.id) && (
+                  <Badge tone="success">With you</Badge>
+                )}
+                {container.isMobile && !isCarrying(container.id) && (
+                  <Badge tone="brand">Mobile</Badge>
+                )}
                 <ChevronRightIcon className="shrink-0 text-slate-300" />
               </Card>
             </Link>
@@ -307,12 +318,14 @@ function ContainerGridTile({
   itemCount,
   value,
   photo,
+  withYou,
 }: {
   container: Container
   placePath: string
   itemCount: number
   value: number
   photo?: Blob
+  withYou?: boolean
 }) {
   const url = useObjectUrl(photo)
   return (
@@ -332,11 +345,15 @@ function ContainerGridTile({
           <span className="absolute left-2 top-2 rounded-md bg-white/85 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600 backdrop-blur">
             {container.code}
           </span>
-          {container.isMobile && (
+          {withYou ? (
+            <span className="absolute right-2 bottom-2 rounded-md bg-emerald-600/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+              With you
+            </span>
+          ) : container.isMobile ? (
             <span className="absolute right-2 bottom-2 rounded-md bg-brand-600/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
               Mobile
             </span>
-          )}
+          ) : null}
           {value > 0 && (
             <span className="absolute right-2 top-2 rounded-md bg-slate-900/80 px-1.5 py-0.5 text-[10px] font-semibold text-white">
               {formatCurrency(value)}

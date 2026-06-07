@@ -33,6 +33,16 @@ export interface Building {
   /** Building-plan canvas dimensions in abstract map units. */
   mapWidth: number
   mapHeight: number
+  /** Street address for this location (from Places or reverse geocode). */
+  address?: string
+  latitude?: number
+  longitude?: number
+  /** Google Places place id, when chosen via autocomplete. */
+  placeId?: string
+  /** Geofence radius for GPS arrival (meters). Defaults to 100 when unset. */
+  arrivalRadiusMeters?: number
+  /** Optional notes about access, parking, gate codes, etc. */
+  locationNotes?: string
   createdAt: Timestamp
   updatedAt: Timestamp
 }
@@ -86,6 +96,14 @@ export type ContainerType =
 /** What kind of place a container currently sits in. */
 export type LocationType = 'building' | 'room' | 'container'
 
+/** How a container's location was last updated. */
+export type MovementSource =
+  | 'manual'
+  | 'arrival_gps'
+  | 'arrival_manual'
+  | 'transfer'
+  | 'qr_scan'
+
 /** A reference to wherever a container currently lives. */
 export interface LocationRef {
   type: LocationType
@@ -122,8 +140,24 @@ export interface Container {
   y?: number
   color: string
   status: ContainerStatus
+  /** When this container was last moved to a new parent location. */
+  lastMovedAt?: Timestamp
+  /** How the container arrived at its current location. */
+  movementSource?: MovementSource
   createdAt: Timestamp
   updatedAt: Timestamp
+}
+
+/** Logged when GPS or manual arrival detection fires at a geofenced building. */
+export interface ArrivalEvent {
+  id: Id
+  buildingId: Id
+  triggeredAt: Timestamp
+  latitude: number
+  longitude: number
+  /** Distance from the saved building center at trigger time (meters). */
+  distanceMeters: number
+  source: 'gps' | 'manual'
 }
 
 /** @deprecated Alias kept during the Box -> Container rebrand. Use `Container`. */

@@ -99,6 +99,25 @@ export function BuildingDetailPage() {
       />
 
       <div className="flex flex-col gap-5 p-4">
+        {(building.address || building.latitude != null) && (
+          <Card className="flex flex-col gap-1 p-4">
+            <p className="text-xs font-semibold tracking-wide text-slate-400 uppercase">
+              Address
+            </p>
+            {building.address && (
+              <p className="text-sm text-slate-700">{building.address}</p>
+            )}
+            {building.latitude != null && building.longitude != null && (
+              <p className="text-xs text-slate-400">
+                GPS arrival · {building.arrivalRadiusMeters ?? 100} m radius
+              </p>
+            )}
+            {building.locationNotes && (
+              <p className="mt-1 text-sm text-slate-500">{building.locationNotes}</p>
+            )}
+          </Card>
+        )}
+
         {rooms.length === 0 ? (
           <Card className="flex flex-col items-center gap-3 p-6 text-center">
             <RoomsIcon className="text-slate-300" width={32} height={32} />

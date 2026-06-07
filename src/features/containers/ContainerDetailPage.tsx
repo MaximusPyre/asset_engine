@@ -12,18 +12,22 @@ import { PageLoader } from '@/components/ui/Spinner'
 import { EmptyState } from '@/components/ui/EmptyState'
 import {
   BoxIcon,
+  CheckIcon,
   ChevronRightIcon,
   EditIcon,
   MapPinIcon,
   MoveIcon,
   TrashIcon,
 } from '@/components/ui/Icon'
-import { formatDate } from '@/lib/format'
+import { formatDate, formatDateTime } from '@/lib/format'
 import { positionHint } from '@/lib/location'
+import { cn } from '@/lib/cn'
 import { ItemsSection } from '@/features/items/ItemsSection'
+import { movementSourceLabel } from '@/features/location/arrivalTracker'
 import { ContainerQrCard } from './ContainerQrCard'
 import { MoveContainerModal } from './MoveContainerModal'
 import { containerEmoji, containerTypeLabel } from './containerTypes'
+import { useCarrying } from './carrying'
 import {
   buildLocationMaps,
   resolveContainerChain,
@@ -35,6 +39,7 @@ export function ContainerDetailPage() {
   const navigate = useNavigate()
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [moveOpen, setMoveOpen] = useState(false)
+  const { isCarrying, toggleCarrying } = useCarrying()
 
   const container = useLiveQuery(
     () => (containerId ? containersRepo.get(containerId) : undefined),
@@ -122,6 +127,9 @@ export function ContainerDetailPage() {
             <div className="flex flex-wrap items-center gap-1.5">
               <Badge>{containerTypeLabel(container.containerType)}</Badge>
               {container.isMobile && <Badge tone="brand">Mobile</Badge>}
+              {container.isMobile && isCarrying(container.id) && (
+                <Badge tone="success">With you</Badge>
+              )}
             </div>
             {container.description ? (
               <p className="mt-1 text-sm text-slate-600">{container.description}</p>
@@ -133,6 +141,37 @@ export function ContainerDetailPage() {
             </p>
           </div>
         </Card>
+
+        {container.isMobile && (
+          <Card className="flex flex-col gap-3 p-4">
+            <div>
+              <p className="text-sm font-semibold text-slate-900">Carrying this?</p>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Mark it as with you before you leave. It stays selected when you arrive
+                somewhere new.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => toggleCarrying(container.id)}
+              className={cn(
+                'flex items-center justify-center gap-2 rounded-xl border-2 px-4 py-3 text-sm font-semibold transition-colors',
+                isCarrying(container.id)
+                  ? 'border-emerald-500 bg-emerald-500 text-white'
+                  : 'border-border bg-white text-slate-700 active:bg-surface-muted',
+              )}
+            >
+              {isCarrying(container.id) ? (
+                <>
+                  <CheckIcon width={18} height={18} />
+                  With me now — tap to put down
+                </>
+              ) : (
+                <>Tap to mark as with me</>
+              )}
+            </button>
+          </Card>
+        )}
 
         {/* Location: breadcrumb + move */}
         <Card className="flex flex-col gap-3 p-4">
@@ -161,6 +200,14 @@ export function ContainerDetailPage() {
               {room && container.x != null && container.y != null && (
                 <p className="mt-0.5 text-sm text-slate-500">
                   {positionHint(container.x, container.y)}
+                </p>
+              )}
+              {container.lastMovedAt && (
+                <p className="mt-2 text-xs text-slate-400">
+                  Last moved {formatDateTime(container.lastMovedAt)}
+                  {container.movementSource
+                    ? ` · ${movementSourceLabel(container.movementSource)}`
+                    : ''}
                 </p>
               )}
             </div>

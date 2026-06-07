@@ -14,6 +14,7 @@ import type {
   Id,
   LocationRef,
   LocationType,
+  MovementSource,
 } from '@/types'
 
 async function uniqueCode(): Promise<string> {
@@ -27,12 +28,21 @@ async function uniqueCode(): Promise<string> {
 }
 
 /** Normalised field changes for a move/arrival to a given destination. */
-function locationChanges(dest: LocationRef): Partial<Container> {
-  if (dest.type === 'room') {
-    return { parentType: 'room', parentId: dest.id, roomId: dest.id }
+function locationChanges(
+  dest: LocationRef,
+  source?: MovementSource,
+): Partial<Container> {
+  const ts = now()
+  const base: Partial<Container> = {
+    updatedAt: ts,
+    lastMovedAt: ts,
+    ...(source ? { movementSource: source } : {}),
   }
-  // Building- or container-parented: not on any room map.
+  if (dest.type === 'room') {
+    return { ...base, parentType: 'room', parentId: dest.id, roomId: dest.id }
+  }
   return {
+    ...base,
     parentType: dest.type,
     parentId: dest.id,
     roomId: undefined,
@@ -119,7 +129,7 @@ export const containersRepo = {
    * from the parent chain. Guards against moving a container into itself or one
    * of its own descendants.
    */
-  async move(id: Id, dest: LocationRef): Promise<void> {
+  async move(id: Id, dest: LocationRef, opts?: { source?: MovementSource }): Promise<void> {
     if (dest.type === 'container') {
       if (dest.id === id) throw new Error('A container cannot be placed inside itself.')
       const all = await db.boxes.toArray()
@@ -127,12 +137,16 @@ export const containersRepo = {
         throw new Error('Cannot move a container into one of its own contents.')
       }
     }
-    await db.boxes.update(id, { ...locationChanges(dest), updatedAt: now() })
+    await db.boxes.update(id, locationChanges(dest, opts?.source ?? 'manual'))
   },
 
   /** Bulk-move several mobile containers to a destination (arrival workflow). */
-  async arrive(dest: LocationRef, containerIds: Id[]): Promise<void> {
-    const changes = { ...locationChanges(dest), updatedAt: now() }
+  async arrive(
+    dest: LocationRef,
+    containerIds: Id[],
+    opts?: { source?: MovementSource },
+  ): Promise<void> {
+    const changes = locationChanges(dest, opts?.source ?? 'arrival_manual')
     await db.transaction('rw', db.boxes, async () => {
       await Promise.all(containerIds.map((id) => db.boxes.update(id, changes)))
     })
@@ -181,8 +195,17 @@ export const containersRepo = {
       if (children.length > 0) {
         const promote: Partial<Container> =
           self?.parentType && self.parentId
-            ? { ...locationChanges({ type: self.parentType, id: self.parentId }), updatedAt: now() }
-            : { parentType: undefined, parentId: undefined, roomId: undefined, x: undefined, y: undefined, updatedAt: now() }
+            ? {
+                ...locationChanges({ type: self.parentType, id: self.parentId }, 'manual'),
+              }
+            : {
+                parentType: undefined,
+                parentId: undefined,
+                roomId: undefined,
+                x: undefined,
+                y: undefined,
+                updatedAt: now(),
+              }
         await Promise.all(children.map((c) => db.boxes.update(c.id, promote)))
       }
 

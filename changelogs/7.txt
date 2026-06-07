@@ -1,0 +1,1 @@
+Transfer polish: game-style item transfer, smarter GPS arrival notifications, debug test items in Settings, multi-step arrival flow with leave-as-is confirmation.

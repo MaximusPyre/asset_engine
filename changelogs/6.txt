@@ -1,0 +1,1 @@
+Save real-world addresses on locations with GPS geofences. Get notified when you arrive and move mobile containers in one tap. Address autocomplete, current-location shortcut, and manual "I arrived" still works without GPS.

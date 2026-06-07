@@ -8,6 +8,13 @@ export const buildingsRepo = {
     return db.buildings.orderBy('name').toArray()
   },
 
+  /** Buildings with GPS coordinates configured for arrival detection. */
+  listGeofenced(): Promise<Building[]> {
+    return db.buildings
+      .filter((b) => b.latitude != null && b.longitude != null)
+      .toArray()
+  },
+
   get(id: Id): Promise<Building | undefined> {
     return db.buildings.get(id)
   },

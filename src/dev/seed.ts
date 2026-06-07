@@ -272,6 +272,10 @@ export async function seedSampleData(): Promise<string> {
   const building = await buildingsRepo.create({
     name: 'Main House',
     description: 'Everything we own',
+    address: '123 Example St, Philadelphia, PA 19103, USA',
+    latitude: 39.9526,
+    longitude: -75.1652,
+    arrivalRadiusMeters: 100,
     color: '#4f46e5',
     mapWidth: BUILDING_CANVAS.width,
     mapHeight: BUILDING_CANVAS.height,
