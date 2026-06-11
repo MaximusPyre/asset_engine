@@ -20,6 +20,7 @@ import { GuidePage } from '@/features/guide/GuidePage'
 import { TagStorePage } from '@/features/tags/TagStorePage'
 import { ClaimTagPage } from '@/features/tags/ClaimTagPage'
 import { AchievementsPage } from '@/features/game/AchievementsPage'
+import { GameStorePage } from '@/features/game/GameStorePage'
 
 /** Redirects legacy /boxes/:id deep links to the rebranded /containers/:id. */
 function BoxRedirect({ edit }: { edit?: boolean }) {
@@ -61,6 +62,7 @@ export const router = createHashRouter([
       { path: 'scan', element: <ScanPage /> },
       { path: 'guide', element: <GuidePage /> },
       { path: 'achievements', element: <AchievementsPage /> },
+      { path: 'game/store', element: <GameStorePage /> },
       { path: 'store', element: <TagStorePage /> },
       { path: 'tags/claim', element: <ClaimTagPage /> },
       { path: 'settings', element: <SettingsPage /> },

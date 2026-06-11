@@ -116,6 +116,12 @@ export type FixtureKind =
   | 'carpet'
   | 'plant'
   | 'lamp'
+  | 'arcade'
+  | 'aquarium'
+  | 'piano'
+  | 'fountain'
+  | 'statue'
+  | 'discoball'
 
 /**
  * A stationary structure placed on a room's map. Fixtures make the map read

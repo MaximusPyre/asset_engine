@@ -3,6 +3,7 @@ import type { PointerEvent as ReactPointerEvent } from 'react'
 import type { Box, Fixture, Room } from '@/types'
 import { cn } from '@/lib/cn'
 import { containerEmoji } from '@/features/containers/containerTypes'
+import { useWallet } from '@/features/game/wallet'
 import { pointsToSvg } from './shapeTemplates'
 import { fixtureSpec } from './fixtureCatalog'
 import { floorStyle, type FloorStyleId } from './floorStyles'
@@ -63,6 +64,8 @@ export function FloorPlanEditor({
   const containerRef = useRef<HTMLDivElement>(null)
   const svgRef = useRef<SVGSVGElement>(null)
   const [transform, setTransform] = useState<Transform>({ scale: 1, tx: 0, ty: 0 })
+  // Cosmetic: equipped marker style from the coin store.
+  const markerStyle = useWallet().equipped.marker ?? 'marker-classic'
 
   // Gesture bookkeeping kept in refs so handlers stay stable across renders.
   const pointers = useRef(new Map<number, { x: number; y: number }>())
@@ -554,6 +557,19 @@ export function FloorPlanEditor({
     const highlighted = box.id === highlightBoxId
     const label =
       box.label.length > 12 ? `${box.label.slice(0, 11)}…` : box.label
+    // Coin-store marker cosmetics restyle the tile ring.
+    const ringStroke =
+      markerStyle === 'marker-gold'
+        ? '#fbbf24'
+        : markerStyle === 'marker-neon'
+          ? '#22d3ee'
+          : markerStyle === 'marker-holo'
+            ? `url(#fp-holo-${room.id})`
+            : '#ffffff'
+    const ringFilter =
+      markerStyle === 'marker-neon'
+        ? `url(#fp-neon-${room.id})`
+        : `url(#${shadowId})`
 
     return (
       <g
@@ -587,9 +603,9 @@ export function FloorPlanEditor({
           height={half * 2}
           rx={half * 0.34}
           fill={box.color}
-          stroke="#ffffff"
-          strokeWidth={highlighted ? r * 0.22 : r * 0.14}
-          filter={`url(#${shadowId})`}
+          stroke={ringStroke}
+          strokeWidth={highlighted ? r * 0.22 : r * (markerStyle === 'marker-classic' ? 0.14 : 0.18)}
+          filter={ringFilter}
         />
         <text
           textAnchor="middle"
@@ -668,6 +684,25 @@ export function FloorPlanEditor({
                   floodOpacity="0.12"
                 />
               </filter>
+              {/* Coin-store marker cosmetics */}
+              {markerStyle === 'marker-neon' && (
+                <filter id={`fp-neon-${room.id}`} x="-60%" y="-60%" width="220%" height="220%">
+                  <feDropShadow
+                    dx="0"
+                    dy="0"
+                    stdDeviation={unit * 0.012}
+                    floodColor="#22d3ee"
+                    floodOpacity="0.85"
+                  />
+                </filter>
+              )}
+              {markerStyle === 'marker-holo' && (
+                <linearGradient id={`fp-holo-${room.id}`} x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#f0abfc" />
+                  <stop offset="50%" stopColor="#22d3ee" />
+                  <stop offset="100%" stopColor="#a78bfa" />
+                </linearGradient>
+              )}
             </defs>
 
             {renderRoomShell()}

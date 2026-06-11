@@ -1,16 +1,42 @@
 import { useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { usePro } from '@/features/pro/ProContext'
+import { PRO_MONTHLY_DIAMONDS } from '@/features/pro/config'
 import { useGame } from './useGame'
+import { applyTheme } from './cosmetics'
+import { grantLevelDiamonds, grantMonthlyDiamonds, useWallet } from './wallet'
+import { installActivityTracking } from './activity'
 
 const TOAST_MS = 4500
 
 /**
- * Global achievement celebration. Mounted once in AppShell — this is the
- * single component allowed to persist fresh unlocks (see useGame).
+ * Global achievement celebration + the game's economy daemon. Mounted once in
+ * AppShell — this is the single component allowed to persist fresh unlocks,
+ * pay level-up/monthly diamonds, track streak activity, and apply the
+ * equipped theme.
  */
 export function AchievementToast() {
-  const { recentUnlock, dismissUnlock } = useGame({ trackUnlocks: true })
+  const { recentUnlock, dismissUnlock, ready, level } = useGame({ trackUnlocks: true })
+  const { isPro } = usePro()
+  const wallet = useWallet()
   const navigate = useNavigate()
+
+  // Streak fuel: watch all cataloguing writes.
+  useEffect(() => {
+    installActivityTracking()
+  }, [])
+
+  // Live theme: applies on boot and the instant a theme is equipped.
+  useEffect(() => {
+    applyTheme(wallet.equipped.theme)
+  }, [wallet.equipped.theme])
+
+  // Diamond payouts: +2 per level gained, plus the Pro monthly allowance.
+  useEffect(() => {
+    if (!ready) return
+    grantLevelDiamonds(level.level)
+    if (isPro) grantMonthlyDiamonds(PRO_MONTHLY_DIAMONDS)
+  }, [ready, level.level, isPro])
 
   useEffect(() => {
     if (!recentUnlock) return

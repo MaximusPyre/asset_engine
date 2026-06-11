@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { CheckIcon, TagIcon } from '@/components/ui/Icon'
 import { cn } from '@/lib/cn'
+import { useGame } from '@/features/game/useGame'
 import {
   MOUNT_CATEGORIES,
   STORE_PACKS,
@@ -35,6 +36,7 @@ export function TagStorePage() {
   const [product, setProduct] = useState<StoreProduct | null>(null)
   const [pack, setPack] = useState<StorePack | null>(null)
   const [waitlist, setWaitlist] = useState<Set<string>>(() => readWaitlist())
+  const playerLevel = useGame().level.level
 
   const containerCount = useLiveQuery(() => db.boxes.count(), [])
   const taggedIds = useLiveQuery(() => tagsRepo.taggedContainerIds(), [])
@@ -101,26 +103,35 @@ export function TagStorePage() {
             Bundles
           </h2>
           <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-1">
-            {STORE_PACKS.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => setPack(p)}
-                className="flex w-44 shrink-0 snap-start flex-col gap-2 rounded-2xl border border-border bg-surface p-4 text-left shadow-sm active:bg-surface-muted"
-              >
-                <span
-                  className="flex h-11 w-11 items-center justify-center rounded-xl text-2xl"
-                  style={{ backgroundColor: `${p.accent}1a` }}
+            {STORE_PACKS.map((p) => {
+              const locked = (p.minLevel ?? 0) > playerLevel
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setPack(p)}
+                  className={cn(
+                    'flex w-44 shrink-0 snap-start flex-col gap-2 rounded-2xl border border-border bg-surface p-4 text-left shadow-sm active:bg-surface-muted',
+                    locked && 'opacity-75',
+                  )}
                 >
-                  {p.emoji}
-                </span>
-                <span className="text-sm font-semibold text-slate-900">{p.name}</span>
-                <span className="text-xs text-slate-500">{p.bestFor}</span>
-                <span className="mt-auto pt-1 text-sm font-bold" style={{ color: p.accent }}>
-                  {p.price}
-                </span>
-              </button>
-            ))}
+                  <span
+                    className={cn(
+                      'flex h-11 w-11 items-center justify-center rounded-xl text-2xl',
+                      locked && 'grayscale',
+                    )}
+                    style={{ backgroundColor: `${p.accent}1a` }}
+                  >
+                    {p.emoji}
+                  </span>
+                  <span className="text-sm font-semibold text-slate-900">{p.name}</span>
+                  <span className="text-xs text-slate-500">{p.bestFor}</span>
+                  <span className="mt-auto pt-1 text-sm font-bold" style={{ color: p.accent }}>
+                    {locked ? `🔒 Level ${p.minLevel}` : p.price}
+                  </span>
+                </button>
+              )
+            })}
           </div>
         </section>
 
@@ -149,6 +160,7 @@ export function TagStorePage() {
             <ProductCard
               key={p.id}
               product={p}
+              playerLevel={playerLevel}
               onSelect={() => setProduct(p)}
               waitlisted={waitlist.has(p.id)}
             />
@@ -171,12 +183,14 @@ export function TagStorePage() {
 
       <ProductModal
         product={product}
+        playerLevel={playerLevel}
         onClose={() => setProduct(null)}
         waitlisted={product ? waitlist.has(product.id) : false}
         onJoin={joinWaitlist}
       />
       <PackModal
         pack={pack}
+        playerLevel={playerLevel}
         onClose={() => setPack(null)}
         waitlisted={pack ? waitlist.has(pack.id) : false}
         onJoin={joinWaitlist}
@@ -215,21 +229,30 @@ function FilterChip({
 
 function ProductCard({
   product,
+  playerLevel,
   onSelect,
   waitlisted,
 }: {
   product: StoreProduct
+  playerLevel: number
   onSelect: () => void
   waitlisted: boolean
 }) {
+  const locked = (product.minLevel ?? 0) > playerLevel
   return (
     <button
       type="button"
       onClick={onSelect}
-      className="flex items-center gap-4 rounded-2xl border border-border bg-surface p-4 text-left shadow-sm transition active:bg-surface-muted"
+      className={cn(
+        'flex items-center gap-4 rounded-2xl border border-border bg-surface p-4 text-left shadow-sm transition active:bg-surface-muted',
+        locked && 'opacity-75',
+      )}
     >
       <span
-        className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl text-3xl"
+        className={cn(
+          'flex h-14 w-14 shrink-0 items-center justify-center rounded-xl text-3xl',
+          locked && 'grayscale',
+        )}
         style={{ backgroundColor: `${product.accent}1a` }}
       >
         {product.emoji}
@@ -257,7 +280,7 @@ function ProductCard({
         <p className="mt-1 truncate text-xs text-slate-400">Best for {product.bestFor}</p>
       </div>
       <span className="shrink-0 text-sm font-bold" style={{ color: product.accent }}>
-        {product.price}
+        {locked ? `🔒 Lv ${product.minLevel}` : product.price}
       </span>
     </button>
   )
@@ -265,17 +288,20 @@ function ProductCard({
 
 function ProductModal({
   product,
+  playerLevel,
   onClose,
   waitlisted,
   onJoin,
 }: {
   product: StoreProduct | null
+  playerLevel: number
   onClose: () => void
   waitlisted: boolean
   onJoin: (id: string) => void
 }) {
   const [nfc, setNfc] = useState(false)
   if (!product) return null
+  const locked = (product.minLevel ?? 0) > playerLevel
   return (
     <Modal open={product !== null} onClose={onClose} title={product.name}>
       <div className="flex flex-col gap-4">
@@ -335,7 +361,17 @@ function ProductModal({
             : 'The Manticore Tag store is launching soon. Join the waitlist and we’ll let you know the moment these ship.'}
         </div>
 
-        {waitlisted ? (
+        {locked ? (
+          <div className="rounded-xl bg-surface-muted px-4 py-3.5 text-center">
+            <p className="text-sm font-bold text-slate-600">
+              🔒 Unlocks at level {product.minLevel}
+            </p>
+            <p className="mt-0.5 text-xs text-slate-400">
+              You're level {playerLevel} — keep cataloguing to earn the right to
+              buy this gear.
+            </p>
+          </div>
+        ) : waitlisted ? (
           <Button block size="lg" disabled leftIcon={<CheckIcon width={18} height={18} />}>
             You’re on the waitlist
           </Button>
@@ -351,16 +387,19 @@ function ProductModal({
 
 function PackModal({
   pack,
+  playerLevel,
   onClose,
   waitlisted,
   onJoin,
 }: {
   pack: StorePack | null
+  playerLevel: number
   onClose: () => void
   waitlisted: boolean
   onJoin: (id: string) => void
 }) {
   if (!pack) return null
+  const locked = (pack.minLevel ?? 0) > playerLevel
   return (
     <Modal open={pack !== null} onClose={onClose} title={pack.name}>
       <div className="flex flex-col gap-4">
@@ -396,7 +435,17 @@ function PackModal({
           the moment these ship.
         </div>
 
-        {waitlisted ? (
+        {locked ? (
+          <div className="rounded-xl bg-surface-muted px-4 py-3.5 text-center">
+            <p className="text-sm font-bold text-slate-600">
+              🔒 Unlocks at level {pack.minLevel}
+            </p>
+            <p className="mt-0.5 text-xs text-slate-400">
+              You're level {playerLevel} — keep cataloguing to earn the right to
+              buy this pack.
+            </p>
+          </div>
+        ) : waitlisted ? (
           <Button block size="lg" disabled leftIcon={<CheckIcon width={18} height={18} />}>
             You’re on the waitlist
           </Button>

@@ -17,6 +17,12 @@ export interface GameStats {
   itemsWithValue: number
   totalValue: number
   fullyMappedRooms: number
+  /** Distinct container types in use (collection sets). */
+  containerTypesUsed: string[]
+  /** Distinct fixture kinds placed (collection sets). */
+  fixtureKindsUsed: string[]
+  /** Distinct floor styles applied to rooms (collection sets). */
+  floorStylesUsed: string[]
 }
 
 export const EMPTY_STATS: GameStats = {
@@ -32,10 +38,19 @@ export const EMPTY_STATS: GameStats = {
   itemsWithValue: 0,
   totalValue: 0,
   fullyMappedRooms: 0,
+  containerTypesUsed: [],
+  fixtureKindsUsed: [],
+  floorStylesUsed: [],
 }
 
 /** XP weight per unit of real cataloguing work. */
-const XP_WEIGHTS: Record<keyof Omit<GameStats, 'totalQuantity' | 'totalValue'>, number> = {
+const XP_WEIGHTS: Record<
+  keyof Omit<
+    GameStats,
+    'totalQuantity' | 'totalValue' | 'containerTypesUsed' | 'fixtureKindsUsed' | 'floorStylesUsed'
+  >,
+  number
+> = {
   buildings: 40,
   rooms: 25,
   containers: 12,

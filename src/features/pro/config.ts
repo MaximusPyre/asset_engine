@@ -6,19 +6,30 @@
  * output features.
  */
 
-/** Google Play in-app product id. Must match the product created in Play Console. */
+/** Legacy one-time Pro product id — existing owners stay entitled forever. */
 export const PRO_PRODUCT_ID = 'pro_unlock'
 
+/**
+ * Pro subscription id. Create a monthly subscription with this id in Play
+ * Console; new users subscribe, legacy one-time owners are grandfathered.
+ */
+export const PRO_SUBSCRIPTION_ID = 'pro_monthly'
+
 /** Shown until the real localized price is loaded from the store. */
-export const PRO_PRICE_FALLBACK = '$14.99'
+export const PRO_PRICE_FALLBACK = '$4.99/mo'
+
+/** Diamonds granted to Pro members each month. */
+export const PRO_MONTHLY_DIAMONDS = 60
+
+/** Diamonds granted per rewarded ad watch. */
+export const REWARDED_AD_DIAMONDS = 10
 
 /**
- * Master switch for ads. Kept OFF for the initial launch so the app ships
- * fully ad-free. To turn ads on later (once the app is listed and AdMob is
- * approved): set this to true, drop in real AdMob ids in `ads.ts` + the
- * AndroidManifest, and re-enable the AD_ID permission in the manifest.
+ * Master switch for ads. Free tier sees a banner + can watch rewarded ads
+ * for diamonds; Pro removes all ads. Ships with Google TEST ad units — swap
+ * in real AdMob ids (ads.ts + AndroidManifest) before the production release.
  */
-export const ADS_ENABLED = false
+export const ADS_ENABLED = true
 
 /** Free-tier structural capacity. Pro lifts all of these. */
 export const FREE_LIMITS = {
@@ -50,6 +61,7 @@ export const PRO_FEATURE_LABELS: Record<ProFeature, string> = {
 /** Marketing bullet list shown on the paywall. */
 export const PRO_BENEFITS: string[] = [
   ...(ADS_ENABLED ? ['Remove all ads'] : []),
+  `${PRO_MONTHLY_DIAMONDS} 💎 diamonds every month`,
   'Unlimited buildings, rooms & containers',
   'PDF inventory reports (insurance-ready)',
   'Label printing & custom label designer',

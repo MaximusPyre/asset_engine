@@ -2,10 +2,12 @@ import { useNavigate } from 'react-router-dom'
 import { Card } from '@/components/ui/Card'
 import { ChevronRightIcon } from '@/components/ui/Icon'
 import { useGame } from './useGame'
+import { cosmetic } from './cosmetics'
 
 /**
- * Dashboard player progress card: level, XP bar, coins, badge count.
- * Tapping opens the achievements page.
+ * Dashboard player progress card: level, prestige, XP bar, streak, wallet,
+ * and today's quest count. Tapping opens the Progress page; the cart button
+ * jumps straight to the coin store.
  */
 export function PlayerCard() {
   const game = useGame()
@@ -13,6 +15,11 @@ export function PlayerCard() {
   if (!game.ready) return null
 
   const pct = Math.round(game.level.progress * 100)
+  const badge = game.wallet.equipped.badge
+    ? cosmetic(game.wallet.equipped.badge)
+    : null
+  const questsDone = game.quests.filter((q) => q.done).length
+  const questsClaimable = game.quests.filter((q) => q.done && !q.claimed).length
 
   return (
     <Card
@@ -33,7 +40,10 @@ export function PlayerCard() {
 
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2">
-            <p className="truncate text-sm font-bold">{game.title}</p>
+            <p className="truncate text-sm font-bold">
+              {badge && <span className="mr-1">{badge.emoji}</span>}
+              {game.prestige.name ?? game.title}
+            </p>
             <ChevronRightIcon width={16} height={16} className="shrink-0 text-indigo-200" />
           </div>
           <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-white/20">
@@ -44,13 +54,23 @@ export function PlayerCard() {
           </div>
           <div className="mt-1 flex items-center justify-between text-[11px] font-medium text-indigo-100">
             <span>
-              {game.level.current.toLocaleString()} / {game.level.needed.toLocaleString()} XP
+              {game.streak.current > 0 && (
+                <span className={game.streak.activeToday ? '' : 'opacity-60'}>
+                  🔥 {game.streak.current}d{' '}
+                </span>
+              )}
+              🪙 {game.coins.toLocaleString()} · 💎 {game.diamonds.toLocaleString()}
             </span>
-            <span className="flex items-center gap-2">
-              <span>🪙 {game.coins.toLocaleString()}</span>
-              <span>
-                🏅 {game.unlockedCount}/{game.achievements.length}
-              </span>
+            <span>
+              {questsClaimable > 0 ? (
+                <span className="rounded-full bg-amber-400/90 px-1.5 py-0.5 font-bold text-amber-950">
+                  🎁 {questsClaimable} to claim
+                </span>
+              ) : (
+                <span>
+                  📜 {questsDone}/{game.quests.length} quests
+                </span>
+              )}
             </span>
           </div>
         </div>
