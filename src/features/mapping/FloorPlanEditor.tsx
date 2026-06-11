@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import type { Box, Fixture, Room } from '@/types'
 import { cn } from '@/lib/cn'
+import { containerEmoji } from '@/features/containers/containerTypes'
 import { pointsToSvg } from './shapeTemplates'
 import { fixtureSpec } from './fixtureCatalog'
+import { floorStyle, type FloorStyleId } from './floorStyles'
 
 interface Transform {
   scale: number
@@ -27,6 +29,9 @@ interface FloorPlanEditorProps {
   /** Sandbox build mode: fixtures editable, container markers frozen. */
   decorating?: boolean
   selectedFixtureId?: string | null
+  /** Object URL of the room's reference photo, shown as a build underlay. */
+  referencePhotoUrl?: string | null
+  showReference?: boolean
   onPlace: (boxId: string, x: number, y: number) => void
   onMove: (boxId: string, x: number, y: number) => void
   onMarkerTap: (boxId: string) => void
@@ -47,6 +52,8 @@ export function FloorPlanEditor({
   highlightBoxId,
   decorating = false,
   selectedFixtureId,
+  referencePhotoUrl,
+  showReference = false,
   onPlace,
   onMove,
   onMarkerTap,
@@ -93,6 +100,7 @@ export function FloorPlanEditor({
 
   const W = room.mapWidth
   const H = room.mapHeight
+  const floor = floorStyle(room.floorStyle as FloorStyleId | undefined)
 
   // Auto-focus on the highlighted box (locate flow): centre it and zoom in.
   useEffect(() => {
@@ -311,16 +319,154 @@ export function FloorPlanEditor({
       }
     })
 
-  // Grid lines every ~10% of the map.
-  const gridLines = Array.from({ length: 9 }, (_, i) => (i + 1) / 10)
-
   // Room outline: polygon when a custom/template shape is set, else rectangle.
   const polyPoints =
     room.shape?.kind === 'poly' && room.shape.points.length >= 3
       ? room.shape.points
       : null
   const polySvg = polyPoints ? pointsToSvg(polyPoints, W, H) : ''
-  const clipId = `room-clip-${room.id}`
+  const clipId = `fp-clip-${room.id}`
+  const floorPatternId = `fp-floor-${room.id}`
+  const shadowId = `fp-shadow-${room.id}`
+  const roomShadowId = `fp-room-shadow-${room.id}`
+
+  const unit = Math.min(W, H)
+  const wallWidth = unit * 0.018
+  const showUnderlay = Boolean(referencePhotoUrl && showReference && decorating)
+
+  /** Floor texture tile, sized in canvas units. */
+  const renderFloorPattern = () => {
+    const t = unit / 9 // pattern tile size
+    switch (floor.id) {
+      case 'wood':
+        return (
+          <pattern id={floorPatternId} width={t * 2.4} height={t * 0.6} patternUnits="userSpaceOnUse">
+            <rect width={t * 2.4} height={t * 0.6} fill={floor.base} />
+            <line x1={0} y1={t * 0.6} x2={t * 2.4} y2={t * 0.6} stroke={floor.detail} strokeWidth={2.5} />
+            <line x1={t * 1.2} y1={0} x2={t * 1.2} y2={t * 0.3} stroke={floor.detail} strokeWidth={2} />
+          </pattern>
+        )
+      case 'tile':
+        return (
+          <pattern id={floorPatternId} width={t} height={t} patternUnits="userSpaceOnUse">
+            <rect width={t} height={t} fill={floor.base} />
+            <path d={`M ${t} 0 L 0 0 0 ${t}`} fill="none" stroke={floor.detail} strokeWidth={3} />
+          </pattern>
+        )
+      case 'concrete':
+        return (
+          <pattern id={floorPatternId} width={t * 1.4} height={t * 1.4} patternUnits="userSpaceOnUse">
+            <rect width={t * 1.4} height={t * 1.4} fill={floor.base} />
+            <circle cx={t * 0.3} cy={t * 0.45} r={2.2} fill={floor.detail} />
+            <circle cx={t * 0.95} cy={t * 1.05} r={1.8} fill={floor.detail} />
+            <circle cx={t * 1.15} cy={t * 0.25} r={1.5} fill={floor.detail} />
+          </pattern>
+        )
+      case 'carpet':
+        return (
+          <pattern id={floorPatternId} width={t * 0.5} height={t * 0.5} patternUnits="userSpaceOnUse">
+            <rect width={t * 0.5} height={t * 0.5} fill={floor.base} />
+            <circle cx={t * 0.125} cy={t * 0.125} r={1.6} fill={floor.detail} />
+            <circle cx={t * 0.375} cy={t * 0.375} r={1.6} fill={floor.detail} />
+          </pattern>
+        )
+      case 'grass':
+        return (
+          <pattern id={floorPatternId} width={t * 0.8} height={t * 0.8} patternUnits="userSpaceOnUse">
+            <rect width={t * 0.8} height={t * 0.8} fill={floor.base} />
+            <path d={`M ${t * 0.2} ${t * 0.6} q 3 -10 0 -16`} stroke={floor.detail} strokeWidth={2.2} fill="none" strokeLinecap="round" />
+            <path d={`M ${t * 0.55} ${t * 0.35} q 3 -9 0 -14`} stroke={floor.detail} strokeWidth={2.2} fill="none" strokeLinecap="round" />
+          </pattern>
+        )
+      default:
+        // Plain: subtle grid like graph paper.
+        return (
+          <pattern id={floorPatternId} width={t} height={t} patternUnits="userSpaceOnUse">
+            <rect width={t} height={t} fill={floor.base} />
+            <path d={`M ${t} 0 L 0 0 0 ${t}`} fill="none" stroke={floor.detail} strokeWidth={1.5} />
+          </pattern>
+        )
+    }
+  }
+
+  /** Floor + walls with depth: dark outer wall stroke, accent inner stroke. */
+  const renderRoomShell = () => {
+    if (polyPoints) {
+      return (
+        <>
+          <rect x={0} y={0} width={W} height={H} fill="#e8ebf0" />
+          <g filter={`url(#${roomShadowId})`}>
+            <polygon points={polySvg} fill={`url(#${floorPatternId})`} />
+          </g>
+          {showUnderlay && (
+            <g clipPath={`url(#${clipId})`}>
+              <image
+                href={referencePhotoUrl!}
+                x={0}
+                y={0}
+                width={W}
+                height={H}
+                preserveAspectRatio="xMidYMid slice"
+                opacity={0.5}
+              />
+            </g>
+          )}
+          <polygon
+            points={polySvg}
+            fill="none"
+            stroke="#334155"
+            strokeWidth={wallWidth}
+            strokeLinejoin="round"
+          />
+          <polygon
+            points={polySvg}
+            fill="none"
+            stroke={room.color}
+            strokeWidth={wallWidth * 0.45}
+            strokeLinejoin="round"
+          />
+        </>
+      )
+    }
+    return (
+      <>
+        <g filter={`url(#${roomShadowId})`}>
+          <rect x={0} y={0} width={W} height={H} fill={`url(#${floorPatternId})`} />
+        </g>
+        {showUnderlay && (
+          <image
+            href={referencePhotoUrl!}
+            x={0}
+            y={0}
+            width={W}
+            height={H}
+            preserveAspectRatio="xMidYMid slice"
+            opacity={0.5}
+          />
+        )}
+        <rect
+          x={wallWidth / 2}
+          y={wallWidth / 2}
+          width={W - wallWidth}
+          height={H - wallWidth}
+          fill="none"
+          stroke="#334155"
+          strokeWidth={wallWidth}
+          rx={unit * 0.015}
+        />
+        <rect
+          x={wallWidth / 2}
+          y={wallWidth / 2}
+          width={W - wallWidth}
+          height={H - wallWidth}
+          fill="none"
+          stroke={room.color}
+          strokeWidth={wallWidth * 0.45}
+          rx={unit * 0.015}
+        />
+      </>
+    )
+  }
 
   const renderFixture = (fixture: Fixture) => {
     const spec = fixtureSpec(fixture.kind)
@@ -332,7 +478,7 @@ export function FloorPlanEditor({
     const fh = (liveResize?.h ?? fixture.h) * H
     const selected = decorating && selectedFixtureId === fixture.id
     const emojiSize = clamp(Math.min(fw, fh) * 0.62, 18, 120)
-    const handleR = clamp(Math.min(W, H) * 0.028, 14, 40)
+    const handleR = clamp(unit * 0.028, 14, 40)
 
     return (
       <g key={fixture.id} transform={`translate(${cx}, ${cy})`}>
@@ -353,10 +499,11 @@ export function FloorPlanEditor({
             height={fh}
             rx={Math.min(fw, fh) * 0.18}
             fill={spec.color}
-            fillOpacity={selected ? 0.45 : 0.28}
+            fillOpacity={selected ? 0.55 : 0.4}
             stroke={selected ? '#4f46e5' : spec.color}
             strokeWidth={selected ? 5 : 2.5}
             strokeDasharray={selected ? '14 8' : undefined}
+            filter={`url(#${shadowId})`}
           />
           {/* Counter-rotate so the emoji stays upright. */}
           <g transform={`rotate(${-fixture.rotation})`}>
@@ -398,6 +545,77 @@ export function FloorPlanEditor({
     )
   }
 
+  const renderMarker = (box: Box) => {
+    const live = dragging?.id === box.id ? dragging : null
+    const nx = (live?.x ?? box.x!) * W
+    const ny = (live?.y ?? box.y!) * H
+    const r = unit * 0.05
+    const half = r * 1.1
+    const highlighted = box.id === highlightBoxId
+    const label =
+      box.label.length > 12 ? `${box.label.slice(0, 11)}…` : box.label
+
+    return (
+      <g
+        key={box.id}
+        transform={`translate(${nx}, ${ny})`}
+        style={{ cursor: 'pointer' }}
+        onPointerDown={(e) => onMarkerPointerDown(e, box)}
+        onPointerMove={onMarkerPointerMove}
+        onPointerUp={(e) => onMarkerPointerUp(e, box)}
+      >
+        {highlighted && (
+          <circle r={r} fill="none" stroke={box.color} strokeWidth={r * 0.3}>
+            <animate
+              attributeName="r"
+              values={`${r};${r * 2.6}`}
+              dur="1.4s"
+              repeatCount="indefinite"
+            />
+            <animate
+              attributeName="opacity"
+              values="0.85;0"
+              dur="1.4s"
+              repeatCount="indefinite"
+            />
+          </circle>
+        )}
+        <rect
+          x={-half}
+          y={-half}
+          width={half * 2}
+          height={half * 2}
+          rx={half * 0.34}
+          fill={box.color}
+          stroke="#ffffff"
+          strokeWidth={highlighted ? r * 0.22 : r * 0.14}
+          filter={`url(#${shadowId})`}
+        />
+        <text
+          textAnchor="middle"
+          dominantBaseline="central"
+          fontSize={r * 1.18}
+          style={{ userSelect: 'none' }}
+        >
+          {containerEmoji(box.containerType)}
+        </text>
+        <text
+          y={half + r * 0.62}
+          textAnchor="middle"
+          fontSize={r * 0.56}
+          fontWeight={700}
+          fill="#334155"
+          stroke="#ffffff"
+          strokeWidth={r * 0.16}
+          paintOrder="stroke"
+          style={{ userSelect: 'none', pointerEvents: 'none' }}
+        >
+          {label}
+        </text>
+      </g>
+    )
+  }
+
   return (
     <div className="relative">
       <div
@@ -425,84 +643,34 @@ export function FloorPlanEditor({
             className="h-full w-full"
             preserveAspectRatio="none"
           >
-            {polyPoints ? (
-              <>
-                <defs>
-                  <clipPath id={clipId}>
-                    <polygon points={polySvg} />
-                  </clipPath>
-                </defs>
-                <rect x={0} y={0} width={W} height={H} fill="#eef1f5" />
-                <polygon points={polySvg} fill="#ffffff" />
-                <g clipPath={`url(#${clipId})`}>
-                  {gridLines.map((g) => (
-                    <line
-                      key={`v${g}`}
-                      x1={g * W}
-                      y1={0}
-                      x2={g * W}
-                      y2={H}
-                      stroke="#e2e8f0"
-                      strokeWidth={1.5}
-                    />
-                  ))}
-                  {gridLines.map((g) => (
-                    <line
-                      key={`h${g}`}
-                      x1={0}
-                      y1={g * H}
-                      x2={W}
-                      y2={g * H}
-                      stroke="#e2e8f0"
-                      strokeWidth={1.5}
-                    />
-                  ))}
-                </g>
-                <polygon
-                  points={polySvg}
-                  fill="none"
-                  stroke={room.color}
-                  strokeWidth={4}
-                  strokeLinejoin="round"
+            <defs>
+              {renderFloorPattern()}
+              {polyPoints && (
+                <clipPath id={clipId}>
+                  <polygon points={polySvg} />
+                </clipPath>
+              )}
+              <filter id={shadowId} x="-40%" y="-40%" width="180%" height="180%">
+                <feDropShadow
+                  dx="0"
+                  dy={unit * 0.006}
+                  stdDeviation={unit * 0.007}
+                  floodColor="#0f172a"
+                  floodOpacity="0.3"
                 />
-              </>
-            ) : (
-              <>
-                <rect x={0} y={0} width={W} height={H} fill="#ffffff" />
-                {gridLines.map((g) => (
-                  <line
-                    key={`v${g}`}
-                    x1={g * W}
-                    y1={0}
-                    x2={g * W}
-                    y2={H}
-                    stroke="#e2e8f0"
-                    strokeWidth={1.5}
-                  />
-                ))}
-                {gridLines.map((g) => (
-                  <line
-                    key={`h${g}`}
-                    x1={0}
-                    y1={g * H}
-                    x2={W}
-                    y2={g * H}
-                    stroke="#e2e8f0"
-                    strokeWidth={1.5}
-                  />
-                ))}
-                <rect
-                  x={1}
-                  y={1}
-                  width={W - 2}
-                  height={H - 2}
-                  fill="none"
-                  stroke={room.color}
-                  strokeWidth={4}
-                  rx={12}
+              </filter>
+              <filter id={roomShadowId} x="-10%" y="-10%" width="120%" height="120%">
+                <feDropShadow
+                  dx="0"
+                  dy={unit * 0.004}
+                  stdDeviation={unit * 0.006}
+                  floodColor="#0f172a"
+                  floodOpacity="0.12"
                 />
-              </>
-            )}
+              </filter>
+            </defs>
+
+            {renderRoomShell()}
 
             {/* Stationary fixtures (furniture layer) */}
             {fixtures.map(renderFixture)}
@@ -515,55 +683,7 @@ export function FloorPlanEditor({
                   : undefined
               }
             >
-              {placed.map((box) => {
-                const live = dragging?.id === box.id ? dragging : null
-                const nx = (live?.x ?? box.x!) * W
-                const ny = (live?.y ?? box.y!) * H
-                const r = Math.min(W, H) * 0.045
-                const highlighted = box.id === highlightBoxId
-                return (
-                  <g
-                    key={box.id}
-                    transform={`translate(${nx}, ${ny})`}
-                    style={{ cursor: 'pointer' }}
-                    onPointerDown={(e) => onMarkerPointerDown(e, box)}
-                    onPointerMove={onMarkerPointerMove}
-                    onPointerUp={(e) => onMarkerPointerUp(e, box)}
-                  >
-                    {highlighted && (
-                      <circle r={r} fill="none" stroke={box.color} strokeWidth={r * 0.3}>
-                        <animate
-                          attributeName="r"
-                          values={`${r};${r * 2.6}`}
-                          dur="1.4s"
-                          repeatCount="indefinite"
-                        />
-                        <animate
-                          attributeName="opacity"
-                          values="0.85;0"
-                          dur="1.4s"
-                          repeatCount="indefinite"
-                        />
-                      </circle>
-                    )}
-                    <circle
-                      r={r}
-                      fill={box.color}
-                      stroke="#ffffff"
-                      strokeWidth={highlighted ? r * 0.3 : r * 0.18}
-                    />
-                    <text
-                      textAnchor="middle"
-                      dominantBaseline="central"
-                      fontSize={r * 0.8}
-                      fontWeight={700}
-                      fill="#ffffff"
-                    >
-                      {box.label.charAt(0).toUpperCase()}
-                    </text>
-                  </g>
-                )
-              })}
+              {placed.map(renderMarker)}
             </g>
           </svg>
         </div>

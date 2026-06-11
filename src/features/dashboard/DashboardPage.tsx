@@ -42,6 +42,7 @@ function CarriedAvatar({ container }: { container: Container }) {
 }
 import { useValuation } from '@/features/valuation/useValuation'
 import { useCarrying } from '@/features/containers/carrying'
+import { PlayerCard } from '@/features/game/PlayerCard'
 import { containerEmoji } from '@/features/containers/containerTypes'
 import { LocationPicker } from '@/features/containers/LocationPicker'
 import {
@@ -226,6 +227,8 @@ export function DashboardPage() {
         containerCount={containers.length}
         withYouCount={carried.length}
       />
+
+      <PlayerCard />
 
       <SearchButton onClick={() => navigate('/find')} />
 

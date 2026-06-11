@@ -68,6 +68,7 @@ export const FIXTURE_CATALOG: FixtureSpec[] = [
 
   // Decor
   { kind: 'rug', label: 'Rug', emoji: '🧶', category: 'decor', w: 0.22, h: 0.16, color: '#f472b6', inside: 'on' },
+  { kind: 'carpet', label: 'Carpet', emoji: '🟪', category: 'decor', w: 0.42, h: 0.34, color: '#a855f7', inside: 'on' },
   { kind: 'plant', label: 'Plant', emoji: '🪴', category: 'decor', w: 0.06, h: 0.06, color: '#4ade80', inside: 'behind' },
   { kind: 'lamp', label: 'Lamp', emoji: '💡', category: 'decor', w: 0.05, h: 0.05, color: '#fde047', inside: 'at' },
 ]
