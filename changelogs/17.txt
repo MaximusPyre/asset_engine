@@ -1,0 +1,1 @@
+Fixed inventory report sharing on Android. New Pro features: AR room scan — walk your room and mark each corner in augmented reality to get a to-scale floor plan in real meters — plus a 3D map view that turns your floor plan into an isometric room with extruded walls, furniture, and tappable container cubes.

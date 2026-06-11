@@ -26,7 +26,10 @@ import { FixturePalette } from '@/features/mapping/FixturePalette'
 import { fixtureSpec, type FixtureSpec } from '@/features/mapping/fixtureCatalog'
 import { locationHintSentence } from '@/features/mapping/relativeLocation'
 import { FLOOR_STYLES } from '@/features/mapping/floorStyles'
+import { usePro } from '@/features/pro/ProContext'
+import { ManticoreARScan, arAvailable, isArCancel } from '@/features/ar/arScanPlugin'
 import { RoomBuildMeter } from './RoomBuildMeter'
+import { Room3DView } from './Room3DView'
 import { formatCurrency } from '@/lib/format'
 import { captureItemPhoto } from '@/lib/photo'
 import { useObjectUrl } from '@/lib/useObjectUrl'
@@ -44,6 +47,10 @@ export function RoomDetailPage() {
   const [selectedFixtureId, setSelectedFixtureId] = useState<string | null>(null)
   const [showReference, setShowReference] = useState(true)
   const [capturingPhoto, setCapturingPhoto] = useState(false)
+  const [view3d, setView3d] = useState(false)
+  const [scanning, setScanning] = useState(false)
+  const [scanMsg, setScanMsg] = useState<string | null>(null)
+  const { isPro, openPaywall } = usePro()
 
   const valuation = useValuation()
   const room = useLiveQuery(
@@ -114,6 +121,7 @@ export function RoomDetailPage() {
     setDecorating((d) => !d)
     setSelectedFixtureId(null)
     setPlacingBoxId(null)
+    setView3d(false) // building happens on the 2D plan
   }
 
   const handleAddFixture = async (spec: FixtureSpec) => {
@@ -167,6 +175,43 @@ export function RoomDetailPage() {
 
   const handleRemovePhoto = () => {
     void roomsRepo.update(room.id, { referencePhoto: undefined })
+  }
+
+  /** AR room scan (Pro): mark each floor corner in AR → to-scale floor plan. */
+  const handleArScan = async () => {
+    if (!isPro) return openPaywall('ar-scan')
+    setScanning(true)
+    setScanMsg(null)
+    try {
+      const res = await ManticoreARScan.scanRoom()
+      // Inset the polygon slightly so walls render inside the canvas; size the
+      // canvas at 100 map units per meter so proportions stay true to life.
+      const PAD = 0.04
+      const SCALE = 100
+      const points = res.points.map((p) => ({
+        x: PAD + p.x * (1 - 2 * PAD),
+        y: PAD + p.y * (1 - 2 * PAD),
+      }))
+      await roomsRepo.update(room.id, {
+        mapWidth: Math.max(200, Math.round((res.widthMeters / (1 - 2 * PAD)) * SCALE)),
+        mapHeight: Math.max(200, Math.round((res.depthMeters / (1 - 2 * PAD)) * SCALE)),
+        shape: { kind: 'poly', points },
+      })
+      setScanMsg(
+        `Room scanned ✓ ${res.widthMeters.toFixed(1)} m × ${res.depthMeters.toFixed(1)} m`,
+      )
+    } catch (err) {
+      if (!isArCancel(err)) {
+        setScanMsg(err instanceof Error ? err.message : 'AR scan failed.')
+      }
+    } finally {
+      setScanning(false)
+    }
+  }
+
+  const toggle3d = () => {
+    if (!isPro) return openPaywall('ar-scan')
+    setView3d((v) => !v)
   }
 
   return (
@@ -235,22 +280,57 @@ export function RoomDetailPage() {
           </Card>
         )}
 
-        <FloorPlanEditor
-          room={room}
-          boxes={boxes}
-          fixtures={fixtures}
-          placingBoxId={placingBoxId}
-          highlightBoxId={placingBox || decorating ? null : locateBoxId}
-          decorating={decorating}
-          selectedFixtureId={selectedFixtureId}
-          referencePhotoUrl={referencePhotoUrl ?? null}
-          showReference={showReference}
-          onPlace={handlePlace}
-          onMove={handleMove}
-          onMarkerTap={(boxId) => navigate(`/containers/${boxId}`)}
-          onFixtureSelect={setSelectedFixtureId}
-          onFixtureChange={handleFixtureChange}
-        />
+        {view3d && !decorating && !placingBox ? (
+          <Room3DView
+            room={room}
+            fixtures={fixtures}
+            boxes={boxes}
+            onMarkerTap={(boxId) => navigate(`/containers/${boxId}`)}
+          />
+        ) : (
+          <FloorPlanEditor
+            room={room}
+            boxes={boxes}
+            fixtures={fixtures}
+            placingBoxId={placingBoxId}
+            highlightBoxId={placingBox || decorating ? null : locateBoxId}
+            decorating={decorating}
+            selectedFixtureId={selectedFixtureId}
+            referencePhotoUrl={referencePhotoUrl ?? null}
+            showReference={showReference}
+            onPlace={handlePlace}
+            onMove={handleMove}
+            onMarkerTap={(boxId) => navigate(`/containers/${boxId}`)}
+            onFixtureSelect={setSelectedFixtureId}
+            onFixtureChange={handleFixtureChange}
+          />
+        )}
+
+        {/* AR scan + 3D map (Pro) */}
+        <div className="flex gap-2">
+          {arAvailable() && (
+            <Button
+              variant="secondary"
+              className="flex-1"
+              disabled={scanning}
+              onClick={() => void handleArScan()}
+            >
+              {scanning ? 'Scanning…' : `📐 AR room scan${isPro ? '' : ' · PRO'}`}
+            </Button>
+          )}
+          <Button
+            variant={view3d ? 'primary' : 'secondary'}
+            className="flex-1"
+            onClick={toggle3d}
+          >
+            {view3d ? '🗺️ 2D plan' : `🧊 3D map${isPro ? '' : ' · PRO'}`}
+          </Button>
+        </div>
+        {scanMsg && (
+          <p className="px-1 text-center text-xs font-medium text-emerald-700">
+            {scanMsg}
+          </p>
+        )}
 
         <Button
           variant={decorating ? 'primary' : 'secondary'}
