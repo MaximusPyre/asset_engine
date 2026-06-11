@@ -1,5 +1,15 @@
 package com.manticore.assetengine;
 
-import com.getcapacitor.BridgeActivity;
+import android.os.Bundle;
 
-public class MainActivity extends BridgeActivity {}
+import com.getcapacitor.BridgeActivity;
+import com.manticore.assetengine.geofence.ManticoreGeofencePlugin;
+
+public class MainActivity extends BridgeActivity {
+
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(ManticoreGeofencePlugin.class);
+        super.onCreate(savedInstanceState);
+    }
+}

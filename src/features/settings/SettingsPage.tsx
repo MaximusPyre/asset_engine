@@ -33,7 +33,7 @@ import { useArrival } from '@/features/location/ArrivalDetectionProvider'
 import { DebugToolsSection } from '@/features/settings/DebugToolsSection'
 import { cn } from '@/lib/cn'
 
-const APP_VERSION = '1.9.2'
+const APP_VERSION = '2.0.0'
 const today = () => new Date().toISOString().slice(0, 10)
 
 export function SettingsPage() {
@@ -48,16 +48,24 @@ export function SettingsPage() {
   const [restoreMsg, setRestoreMsg] = useState<string>()
   const [showProCode, setShowProCode] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const { permissionMode, requestPermission, refreshPermission, checkNow } = useArrival()
+  const {
+    permissionMode,
+    requestPermission,
+    requestBackgroundPermission,
+    refreshPermission,
+    checkNow,
+  } = useArrival()
   const valuation = useValuation()
   const isWeb = getPlatform() === 'web'
 
   const permissionLabel =
-    permissionMode === 'when_in_use'
-      ? 'While using app'
-      : permissionMode === 'denied'
-        ? 'Denied — manual mode'
-        : 'Not granted'
+    permissionMode === 'full'
+      ? 'Always — background arrivals on'
+      : permissionMode === 'when_in_use'
+        ? 'While using app'
+        : permissionMode === 'denied'
+          ? 'Denied — manual mode'
+          : 'Not granted'
 
   const stats = useLiveQuery(async () => ({
     rooms: await db.rooms.count(),
@@ -262,8 +270,36 @@ export function SettingsPage() {
               </p>
             </div>
           </div>
-          <div className="flex flex-wrap gap-2 px-4 pb-3.5">
-            {permissionMode !== 'when_in_use' && (
+          {!isWeb && permissionMode === 'when_in_use' && (
+            <div className="px-4 py-3">
+              <p className="text-xs text-slate-500">
+                Location is set to &ldquo;While using app&rdquo;, so arrivals are only
+                detected while the app is open. Choose{' '}
+                <span className="font-semibold">&ldquo;Allow all the time&rdquo;</span> to
+                get a notification the moment you arrive with bags to unload —
+                even when the app is closed.
+              </p>
+              <Button
+                size="sm"
+                className="mt-2"
+                onClick={() => void requestBackgroundPermission()}
+              >
+                Enable background arrivals
+              </Button>
+            </div>
+          )}
+          {!isWeb && permissionMode === 'full' && (
+            <div className="flex items-center gap-2 px-4 py-3">
+              <CheckIcon width={16} height={16} className="shrink-0 text-emerald-600" />
+              <p className="text-xs text-slate-600">
+                Background arrivals are on. You&rsquo;ll get a notification when you
+                reach a saved location with bags to unload — even with the app
+                closed.
+              </p>
+            </div>
+          )}
+          <div className="flex flex-wrap gap-2 px-4 py-3.5">
+            {(permissionMode === 'denied' || permissionMode === 'unknown') && (
               <Button size="sm" variant="secondary" onClick={() => void requestPermission()}>
                 Enable location
               </Button>
