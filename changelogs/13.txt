@@ -1,0 +1,1 @@
+True background arrival detection: get a notification the moment you arrive at a saved location with bags to unload — even when the app is closed. Tap it to jump straight into the transfer flow. One-tap "Enable background arrivals" in Settings.
