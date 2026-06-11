@@ -1,5 +1,6 @@
 import { Outlet, useLocation } from 'react-router-dom'
 import { ArrivalDetectionProvider } from '@/features/location/ArrivalDetectionProvider'
+import { AchievementToast } from '@/features/game/AchievementToast'
 import { cn } from '@/lib/cn'
 import { BottomNav } from './BottomNav'
 import { ScanFab } from './ScanFab'
@@ -38,6 +39,7 @@ export function AppShell() {
         </main>
         <ScanFab />
         <BottomNav />
+        <AchievementToast />
       </div>
     </ArrivalDetectionProvider>
   )

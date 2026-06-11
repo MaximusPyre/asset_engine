@@ -19,6 +19,7 @@ import { WorldViewPage } from '@/features/world/WorldViewPage'
 import { GuidePage } from '@/features/guide/GuidePage'
 import { TagStorePage } from '@/features/tags/TagStorePage'
 import { ClaimTagPage } from '@/features/tags/ClaimTagPage'
+import { AchievementsPage } from '@/features/game/AchievementsPage'
 
 /** Redirects legacy /boxes/:id deep links to the rebranded /containers/:id. */
 function BoxRedirect({ edit }: { edit?: boolean }) {
@@ -59,6 +60,7 @@ export const router = createHashRouter([
       { path: 'boxes/:containerId/edit', element: <BoxRedirect edit /> },
       { path: 'scan', element: <ScanPage /> },
       { path: 'guide', element: <GuidePage /> },
+      { path: 'achievements', element: <AchievementsPage /> },
       { path: 'store', element: <TagStorePage /> },
       { path: 'tags/claim', element: <ClaimTagPage /> },
       { path: 'settings', element: <SettingsPage /> },

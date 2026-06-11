@@ -25,8 +25,12 @@ import { FloorPlanEditor } from '@/features/mapping/FloorPlanEditor'
 import { FixturePalette } from '@/features/mapping/FixturePalette'
 import { fixtureSpec, type FixtureSpec } from '@/features/mapping/fixtureCatalog'
 import { locationHintSentence } from '@/features/mapping/relativeLocation'
+import { FLOOR_STYLES } from '@/features/mapping/floorStyles'
 import { RoomBuildMeter } from './RoomBuildMeter'
 import { formatCurrency } from '@/lib/format'
+import { captureItemPhoto } from '@/lib/photo'
+import { useObjectUrl } from '@/lib/useObjectUrl'
+import { cn } from '@/lib/cn'
 import { useValuation } from '@/features/valuation/useValuation'
 
 export function RoomDetailPage() {
@@ -38,6 +42,8 @@ export function RoomDetailPage() {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [decorating, setDecorating] = useState(false)
   const [selectedFixtureId, setSelectedFixtureId] = useState<string | null>(null)
+  const [showReference, setShowReference] = useState(true)
+  const [capturingPhoto, setCapturingPhoto] = useState(false)
 
   const valuation = useValuation()
   const room = useLiveQuery(
@@ -52,6 +58,7 @@ export function RoomDetailPage() {
     () => (roomId ? fixturesRepo.listByRoom(roomId) : []),
     [roomId],
   )
+  const referencePhotoUrl = useObjectUrl(room?.referencePhoto ?? null)
 
   if (room === undefined || boxes === undefined || fixtures === undefined) {
     return (
@@ -145,6 +152,23 @@ export function RoomDetailPage() {
     setSelectedFixtureId(null)
   }
 
+  const handleCapturePhoto = async () => {
+    setCapturingPhoto(true)
+    try {
+      const blob = await captureItemPhoto()
+      if (blob) {
+        await roomsRepo.update(room.id, { referencePhoto: blob })
+        setShowReference(true)
+      }
+    } finally {
+      setCapturingPhoto(false)
+    }
+  }
+
+  const handleRemovePhoto = () => {
+    void roomsRepo.update(room.id, { referencePhoto: undefined })
+  }
+
   return (
     <>
       <TopBar
@@ -219,6 +243,8 @@ export function RoomDetailPage() {
           highlightBoxId={placingBox || decorating ? null : locateBoxId}
           decorating={decorating}
           selectedFixtureId={selectedFixtureId}
+          referencePhotoUrl={referencePhotoUrl ?? null}
+          showReference={showReference}
           onPlace={handlePlace}
           onMove={handleMove}
           onMarkerTap={(boxId) => navigate(`/containers/${boxId}`)}
@@ -287,6 +313,83 @@ export function RoomDetailPage() {
               </Card>
             )}
             <FixturePalette onAdd={(spec) => void handleAddFixture(spec)} />
+
+            {/* Floor material */}
+            <Card className="flex flex-col gap-2 p-3.5">
+              <p className="text-sm font-semibold text-slate-800">Flooring</p>
+              <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+                {FLOOR_STYLES.map((style) => {
+                  const active = (room.floorStyle ?? 'plain') === style.id
+                  return (
+                    <button
+                      key={style.id}
+                      type="button"
+                      onClick={() =>
+                        void roomsRepo.update(room.id, { floorStyle: style.id })
+                      }
+                      className={cn(
+                        'flex w-16 shrink-0 flex-col items-center gap-1 rounded-xl border p-2 transition active:scale-95',
+                        active
+                          ? 'border-brand-500 bg-brand-50'
+                          : 'border-border bg-white',
+                      )}
+                    >
+                      <span
+                        className="h-6 w-10 rounded-md border border-black/10"
+                        style={{ backgroundColor: style.base }}
+                      />
+                      <span className="text-[10px] font-medium text-slate-600">
+                        {style.label}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </Card>
+
+            {/* Photo assist (AR-style reference underlay) */}
+            <Card className="flex flex-col gap-2.5 p-3.5">
+              <p className="text-sm font-semibold text-slate-800">
+                📷 Photo assist
+              </p>
+              <p className="text-xs text-slate-500">
+                Snap a photo of the real room and trace over it — the photo
+                shows through the map while you build.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={capturingPhoto}
+                  onClick={() => void handleCapturePhoto()}
+                >
+                  {capturingPhoto
+                    ? 'Opening camera…'
+                    : room.referencePhoto
+                      ? 'Retake photo'
+                      : 'Take room photo'}
+                </Button>
+                {room.referencePhoto && (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setShowReference((v) => !v)}
+                    >
+                      {showReference ? 'Hide overlay' : 'Show overlay'}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="text-red-600"
+                      onClick={handleRemovePhoto}
+                    >
+                      Remove
+                    </Button>
+                  </>
+                )}
+              </div>
+            </Card>
           </>
         )}
 

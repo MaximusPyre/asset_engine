@@ -65,6 +65,10 @@ export interface Room {
   mapHeight: number
   /** Outline of the room on the map. Defaults to a full-canvas rectangle. */
   shape?: RoomShape
+  /** Floor material rendered on the room map ('wood', 'tile', ...). */
+  floorStyle?: string
+  /** Real photo of the room shown as a build-mode reference underlay. */
+  referencePhoto?: Blob
   /** Owning building, if the room has been placed in one. */
   buildingId?: Id
   /** Placement of the room on the building map (normalised 0-1). */
@@ -109,6 +113,7 @@ export type FixtureKind =
   | 'pallet'
   | 'car'
   | 'rug'
+  | 'carpet'
   | 'plant'
   | 'lamp'
 
