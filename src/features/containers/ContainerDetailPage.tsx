@@ -26,7 +26,8 @@ import { useObjectUrl } from '@/lib/useObjectUrl'
 import { ItemsSection } from '@/features/items/ItemsSection'
 import { TagsSection } from '@/features/tags/TagsSection'
 import { movementSourceLabel } from '@/features/location/arrivalTracker'
-import { ContainerQrCard } from './ContainerQrCard'
+import { ContainerIdentitySection } from './ContainerIdentitySection'
+import { NewContainerGuideModal } from './NewContainerGuideModal'
 import { MoveContainerModal } from './MoveContainerModal'
 import { containerEmoji, containerTypeLabel } from './containerTypes'
 import { useCarrying } from './carrying'
@@ -38,11 +39,13 @@ import {
 
 export function ContainerDetailPage() {
   const { containerId } = useParams()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const autoAddItem = searchParams.get('add') === '1'
+  const isNew = searchParams.get('new') === '1'
   const navigate = useNavigate()
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [moveOpen, setMoveOpen] = useState(false)
+  const [newGuideOpen, setNewGuideOpen] = useState(isNew)
   const { isCarrying, toggleCarrying } = useCarrying()
 
   const container = useLiveQuery(
@@ -101,6 +104,20 @@ export function ContainerDetailPage() {
     else navigate(`/containers/${node.id}`)
   }
 
+  const closeNewGuide = () => {
+    setNewGuideOpen(false)
+    if (isNew) {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          next.delete('new')
+          return next
+        },
+        { replace: true },
+      )
+    }
+  }
+
   return (
     <>
       <TopBar
@@ -145,6 +162,12 @@ export function ContainerDetailPage() {
             </p>
           </div>
         </Card>
+
+        <ContainerIdentitySection
+          code={container.code}
+          label={container.label}
+          roomName={room?.name}
+        />
 
         {container.isMobile && (
           <Card className="flex flex-col gap-3 p-4">
@@ -288,8 +311,6 @@ export function ContainerDetailPage() {
 
         <TagsSection containerId={container.id} />
 
-        <ContainerQrCard code={container.code} label={container.label} roomName={room?.name} />
-
         <Button
           variant="ghost"
           className="text-red-600"
@@ -299,6 +320,13 @@ export function ContainerDetailPage() {
           Delete container
         </Button>
       </div>
+
+      <NewContainerGuideModal
+        open={newGuideOpen}
+        code={container.code}
+        label={container.label}
+        onClose={closeNewGuide}
+      />
 
       <MoveContainerModal
         container={container}

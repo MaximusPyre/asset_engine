@@ -8,7 +8,8 @@ import { TopBar } from '@/components/layout/TopBar'
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { TextField } from '@/components/ui/Field'
-import { EditIcon, ScanIcon, SearchIcon, TagIcon } from '@/components/ui/Icon'
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { ChevronRightIcon, EditIcon, HelpIcon, ScanIcon, SearchIcon, TagIcon } from '@/components/ui/Icon'
 import { isNfcSupported, readNfcTag, NfcError } from '@/features/tags/nfc'
 import { scanQrCode, ScanError } from './scanner'
 import { isOcrSupported, scanWrittenCode, OcrError } from './ocr'
@@ -20,6 +21,11 @@ type Status =
   | { kind: 'ocr' }
   | { kind: 'error'; message: string }
 
+interface CorrectionPrompt {
+  code: string
+  rawText: string
+}
+
 export function ScanPage() {
   const navigate = useNavigate()
   const native = isNativePlatform()
@@ -27,6 +33,7 @@ export function ScanPage() {
   const [manualCode, setManualCode] = useState('')
   const [search, setSearch] = useState('')
   const [nfcSupported, setNfcSupported] = useState(false)
+  const [correction, setCorrection] = useState<CorrectionPrompt | null>(null)
   const ocrSupported = isOcrSupported()
 
   useEffect(() => {
@@ -130,12 +137,26 @@ export function ScanPage() {
   const handleOcr = async () => {
     setStatus({ kind: 'ocr' })
     try {
-      const code = await scanWrittenCode()
-      if (code == null) {
+      // Match what the camera reads against codes that actually exist so that
+      // handwriting misreads (e.g. G read as E) get auto-corrected.
+      const [boxes, tags] = await Promise.all([db.boxes.toArray(), db.tags.toArray()])
+      const knownCodes = [...boxes.map((b) => b.code), ...tags.map((t) => t.code)]
+
+      const match = await scanWrittenCode(knownCodes)
+      if (match == null) {
         setStatus({ kind: 'idle' })
         return
       }
-      await resolveRaw(code)
+
+      if (match.known && !match.exact) {
+        // Corrected a misread — confirm before opening so we never silently
+        // open the wrong container.
+        setStatus({ kind: 'idle' })
+        setCorrection({ code: match.code, rawText: match.rawText })
+        return
+      }
+
+      await resolveRaw(match.code)
     } catch (err) {
       setStatus({
         kind: 'error',
@@ -161,6 +182,19 @@ export function ScanPage() {
     <>
       <TopBar title="Scan / Find" subtitle="Search anything — or scan to jump straight there" />
       <div className="flex flex-col gap-5 p-4">
+        <button
+          type="button"
+          onClick={() => navigate('/guide')}
+          className="flex items-center gap-3 rounded-2xl border border-brand-200 bg-brand-50 px-4 py-3 text-left transition-colors active:bg-brand-100"
+        >
+          <HelpIcon width={20} height={20} className="shrink-0 text-brand-600" />
+          <span className="min-w-0 flex-1 text-sm text-slate-700">
+            <span className="font-semibold text-slate-900">New here?</span> Learn how to mark a
+            box with a Sharpie and scan the code.
+          </span>
+          <ChevronRightIcon className="shrink-0 text-brand-400" width={18} height={18} />
+        </button>
+
         {/* Find — the core flow, works with no tags at all. */}
         <Card className="flex flex-col gap-3 p-5">
           <div>
@@ -204,7 +238,8 @@ export function ScanPage() {
           {native ? (
             <Card className="flex flex-col gap-2.5 p-4">
               <p className="text-sm text-slate-500">
-                Already marked a container? Jump straight to it.
+                Wrote a code on the box? Use <span className="font-medium">Scan a written code</span>{' '}
+                below. Have a QR sticker or NFC tag? Those work too.
               </p>
               <Button
                 block
@@ -238,7 +273,9 @@ export function ScanPage() {
               )}
               <p className="text-xs text-slate-400">
                 Write a code like <span className="font-mono">BX-CY3M</span> on the box with a
-                marker, then scan it here. Printed QR &amp; NFC tags are faster.
+                marker, then scan it here. Fill the frame with just the code, hold steady, and
+                avoid glare — the app auto-corrects small misreads against your codes. Printed
+                QR &amp; NFC tags are faster.
               </p>
             </Card>
           ) : (
@@ -270,6 +307,24 @@ export function ScanPage() {
           </Button>
         </Card>
       </div>
+
+      <ConfirmDialog
+        open={correction != null}
+        title="Is this the right container?"
+        message={
+          correction
+            ? `The camera read "${correction.rawText}" and matched it to ${correction.code}. Open it?`
+            : ''
+        }
+        confirmLabel="Open"
+        cancelLabel="Try again"
+        onConfirm={() => {
+          const code = correction?.code
+          setCorrection(null)
+          if (code) void resolveRaw(code)
+        }}
+        onCancel={() => setCorrection(null)}
+      />
     </>
   )
 }

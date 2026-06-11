@@ -20,6 +20,21 @@ function base(props: IconProps) {
   }
 }
 
+export const TagIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h6.3a2 2 0 0 1 1.42.59l7.2 7.2a1.5 1.5 0 0 1 0 2.12l-5.32 5.32a1.5 1.5 0 0 1-2.12 0l-7.2-7.2A2 2 0 0 1 4 12.8z" />
+    <circle cx="8" cy="11" r="1.25" />
+  </svg>
+)
+
+export const StoreIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M4 9h16l-1-4H5z" />
+    <path d="M4 9v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9" />
+    <path d="M9 20v-6h6v6" />
+  </svg>
+)
+
 export const RoomsIcon = (p: IconProps) => (
   <svg {...base(p)}>
     <path d="M3 21V8l9-5 9 5v13" />
@@ -107,6 +122,14 @@ export const SearchIcon = (p: IconProps) => (
   <svg {...base(p)}>
     <circle cx="11" cy="11" r="7" />
     <path d="m21 21-4.3-4.3" />
+  </svg>
+)
+
+export const HelpIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <circle cx="12" cy="12" r="10" />
+    <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+    <path d="M12 17h.01" />
   </svg>
 )
 

@@ -14,6 +14,7 @@ import {
   DownloadIcon,
   LockIcon,
   ChevronRightIcon,
+  HelpIcon,
   MapPinIcon,
   ReportIcon,
   TagIcon,
@@ -32,7 +33,7 @@ import { useArrival } from '@/features/location/ArrivalDetectionProvider'
 import { DebugToolsSection } from '@/features/settings/DebugToolsSection'
 import { cn } from '@/lib/cn'
 
-const APP_VERSION = '1.9.0'
+const APP_VERSION = '1.9.2'
 const today = () => new Date().toISOString().slice(0, 10)
 
 export function SettingsPage() {
@@ -232,6 +233,23 @@ export function SettingsPage() {
             </div>
           </button>
         )}
+
+        <Card className="divide-y divide-border">
+          <button
+            type="button"
+            onClick={() => navigate('/guide')}
+            className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors active:bg-surface-muted"
+          >
+            <HelpIcon width={20} height={20} className="shrink-0 text-brand-600" />
+            <div className="min-w-0 flex-1">
+              <p className="font-medium text-slate-900">Quick start guide</p>
+              <p className="text-xs text-slate-500">
+                How to mark boxes, scan written codes, and find things without tags
+              </p>
+            </div>
+            <ChevronRightIcon className="shrink-0 text-slate-300" />
+          </button>
+        </Card>
 
         <Card className="divide-y divide-border">
           <div className="flex items-center gap-3 px-4 py-3.5">

@@ -16,6 +16,9 @@ import { SettingsPage } from '@/features/settings/SettingsPage'
 import { DashboardPage } from '@/features/dashboard/DashboardPage'
 import { FindPage } from '@/features/find/FindPage'
 import { WorldViewPage } from '@/features/world/WorldViewPage'
+import { GuidePage } from '@/features/guide/GuidePage'
+import { TagStorePage } from '@/features/tags/TagStorePage'
+import { ClaimTagPage } from '@/features/tags/ClaimTagPage'
 
 /** Redirects legacy /boxes/:id deep links to the rebranded /containers/:id. */
 function BoxRedirect({ edit }: { edit?: boolean }) {
@@ -55,6 +58,9 @@ export const router = createHashRouter([
       { path: 'boxes/:containerId', element: <BoxRedirect /> },
       { path: 'boxes/:containerId/edit', element: <BoxRedirect edit /> },
       { path: 'scan', element: <ScanPage /> },
+      { path: 'guide', element: <GuidePage /> },
+      { path: 'store', element: <TagStorePage /> },
+      { path: 'tags/claim', element: <ClaimTagPage /> },
       { path: 'settings', element: <SettingsPage /> },
       { path: '*', element: <Navigate to="/" replace /> },
     ],

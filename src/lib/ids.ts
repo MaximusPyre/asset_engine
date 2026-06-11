@@ -16,8 +16,7 @@ export function uuid(): string {
 // Excludes ambiguous characters (0/O, 1/I) for easier manual entry.
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 
-/** Generate a short box code such as `BX-7Q3K`. */
-export function generateBoxCode(length = 4): string {
+function randomCode(length: number): string {
   let suffix = ''
   const bytes = new Uint32Array(length)
   if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
@@ -30,5 +29,19 @@ export function generateBoxCode(length = 4): string {
       suffix += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)]
     }
   }
-  return `BX-${suffix}`
+  return suffix
+}
+
+/** Generate a short box code such as `BX-7Q3K`. */
+export function generateBoxCode(length = 4): string {
+  return `BX-${randomCode(length)}`
+}
+
+/**
+ * Generate a physical-tag code such as `MT-7Q3K9P`. In production these are
+ * pre-printed by the manufacturer; this is used to simulate an unclaimed tag
+ * during testing (debug tools).
+ */
+export function generateTagCode(length = 6): string {
+  return `MT-${randomCode(length)}`
 }

@@ -1,0 +1,1 @@
+NFC support: tap to open or claim tags, and read/write NFC tags from a container. The Manticore Tags store expands into mount categories (Stick, Hang, Magnet, Screw, Clip, Tie, Patch, Tap NFC, DIY) with new products and bundle packs.

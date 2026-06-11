@@ -1,0 +1,1 @@
+Physical tag ecosystem (MVP): scan & claim Manticore QR/NFC tags to containers or items, manage multiple tags per container, and browse the new in-app Manticore Tags store with three starter packs.

@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
+import { useNavigate } from 'react-router-dom'
 import { db } from '@/db/database'
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
+import { generateTagCode } from '@/lib/ids'
 import { containerEmoji } from '@/features/containers/containerTypes'
 import {
   addDebugItems,
@@ -15,6 +17,7 @@ import type { Id } from '@/types'
 
 /** Dev-only tools for populating containers to test transfer flows. */
 export function DebugToolsSection() {
+  const navigate = useNavigate()
   const containers = useLiveQuery(() => db.boxes.orderBy('label').toArray(), [])
   const [targetId, setTargetId] = useState<Id | null>(null)
   const [msg, setMsg] = useState<string>()
@@ -119,6 +122,14 @@ export function DebugToolsSection() {
             </Button>
           </>
         )}
+
+        <Button
+          block
+          variant="secondary"
+          onClick={() => navigate(`/tags/claim?code=${generateTagCode()}`)}
+        >
+          Simulate unclaimed tag scan
+        </Button>
 
         {msg && (
           <p className="rounded-lg bg-surface-muted px-3 py-2 text-sm text-slate-600">{msg}</p>

@@ -156,7 +156,7 @@ export function ContainerFormPage() {
           // Tag may have been claimed elsewhere; container is still created.
         }
       }
-      navigate(`/containers/${container.id}`, { replace: true })
+      navigate(`/containers/${container.id}?new=1`, { replace: true })
     }
   }
 

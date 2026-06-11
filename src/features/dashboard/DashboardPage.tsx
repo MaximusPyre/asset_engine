@@ -14,6 +14,7 @@ import {
   CoinsIcon,
   PlusIcon,
   RadarIcon,
+  RoomsIcon,
   ScanIcon,
   SearchIcon,
   SparkIcon,
@@ -100,6 +101,52 @@ export function DashboardPage() {
         place: resolveCurrentPlace(c.id, maps),
       }))
   }, [containers, maps, carryingIds, perContainer])
+
+  const locationEntries = useMemo(() => {
+    if (!containers || !rooms || !buildings || !maps) return []
+    const countInBuilding = (buildingId: string) =>
+      containers.filter((c) =>
+        resolveContainerChain(c.id, maps).some(
+          (n) => n.type === 'building' && n.id === buildingId,
+        ),
+      ).length
+
+    const countInRoom = (roomId: string) =>
+      containers.filter((c) =>
+        resolveContainerChain(c.id, maps).some((n) => n.type === 'room' && n.id === roomId),
+      ).length
+
+    const roomCountByBuilding: Record<string, number> = {}
+    for (const room of rooms) {
+      if (room.buildingId) {
+        roomCountByBuilding[room.buildingId] = (roomCountByBuilding[room.buildingId] ?? 0) + 1
+      }
+    }
+
+    const entries: LocationEntry[] = [
+      ...buildings.map((b) => ({
+        kind: 'building' as const,
+        id: b.id,
+        name: b.name,
+        color: b.color,
+        roomCount: roomCountByBuilding[b.id] ?? 0,
+        containerCount: countInBuilding(b.id),
+        href: `/buildings/${b.id}`,
+      })),
+      ...rooms
+        .filter((r) => !r.buildingId)
+        .map((r) => ({
+          kind: 'room' as const,
+          id: r.id,
+          name: r.name,
+          color: r.color,
+          containerCount: countInRoom(r.id),
+          href: `/rooms/${r.id}`,
+        })),
+    ]
+
+    return entries.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+  }, [containers, rooms, buildings, maps])
 
   const suggestions = useMemo(() => {
     if (!containers || !items) return []
@@ -193,6 +240,7 @@ export function DashboardPage() {
         <GettingStarted
           onAddLocation={() => navigate('/buildings/new')}
           onAddContainer={() => navigate('/containers/new')}
+          onOpenGuide={() => navigate('/guide')}
         />
       ) : (
         <>
@@ -201,6 +249,12 @@ export function DashboardPage() {
             onOpen={(c) => navigate(`/transfer?bag=${c.id}`)}
             onManage={() => navigate('/containers')}
             maps={maps}
+          />
+          <LocationsCard
+            entries={locationEntries}
+            onOpen={(href) => navigate(href)}
+            onSeeAll={() => navigate('/buildings')}
+            onAdd={() => navigate('/buildings/new')}
           />
           {suggestions.length > 0 && <SuggestionsCard suggestions={suggestions} />}
         </>
@@ -297,8 +351,8 @@ function PrimaryActions({
         onClick={onFind}
       />
       <ActionTile
-        label="Scan QR"
-        sub="Jump to a container"
+        label="Scan / Find"
+        sub="Written code, QR, NFC"
         icon={<ScanIcon width={22} height={22} />}
         onClick={onScan}
       />
@@ -443,6 +497,114 @@ function WithYouCard({
   )
 }
 
+type LocationEntry =
+  | {
+      kind: 'building'
+      id: string
+      name: string
+      color: string
+      roomCount: number
+      containerCount: number
+      href: string
+    }
+  | {
+      kind: 'room'
+      id: string
+      name: string
+      color: string
+      containerCount: number
+      href: string
+    }
+
+function LocationsCard({
+  entries,
+  onOpen,
+  onSeeAll,
+  onAdd,
+}: {
+  entries: LocationEntry[]
+  onOpen: (href: string) => void
+  onSeeAll: () => void
+  onAdd: () => void
+}) {
+  return (
+    <section className="flex flex-col gap-2">
+      <div className="flex items-center justify-between px-1">
+        <h2 className="text-sm font-semibold tracking-wide text-slate-500 uppercase">
+          Locations
+        </h2>
+        {entries.length > 0 ? (
+          <button
+            type="button"
+            onClick={onSeeAll}
+            className="text-xs font-medium text-brand-600 active:text-brand-700"
+          >
+            See all
+          </button>
+        ) : null}
+      </div>
+
+      {entries.length === 0 ? (
+        <Card className="flex flex-col gap-3 p-4">
+          <p className="text-sm text-slate-500">
+            Add a building or room to map where your containers live.
+          </p>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="self-start"
+            leftIcon={<BuildingIcon width={16} height={16} />}
+            onClick={onAdd}
+          >
+            Create location
+          </Button>
+        </Card>
+      ) : (
+        <Card className="divide-y divide-border overflow-hidden">
+          {entries.map((entry) => (
+            <button
+              key={`${entry.kind}:${entry.id}`}
+              type="button"
+              onClick={() => onOpen(entry.href)}
+              className="flex w-full items-center gap-3 p-3 text-left transition-colors active:bg-surface-muted"
+            >
+              <span
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white"
+                style={{ backgroundColor: entry.color }}
+              >
+                {entry.kind === 'building' ? (
+                  <BuildingIcon width={20} height={20} />
+                ) : (
+                  <RoomsIcon width={20} height={20} />
+                )}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium text-slate-900">{entry.name}</span>
+                <span className="block truncate text-xs text-slate-500">
+                  {entry.kind === 'building' ? (
+                    <>
+                      {entry.roomCount} room{entry.roomCount === 1 ? '' : 's'}
+                      {' · '}
+                      {entry.containerCount} container
+                      {entry.containerCount === 1 ? '' : 's'}
+                    </>
+                  ) : (
+                    <>
+                      Standalone room · {entry.containerCount} container
+                      {entry.containerCount === 1 ? '' : 's'}
+                    </>
+                  )}
+                </span>
+              </span>
+              <ChevronRightIcon className="shrink-0 text-slate-300" />
+            </button>
+          ))}
+        </Card>
+      )}
+    </section>
+  )
+}
+
 interface Suggestion {
   key: string
   tone: 'brand' | 'amber' | 'slate'
@@ -499,9 +661,11 @@ function SuggestionsCard({ suggestions }: { suggestions: Suggestion[] }) {
 function GettingStarted({
   onAddLocation,
   onAddContainer,
+  onOpenGuide,
 }: {
   onAddLocation: () => void
   onAddContainer: () => void
+  onOpenGuide: () => void
 }) {
   return (
     <Card className="flex flex-col gap-4 p-5">
@@ -531,6 +695,9 @@ function GettingStarted({
           onClick={onAddContainer}
         >
           Create a container
+        </Button>
+        <Button block variant="ghost" onClick={onOpenGuide}>
+          How does this work?
         </Button>
       </div>
     </Card>
