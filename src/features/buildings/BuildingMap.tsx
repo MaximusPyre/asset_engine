@@ -1,11 +1,14 @@
 import { useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import type { Box, Building, Rect, Room } from '@/types'
+import type { Box, Building, Fixture, Rect, Room } from '@/types'
+import { fixtureSpec } from '@/features/mapping/fixtureCatalog'
 
 interface BuildingMapProps {
   building: Building
   rooms: Room[]
   boxes: Box[]
+  /** Room fixtures rendered as mini furniture inside each placed room. */
+  fixtures?: Fixture[]
   onMoveRoom: (roomId: string, rect: Rect) => void
   onTapRoom: (roomId: string) => void
   onTapBox: (boxId: string) => void
@@ -32,6 +35,7 @@ export function BuildingMap({
   building,
   rooms,
   boxes,
+  fixtures = [],
   onMoveRoom,
   onTapRoom,
   onTapBox,
@@ -237,6 +241,52 @@ export function BuildingMap({
               rx={Math.min(w, h) * 0.06}
               {...common}
             />
+          )
+        })}
+
+        {/* Mini fixtures: furniture silhouettes that make rooms read like
+            the real thing at a glance. Decorative only. */}
+        {fixtures.map((fixture) => {
+          const room = placed.find((r) => r.id === fixture.roomId)
+          if (!room) return null
+          const rect = rectFor(room)
+          const cx = (rect.x + fixture.x * rect.w) * W
+          const cy = (rect.y + fixture.y * rect.h) * H
+          const fw = fixture.w * rect.w * W
+          const fh = fixture.h * rect.h * H
+          if (fw < 4 || fh < 4) return null
+          const spec = fixtureSpec(fixture.kind)
+          const emojiSize = Math.min(fw, fh) * 0.7
+          return (
+            <g
+              key={fixture.id}
+              transform={`translate(${cx}, ${cy}) rotate(${fixture.rotation})`}
+              style={{ pointerEvents: 'none' }}
+            >
+              <rect
+                x={-fw / 2}
+                y={-fh / 2}
+                width={fw}
+                height={fh}
+                rx={Math.min(fw, fh) * 0.18}
+                fill={spec.color}
+                fillOpacity={0.3}
+                stroke={spec.color}
+                strokeWidth={1.5}
+              />
+              {emojiSize >= 11 && (
+                <g transform={`rotate(${-fixture.rotation})`}>
+                  <text
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fontSize={emojiSize}
+                    style={{ userSelect: 'none' }}
+                  >
+                    {spec.emoji}
+                  </text>
+                </g>
+              )}
+            </g>
           )
         })}
 

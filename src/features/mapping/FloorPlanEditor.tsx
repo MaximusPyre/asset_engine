@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import type { Box, Room } from '@/types'
+import type { Box, Fixture, Room } from '@/types'
 import { cn } from '@/lib/cn'
 import { pointsToSvg } from './shapeTemplates'
+import { fixtureSpec } from './fixtureCatalog'
 
 interface Transform {
   scale: number
@@ -13,17 +14,27 @@ interface Transform {
 const MIN_SCALE = 1
 const MAX_SCALE = 5
 const TAP_THRESHOLD = 6 // px of movement still treated as a tap
+const MIN_FIXTURE_SIZE = 0.025 // normalized minimum footprint per axis
 
 interface FloorPlanEditorProps {
   room: Room
   boxes: Box[]
+  fixtures: Fixture[]
   /** Box currently awaiting placement; a tap on the map sets its position. */
   placingBoxId: string | null
   /** Box to emphasise with a pulse and auto-focus (locate flow). */
   highlightBoxId?: string | null
+  /** Sandbox build mode: fixtures editable, container markers frozen. */
+  decorating?: boolean
+  selectedFixtureId?: string | null
   onPlace: (boxId: string, x: number, y: number) => void
   onMove: (boxId: string, x: number, y: number) => void
   onMarkerTap: (boxId: string) => void
+  onFixtureSelect?: (id: string | null) => void
+  onFixtureChange?: (
+    id: string,
+    changes: Partial<Pick<Fixture, 'x' | 'y' | 'w' | 'h'>>,
+  ) => void
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
@@ -31,11 +42,16 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 export function FloorPlanEditor({
   room,
   boxes,
+  fixtures,
   placingBoxId,
   highlightBoxId,
+  decorating = false,
+  selectedFixtureId,
   onPlace,
   onMove,
   onMarkerTap,
+  onFixtureSelect,
+  onFixtureChange,
 }: FloorPlanEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const svgRef = useRef<SVGSVGElement>(null)
@@ -56,7 +72,27 @@ export function FloorPlanEditor({
   } | null>(null)
   const dragMoved = useRef(false)
 
+  // Live fixture drag / resize previews (normalised coordinates).
+  const [fixtureDrag, setFixtureDrag] = useState<{
+    id: string
+    x: number
+    y: number
+  } | null>(null)
+  const fixtureDragStart = useRef<{
+    pointer: { x: number; y: number }
+    origin: { x: number; y: number }
+    moved: boolean
+  } | null>(null)
+  const [fixtureResize, setFixtureResize] = useState<{
+    id: string
+    w: number
+    h: number
+  } | null>(null)
+
   const placed = boxes.filter((b) => b.x != null && b.y != null)
+
+  const W = room.mapWidth
+  const H = room.mapHeight
 
   // Auto-focus on the highlighted box (locate flow): centre it and zoom in.
   useEffect(() => {
@@ -143,10 +179,15 @@ export function FloorPlanEditor({
     pointers.current.delete(e.pointerId)
     if (pointers.current.size < 2) gesture.current = null
     if (pointers.current.size === 0) {
-      // A clean tap on empty canvas places the pending box.
-      if (wasTap && placingBoxId) {
-        const { x, y } = toNormalised(e.clientX, e.clientY)
-        onPlace(placingBoxId, x, y)
+      if (wasTap) {
+        if (placingBoxId) {
+          // A clean tap on empty canvas places the pending box.
+          const { x, y } = toNormalised(e.clientX, e.clientY)
+          onPlace(placingBoxId, x, y)
+        } else if (decorating) {
+          // Tap on empty canvas clears the fixture selection.
+          onFixtureSelect?.(null)
+        }
       }
       panStart.current = null
     }
@@ -179,6 +220,82 @@ export function FloorPlanEditor({
     setDragging(null)
   }
 
+  // --- Fixture dragging (sandbox mode) --------------------------------------
+  const onFixturePointerDown = (e: ReactPointerEvent, fixture: Fixture) => {
+    if (!decorating) return
+    e.stopPropagation()
+    ;(e.target as Element).setPointerCapture?.(e.pointerId)
+    fixtureDragStart.current = {
+      pointer: toNormalised(e.clientX, e.clientY),
+      origin: { x: fixture.x, y: fixture.y },
+      moved: false,
+    }
+    setFixtureDrag({ id: fixture.id, x: fixture.x, y: fixture.y })
+  }
+
+  const onFixturePointerMove = (e: ReactPointerEvent) => {
+    const start = fixtureDragStart.current
+    if (!fixtureDrag || !start) return
+    e.stopPropagation()
+    const p = toNormalised(e.clientX, e.clientY)
+    const dx = p.x - start.pointer.x
+    const dy = p.y - start.pointer.y
+    if (Math.abs(dx) > 0.004 || Math.abs(dy) > 0.004) start.moved = true
+    setFixtureDrag({
+      id: fixtureDrag.id,
+      x: clamp(start.origin.x + dx, 0, 1),
+      y: clamp(start.origin.y + dy, 0, 1),
+    })
+  }
+
+  const onFixturePointerUp = (e: ReactPointerEvent, fixture: Fixture) => {
+    const start = fixtureDragStart.current
+    if (!fixtureDrag || !start) return
+    e.stopPropagation()
+    if (start.moved) {
+      onFixtureChange?.(fixture.id, { x: fixtureDrag.x, y: fixtureDrag.y })
+      // Keep it selected after a move — feels like picking it up and dropping it.
+      onFixtureSelect?.(fixture.id)
+    } else {
+      onFixtureSelect?.(
+        selectedFixtureId === fixture.id ? null : fixture.id,
+      )
+    }
+    fixtureDragStart.current = null
+    setFixtureDrag(null)
+  }
+
+  // --- Fixture resizing (corner handle) --------------------------------------
+  const onResizePointerDown = (e: ReactPointerEvent, fixture: Fixture) => {
+    e.stopPropagation()
+    ;(e.target as Element).setPointerCapture?.(e.pointerId)
+    setFixtureResize({ id: fixture.id, w: fixture.w, h: fixture.h })
+  }
+
+  const onResizePointerMove = (e: ReactPointerEvent, fixture: Fixture) => {
+    if (!fixtureResize) return
+    e.stopPropagation()
+    const p = toNormalised(e.clientX, e.clientY)
+    // Pointer position in the fixture's rotated local frame (canvas units).
+    const px = (p.x - fixture.x) * W
+    const py = (p.y - fixture.y) * H
+    const rad = (-fixture.rotation * Math.PI) / 180
+    const lx = px * Math.cos(rad) - py * Math.sin(rad)
+    const ly = px * Math.sin(rad) + py * Math.cos(rad)
+    setFixtureResize({
+      id: fixture.id,
+      w: clamp((Math.abs(lx) * 2) / W, MIN_FIXTURE_SIZE, 1),
+      h: clamp((Math.abs(ly) * 2) / H, MIN_FIXTURE_SIZE, 1),
+    })
+  }
+
+  const onResizePointerUp = (e: ReactPointerEvent, fixture: Fixture) => {
+    if (!fixtureResize) return
+    e.stopPropagation()
+    onFixtureChange?.(fixture.id, { w: fixtureResize.w, h: fixtureResize.h })
+    setFixtureResize(null)
+  }
+
   const resetView = () => setTransform({ scale: 1, tx: 0, ty: 0 })
   const zoomBy = (factor: number) =>
     setTransform((t) => {
@@ -202,10 +319,84 @@ export function FloorPlanEditor({
     room.shape?.kind === 'poly' && room.shape.points.length >= 3
       ? room.shape.points
       : null
-  const polySvg = polyPoints
-    ? pointsToSvg(polyPoints, room.mapWidth, room.mapHeight)
-    : ''
+  const polySvg = polyPoints ? pointsToSvg(polyPoints, W, H) : ''
   const clipId = `room-clip-${room.id}`
+
+  const renderFixture = (fixture: Fixture) => {
+    const spec = fixtureSpec(fixture.kind)
+    const liveDrag = fixtureDrag?.id === fixture.id ? fixtureDrag : null
+    const liveResize = fixtureResize?.id === fixture.id ? fixtureResize : null
+    const cx = (liveDrag?.x ?? fixture.x) * W
+    const cy = (liveDrag?.y ?? fixture.y) * H
+    const fw = (liveResize?.w ?? fixture.w) * W
+    const fh = (liveResize?.h ?? fixture.h) * H
+    const selected = decorating && selectedFixtureId === fixture.id
+    const emojiSize = clamp(Math.min(fw, fh) * 0.62, 18, 120)
+    const handleR = clamp(Math.min(W, H) * 0.028, 14, 40)
+
+    return (
+      <g key={fixture.id} transform={`translate(${cx}, ${cy})`}>
+        <g
+          transform={`rotate(${fixture.rotation})`}
+          style={{
+            cursor: decorating ? 'move' : 'default',
+            pointerEvents: decorating ? 'auto' : 'none',
+          }}
+          onPointerDown={(e) => onFixturePointerDown(e, fixture)}
+          onPointerMove={onFixturePointerMove}
+          onPointerUp={(e) => onFixturePointerUp(e, fixture)}
+        >
+          <rect
+            x={-fw / 2}
+            y={-fh / 2}
+            width={fw}
+            height={fh}
+            rx={Math.min(fw, fh) * 0.18}
+            fill={spec.color}
+            fillOpacity={selected ? 0.45 : 0.28}
+            stroke={selected ? '#4f46e5' : spec.color}
+            strokeWidth={selected ? 5 : 2.5}
+            strokeDasharray={selected ? '14 8' : undefined}
+          />
+          {/* Counter-rotate so the emoji stays upright. */}
+          <g transform={`rotate(${-fixture.rotation})`}>
+            <text
+              textAnchor="middle"
+              dominantBaseline="central"
+              fontSize={emojiSize}
+              style={{ userSelect: 'none' }}
+            >
+              {spec.emoji}
+            </text>
+          </g>
+        </g>
+
+        {selected && (
+          <g transform={`rotate(${fixture.rotation})`}>
+            <circle
+              cx={fw / 2}
+              cy={fh / 2}
+              r={handleR}
+              fill="#ffffff"
+              stroke="#4f46e5"
+              strokeWidth={3.5}
+              style={{ cursor: 'nwse-resize' }}
+              onPointerDown={(e) => onResizePointerDown(e, fixture)}
+              onPointerMove={(e) => onResizePointerMove(e, fixture)}
+              onPointerUp={(e) => onResizePointerUp(e, fixture)}
+            />
+            <path
+              d={`M ${fw / 2 - handleR * 0.4} ${fh / 2 + handleR * 0.4} L ${fw / 2 + handleR * 0.4} ${fh / 2 - handleR * 0.4}`}
+              stroke="#4f46e5"
+              strokeWidth={3}
+              strokeLinecap="round"
+              style={{ pointerEvents: 'none' }}
+            />
+          </g>
+        )}
+      </g>
+    )
+  }
 
   return (
     <div className="relative">
@@ -214,8 +405,9 @@ export function FloorPlanEditor({
         className={cn(
           'relative overflow-hidden rounded-2xl border border-border bg-canvas',
           placingBoxId && 'ring-2 ring-brand-400',
+          decorating && 'ring-2 ring-amber-400',
         )}
-        style={{ touchAction: 'none', aspectRatio: room.mapWidth / room.mapHeight }}
+        style={{ touchAction: 'none', aspectRatio: W / H }}
         onPointerDown={onViewportPointerDown}
         onPointerMove={onViewportPointerMove}
         onPointerUp={onViewportPointerUp}
@@ -229,7 +421,7 @@ export function FloorPlanEditor({
         >
           <svg
             ref={svgRef}
-            viewBox={`0 0 ${room.mapWidth} ${room.mapHeight}`}
+            viewBox={`0 0 ${W} ${H}`}
             className="h-full w-full"
             preserveAspectRatio="none"
           >
@@ -240,22 +432,16 @@ export function FloorPlanEditor({
                     <polygon points={polySvg} />
                   </clipPath>
                 </defs>
-                <rect
-                  x={0}
-                  y={0}
-                  width={room.mapWidth}
-                  height={room.mapHeight}
-                  fill="#eef1f5"
-                />
+                <rect x={0} y={0} width={W} height={H} fill="#eef1f5" />
                 <polygon points={polySvg} fill="#ffffff" />
                 <g clipPath={`url(#${clipId})`}>
                   {gridLines.map((g) => (
                     <line
                       key={`v${g}`}
-                      x1={g * room.mapWidth}
+                      x1={g * W}
                       y1={0}
-                      x2={g * room.mapWidth}
-                      y2={room.mapHeight}
+                      x2={g * W}
+                      y2={H}
                       stroke="#e2e8f0"
                       strokeWidth={1.5}
                     />
@@ -264,9 +450,9 @@ export function FloorPlanEditor({
                     <line
                       key={`h${g}`}
                       x1={0}
-                      y1={g * room.mapHeight}
-                      x2={room.mapWidth}
-                      y2={g * room.mapHeight}
+                      y1={g * H}
+                      x2={W}
+                      y2={g * H}
                       stroke="#e2e8f0"
                       strokeWidth={1.5}
                     />
@@ -282,20 +468,14 @@ export function FloorPlanEditor({
               </>
             ) : (
               <>
-                <rect
-                  x={0}
-                  y={0}
-                  width={room.mapWidth}
-                  height={room.mapHeight}
-                  fill="#ffffff"
-                />
+                <rect x={0} y={0} width={W} height={H} fill="#ffffff" />
                 {gridLines.map((g) => (
                   <line
                     key={`v${g}`}
-                    x1={g * room.mapWidth}
+                    x1={g * W}
                     y1={0}
-                    x2={g * room.mapWidth}
-                    y2={room.mapHeight}
+                    x2={g * W}
+                    y2={H}
                     stroke="#e2e8f0"
                     strokeWidth={1.5}
                   />
@@ -304,9 +484,9 @@ export function FloorPlanEditor({
                   <line
                     key={`h${g}`}
                     x1={0}
-                    y1={g * room.mapHeight}
-                    x2={room.mapWidth}
-                    y2={g * room.mapHeight}
+                    y1={g * H}
+                    x2={W}
+                    y2={g * H}
                     stroke="#e2e8f0"
                     strokeWidth={1.5}
                   />
@@ -314,8 +494,8 @@ export function FloorPlanEditor({
                 <rect
                   x={1}
                   y={1}
-                  width={room.mapWidth - 2}
-                  height={room.mapHeight - 2}
+                  width={W - 2}
+                  height={H - 2}
                   fill="none"
                   stroke={room.color}
                   strokeWidth={4}
@@ -324,55 +504,67 @@ export function FloorPlanEditor({
               </>
             )}
 
-            {placed.map((box) => {
-              const live = dragging?.id === box.id ? dragging : null
-              const nx = (live?.x ?? box.x!) * room.mapWidth
-              const ny = (live?.y ?? box.y!) * room.mapHeight
-              const r = Math.min(room.mapWidth, room.mapHeight) * 0.045
-              const highlighted = box.id === highlightBoxId
-              return (
-                <g
-                  key={box.id}
-                  transform={`translate(${nx}, ${ny})`}
-                  style={{ cursor: 'pointer' }}
-                  onPointerDown={(e) => onMarkerPointerDown(e, box)}
-                  onPointerMove={onMarkerPointerMove}
-                  onPointerUp={(e) => onMarkerPointerUp(e, box)}
-                >
-                  {highlighted && (
-                    <circle r={r} fill="none" stroke={box.color} strokeWidth={r * 0.3}>
-                      <animate
-                        attributeName="r"
-                        values={`${r};${r * 2.6}`}
-                        dur="1.4s"
-                        repeatCount="indefinite"
-                      />
-                      <animate
-                        attributeName="opacity"
-                        values="0.85;0"
-                        dur="1.4s"
-                        repeatCount="indefinite"
-                      />
-                    </circle>
-                  )}
-                  <circle
-                    r={r}
-                    fill={box.color}
-                    stroke="#ffffff"
-                    strokeWidth={highlighted ? r * 0.3 : r * 0.18}
-                  />
-                  <text
-                    textAnchor="middle"
-                    dominantBaseline="central"
-                    fontSize={r * 0.8}
-                    fontWeight={700}
-                    fill="#ffffff"
+            {/* Stationary fixtures (furniture layer) */}
+            {fixtures.map(renderFixture)}
+
+            {/* Container markers */}
+            <g
+              style={
+                decorating
+                  ? { opacity: 0.35, pointerEvents: 'none' }
+                  : undefined
+              }
+            >
+              {placed.map((box) => {
+                const live = dragging?.id === box.id ? dragging : null
+                const nx = (live?.x ?? box.x!) * W
+                const ny = (live?.y ?? box.y!) * H
+                const r = Math.min(W, H) * 0.045
+                const highlighted = box.id === highlightBoxId
+                return (
+                  <g
+                    key={box.id}
+                    transform={`translate(${nx}, ${ny})`}
+                    style={{ cursor: 'pointer' }}
+                    onPointerDown={(e) => onMarkerPointerDown(e, box)}
+                    onPointerMove={onMarkerPointerMove}
+                    onPointerUp={(e) => onMarkerPointerUp(e, box)}
                   >
-                    {box.label.charAt(0).toUpperCase()}
-                  </text>
-                </g>
-              )
-            })}
+                    {highlighted && (
+                      <circle r={r} fill="none" stroke={box.color} strokeWidth={r * 0.3}>
+                        <animate
+                          attributeName="r"
+                          values={`${r};${r * 2.6}`}
+                          dur="1.4s"
+                          repeatCount="indefinite"
+                        />
+                        <animate
+                          attributeName="opacity"
+                          values="0.85;0"
+                          dur="1.4s"
+                          repeatCount="indefinite"
+                        />
+                      </circle>
+                    )}
+                    <circle
+                      r={r}
+                      fill={box.color}
+                      stroke="#ffffff"
+                      strokeWidth={highlighted ? r * 0.3 : r * 0.18}
+                    />
+                    <text
+                      textAnchor="middle"
+                      dominantBaseline="central"
+                      fontSize={r * 0.8}
+                      fontWeight={700}
+                      fill="#ffffff"
+                    >
+                      {box.label.charAt(0).toUpperCase()}
+                    </text>
+                  </g>
+                )
+              })}
+            </g>
           </svg>
         </div>
 

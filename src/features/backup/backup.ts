@@ -1,5 +1,5 @@
 import { db } from '@/db/database'
-import type { Container, Building, Item, Room } from '@/types'
+import type { Container, Building, Fixture, Item, Room } from '@/types'
 import {
   buildLocationMaps,
   formatLocationPath,
@@ -12,7 +12,7 @@ import {
  * entire app exactly. This is the safety net before trusting a local-only app
  * with insurance-grade records.
  */
-const BACKUP_VERSION = 2
+const BACKUP_VERSION = 3
 const APP_TAG = 'manticore-asset-engine'
 
 type SerializedItem = Omit<Item, 'photo'> & { photo?: string }
@@ -26,6 +26,8 @@ interface BackupFile {
   rooms: Room[]
   boxes: Container[]
   items: SerializedItem[]
+  /** Room-map fixtures; absent in backups written before v3. */
+  fixtures?: Fixture[]
 }
 
 /** Apply defaults so backups written before v1.3 still restore. */
@@ -70,11 +72,12 @@ async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
 
 /** Build a complete, photo-inclusive backup as a downloadable JSON blob. */
 export async function createBackup(): Promise<Blob> {
-  const [buildings, rooms, boxes, items] = await Promise.all([
+  const [buildings, rooms, boxes, items, fixtures] = await Promise.all([
     db.buildings.toArray(),
     db.rooms.toArray(),
     db.boxes.toArray(),
     db.items.toArray(),
+    db.fixtures.toArray(),
   ])
 
   const serializedItems: SerializedItem[] = await Promise.all(
@@ -98,6 +101,7 @@ export async function createBackup(): Promise<Blob> {
     rooms,
     boxes,
     items: serializedItems,
+    fixtures,
   }
 
   return new Blob([JSON.stringify(backup)], { type: 'application/json' })
@@ -123,6 +127,7 @@ export async function restoreBackup(file: File): Promise<RestoreResult> {
   const buildings = ((parsed.buildings ?? []) as Building[]).map(normalizeBuilding)
   const rooms = (parsed.rooms ?? []) as Room[]
   const boxes = ((parsed.boxes ?? []) as Container[]).map(normalizeContainer)
+  const fixtures = (parsed.fixtures ?? []) as Fixture[]
   const items: Item[] = await Promise.all(
     (parsed.items as SerializedItem[]).map(async ({ photo, ...rest }) => ({
       ...rest,
@@ -132,22 +137,21 @@ export async function restoreBackup(file: File): Promise<RestoreResult> {
 
   await db.transaction(
     'rw',
-    db.buildings,
-    db.rooms,
-    db.boxes,
-    db.items,
+    [db.buildings, db.rooms, db.boxes, db.items, db.fixtures],
     async () => {
       await Promise.all([
         db.buildings.clear(),
         db.rooms.clear(),
         db.boxes.clear(),
         db.items.clear(),
+        db.fixtures.clear(),
       ])
       await Promise.all([
         db.buildings.bulkAdd(buildings),
         db.rooms.bulkAdd(rooms),
         db.boxes.bulkAdd(boxes),
         db.items.bulkAdd(items),
+        db.fixtures.bulkAdd(fixtures),
       ])
     },
   )

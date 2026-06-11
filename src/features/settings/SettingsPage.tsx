@@ -33,7 +33,7 @@ import { useArrival } from '@/features/location/ArrivalDetectionProvider'
 import { DebugToolsSection } from '@/features/settings/DebugToolsSection'
 import { cn } from '@/lib/cn'
 
-const APP_VERSION = '2.0.0'
+const APP_VERSION = '2.1.0'
 const today = () => new Date().toISOString().slice(0, 10)
 
 export function SettingsPage() {
@@ -136,15 +136,20 @@ export function SettingsPage() {
   }
 
   const handleClear = async () => {
-    await db.transaction('rw', [db.buildings, db.rooms, db.boxes, db.items, db.arrivalEvents], async () => {
-      await Promise.all([
-        db.buildings.clear(),
-        db.rooms.clear(),
-        db.boxes.clear(),
-        db.items.clear(),
-        db.arrivalEvents.clear(),
-      ])
-    })
+    await db.transaction(
+      'rw',
+      [db.buildings, db.rooms, db.boxes, db.items, db.arrivalEvents, db.fixtures],
+      async () => {
+        await Promise.all([
+          db.buildings.clear(),
+          db.rooms.clear(),
+          db.boxes.clear(),
+          db.items.clear(),
+          db.arrivalEvents.clear(),
+          db.fixtures.clear(),
+        ])
+      },
+    )
     setConfirmClear(false)
   }
 

@@ -49,9 +49,9 @@ export const roomsRepo = {
     await db.rooms.update(id, { ...changes, updatedAt: now() })
   },
 
-  /** Delete a room and unassign any containers that lived in it. */
+  /** Delete a room, its fixtures, and unassign any containers that lived in it. */
   async remove(id: Id): Promise<void> {
-    await db.transaction('rw', db.rooms, db.boxes, async () => {
+    await db.transaction('rw', db.rooms, db.boxes, db.fixtures, async () => {
       const containers = await db.boxes.where('roomId').equals(id).toArray()
       await Promise.all(
         containers.map((container) =>
@@ -67,6 +67,7 @@ export const roomsRepo = {
           }),
         ),
       )
+      await db.fixtures.where('roomId').equals(id).delete()
       await db.rooms.delete(id)
     })
   },

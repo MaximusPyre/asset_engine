@@ -41,6 +41,7 @@ export function BuildingDetailPage() {
   )
   const allRooms = useLiveQuery(() => db.rooms.toArray())
   const boxes = useLiveQuery(() => db.boxes.toArray())
+  const fixtures = useLiveQuery(() => db.fixtures.toArray())
 
   if (building === undefined || rooms === undefined) return <PageLoader />
   if (!building) {
@@ -131,6 +132,7 @@ export function BuildingDetailPage() {
               building={building}
               rooms={rooms}
               boxes={boxes ?? []}
+              fixtures={fixtures ?? []}
               onMoveRoom={handleMoveRoom}
               onTapRoom={(id) => navigate(`/rooms/${id}`)}
               onTapBox={(id) => navigate(`/containers/${id}`)}

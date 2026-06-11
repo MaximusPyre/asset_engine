@@ -17,7 +17,11 @@ import {
   resolveItemPath,
   type LocationMaps,
 } from '@/features/containers/location'
-import type { Container, Item } from '@/types'
+import {
+  groupFixturesByRoom,
+  spatialHint,
+} from '@/features/mapping/relativeLocation'
+import type { Container, Fixture, Id, Item } from '@/types'
 
 const MAX_RESULTS = 40
 
@@ -31,6 +35,7 @@ export function FindPage() {
   const containers = useLiveQuery(() => db.boxes.toArray(), [])
   const rooms = useLiveQuery(() => db.rooms.toArray(), [])
   const buildings = useLiveQuery(() => db.buildings.toArray(), [])
+  const fixtures = useLiveQuery(() => db.fixtures.toArray(), [])
   const { carryingIds } = useCarrying()
 
   const maps = useMemo(
@@ -39,6 +44,11 @@ export function FindPage() {
         ? buildLocationMaps(containers, rooms, buildings)
         : null,
     [containers, rooms, buildings],
+  )
+
+  const fixturesByRoom = useMemo(
+    () => groupFixturesByRoom(fixtures ?? []),
+    [fixtures],
   )
 
   useEffect(() => {
@@ -146,6 +156,7 @@ export function FindPage() {
                     key={item.id}
                     item={item}
                     maps={maps}
+                    fixturesByRoom={fixturesByRoom}
                     onClick={() => navigate(`/containers/${item.boxId}`)}
                   />
                 ))}
@@ -162,6 +173,7 @@ export function FindPage() {
                     key={c.id}
                     container={c}
                     maps={maps}
+                    fixturesByRoom={fixturesByRoom}
                     onClick={() => navigate(`/containers/${c.id}`)}
                   />
                 ))}
@@ -185,14 +197,17 @@ function SectionHeader({ label, count }: { label: string; count: number }) {
 function ItemResultRow({
   item,
   maps,
+  fixturesByRoom,
   onClick,
 }: {
   item: Item
   maps: LocationMaps
+  fixturesByRoom: Map<Id, Fixture[]>
   onClick: () => void
 }) {
   const url = useObjectUrl(item.photo)
   const path = formatLocationPath(resolveItemPath(item.boxId, maps))
+  const hint = spatialHint(item.boxId, maps, fixturesByRoom)
   const lineValue = (item.value ?? 0) * (item.quantity ?? 1)
 
   return (
@@ -221,6 +236,11 @@ function ItemResultRow({
           <MapPinIcon width={12} height={12} className="shrink-0 text-brand-500" />
           <span className="truncate">{path || 'No location'}</span>
         </span>
+        {hint && (
+          <span className="mt-0.5 block truncate text-xs font-medium text-emerald-600">
+            {hint}
+          </span>
+        )}
       </span>
       {lineValue > 0 && (
         <span className="shrink-0 text-xs font-semibold text-slate-600">
@@ -234,14 +254,19 @@ function ItemResultRow({
 function ContainerResultRow({
   container,
   maps,
+  fixturesByRoom,
   onClick,
 }: {
   container: Container
   maps: LocationMaps
+  fixturesByRoom?: Map<Id, Fixture[]>
   onClick: () => void
 }) {
   const chain = resolveContainerPath(container.id, maps).slice(1)
   const path = formatLocationPath(chain)
+  const hint = fixturesByRoom
+    ? spatialHint(container.id, maps, fixturesByRoom)
+    : null
 
   return (
     <button
@@ -266,6 +291,11 @@ function ContainerResultRow({
           <MapPinIcon width={12} height={12} className="shrink-0 text-brand-500" />
           <span className="truncate">{path || 'No location'}</span>
         </span>
+        {hint && (
+          <span className="mt-0.5 block truncate text-xs font-medium text-emerald-600">
+            {hint}
+          </span>
+        )}
       </span>
     </button>
   )
