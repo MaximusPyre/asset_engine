@@ -1,0 +1,1 @@
+Hotfix: AR room scan now shows the live camera feed correctly (a theming bug painted the splash logo over the AR view). The scan screen also keeps your display awake and reports AR startup status.
