@@ -33,7 +33,7 @@ import { useArrival } from '@/features/location/ArrivalDetectionProvider'
 import { DebugToolsSection } from '@/features/settings/DebugToolsSection'
 import { cn } from '@/lib/cn'
 
-const APP_VERSION = '2.3.0'
+const APP_VERSION = '2.4.0'
 const today = () => new Date().toISOString().slice(0, 10)
 
 export function SettingsPage() {
@@ -43,6 +43,7 @@ export function SettingsPage() {
   const [confirmClear, setConfirmClear] = useState(false)
   const [includePhotos, setIncludePhotos] = useState(true)
   const [reporting, setReporting] = useState(false)
+  const [reportMsg, setReportMsg] = useState<string | null>(null)
   const [busy, setBusy] = useState<null | 'backup' | 'csv' | 'restore'>(null)
   const [pendingFile, setPendingFile] = useState<File | null>(null)
   const [restoreMsg, setRestoreMsg] = useState<string>()
@@ -123,6 +124,7 @@ export function SettingsPage() {
   const handleReport = async () => {
     if (!isPro) return openPaywall('report')
     setReporting(true)
+    setReportMsg(null)
     try {
       const blob = await generateInventoryReport({ includePhotos })
       await shareOrDownload(
@@ -130,6 +132,12 @@ export function SettingsPage() {
         `inventory-report-${new Date().toISOString().slice(0, 10)}.pdf`,
         'Inventory Report',
       )
+    } catch (err) {
+      // User dismissing the share sheet is not a failure.
+      const msg = err instanceof Error ? err.message : String(err)
+      if (!/cancel/i.test(msg)) {
+        setReportMsg(`Report failed: ${msg}`)
+      }
     } finally {
       setReporting(false)
     }
@@ -396,6 +404,9 @@ export function SettingsPage() {
             >
               {reporting ? 'Building report…' : 'Generate inventory report'}
             </Button>
+            {reportMsg && (
+              <p className="text-xs font-medium text-red-600">{reportMsg}</p>
+            )}
           </Card>
         </div>
 

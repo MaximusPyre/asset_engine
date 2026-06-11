@@ -311,6 +311,23 @@ export async function shareOrDownload(
   filename: string,
   title: string,
 ): Promise<void> {
+  // Native: the WebView can neither use the Web Share API with files nor
+  // download blob: URLs, so both web paths silently no-op. Write the file to
+  // app cache and hand it to the system share sheet instead.
+  if (isNativePlatform()) {
+    const [{ Filesystem, Directory }, { Share }] = await Promise.all([
+      import('@capacitor/filesystem'),
+      import('@capacitor/share'),
+    ])
+    const { uri } = await Filesystem.writeFile({
+      path: filename,
+      data: await blobToBase64(blob),
+      directory: Directory.Cache,
+    })
+    await Share.share({ title, files: [uri] })
+    return
+  }
+
   try {
     const file = new File([blob], filename, { type: blob.type })
     if (navigator.canShare?.({ files: [file] })) {
@@ -326,4 +343,16 @@ export async function shareOrDownload(
   a.download = filename
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const dataUrl = reader.result as string
+      resolve(dataUrl.slice(dataUrl.indexOf(',') + 1))
+    }
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(blob)
+  })
 }

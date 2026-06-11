@@ -21,6 +21,20 @@
             android:name="com.google.android.gms.ads.APPLICATION_ID"
             android:value="ca-app-pub-3940256099942544~3347511713" />
 
+        <!-- ARCore is optional: the app installs everywhere, AR room scanning
+             lights up only on ARCore-capable devices. -->
+        <meta-data
+            android:name="com.google.ar.core"
+            android:value="optional" />
+
+        <!-- Full-screen AR room scanning (Pro). -->
+        <activity
+            android:name=".ar.ARScanActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/AppTheme.NoActionBarLaunch"
+            android:configChanges="orientation|screenSize" />
+
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
             android:name=".MainActivity"
@@ -71,6 +85,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.NFC" />
+    <!-- AR room scanning. -->
+    <uses-permission android:name="android.permission.CAMERA" />
 
     <!-- Ads are ON (banner for free tier + rewarded videos for diamonds), so
          the AdMob SDK's advertising permissions are allowed to merge in. -->
