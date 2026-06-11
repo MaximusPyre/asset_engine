@@ -1,5 +1,13 @@
 import Dexie, { type EntityTable } from 'dexie'
-import type { ArrivalEvent, Container, Building, Item, Room, Tag } from '@/types'
+import type {
+  ArrivalEvent,
+  Container,
+  Building,
+  Fixture,
+  Item,
+  Room,
+  Tag,
+} from '@/types'
 
 /**
  * Local-only IndexedDB database, accessed exclusively through the
@@ -16,6 +24,8 @@ export class ManticoreDatabase extends Dexie {
   arrivalEvents!: EntityTable<ArrivalEvent, 'id'>
   /** Physical QR/NFC tags bound to containers or items. */
   tags!: EntityTable<Tag, 'id'>
+  /** Stationary structures (furniture, appliances) placed on room maps. */
+  fixtures!: EntityTable<Fixture, 'id'>
 
   constructor() {
     super('manticore-asset-engine')
@@ -85,6 +95,18 @@ export class ManticoreDatabase extends Dexie {
       buildings: 'id, name, createdAt',
       arrivalEvents: 'id, buildingId, triggeredAt',
       tags: 'id, &code, targetType, targetId, status, createdAt',
+    })
+
+    // v6: fixtures — stationary structures (beds, desks, TVs) on room maps
+    // that act as landmarks for relative locating ("under the bed").
+    this.version(6).stores({
+      rooms: 'id, name, buildingId, createdAt',
+      boxes: 'id, code, label, roomId, parentId, parentType, containerType, status, createdAt',
+      items: 'id, boxId, name, createdAt',
+      buildings: 'id, name, createdAt',
+      arrivalEvents: 'id, buildingId, triggeredAt',
+      tags: 'id, &code, targetType, targetId, status, createdAt',
+      fixtures: 'id, roomId, kind, createdAt',
     })
   }
 }

@@ -1,0 +1,1 @@
+Sandbox room builder: drop beds, desks, and workbenches onto your room maps like a game, then get human directions to your stuff — "under the bed", "by the TV". Find results now show spatial hints, rooms earn build ranks, and the building map renders your furniture.

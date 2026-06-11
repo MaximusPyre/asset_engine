@@ -75,6 +75,65 @@ export interface Room {
   updatedAt: Timestamp
 }
 
+/**
+ * Kinds of stationary structures (furniture, appliances, architectural
+ * features) that can be placed on a room map. They are landmarks for
+ * relative locating — "under the bed", "by the TV" — not containers.
+ */
+export type FixtureKind =
+  | 'bed'
+  | 'sofa'
+  | 'armchair'
+  | 'desk'
+  | 'table'
+  | 'dresser'
+  | 'wardrobe'
+  | 'bookshelf'
+  | 'tv'
+  | 'fridge'
+  | 'stove'
+  | 'washer'
+  | 'sink'
+  | 'toilet'
+  | 'bathtub'
+  | 'door'
+  | 'window'
+  | 'closet'
+  | 'stairs'
+  | 'fireplace'
+  | 'counter'
+  | 'workbench'
+  | 'toolchest'
+  | 'shelving'
+  | 'safe'
+  | 'pallet'
+  | 'car'
+  | 'rug'
+  | 'plant'
+  | 'lamp'
+
+/**
+ * A stationary structure placed on a room's map. Fixtures make the map read
+ * like the real room and anchor relative location hints for containers.
+ */
+export interface Fixture {
+  id: Id
+  roomId: Id
+  kind: FixtureKind
+  /** Display name; starts as the catalog label, user-renamable ("Red toolbox"). */
+  name: string
+  /** Normalised center position (0-1) on the room canvas. */
+  x: number
+  y: number
+  /** Normalised footprint size (0-1 of the room canvas dimensions). */
+  w: number
+  h: number
+  /** Rotation in degrees around the center (0 / 90 / 180 / 270). */
+  rotation: number
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
 export type BoxStatus = 'active' | 'archived'
 /** @deprecated Alias kept during the Box -> Container rebrand. */
 export type ContainerStatus = BoxStatus
@@ -235,3 +294,4 @@ export type CreateContainerInput = Omit<
 /** @deprecated Alias kept during the Box -> Container rebrand. */
 export type CreateBoxInput = CreateContainerInput
 export type CreateItemInput = Omit<Item, 'id' | 'createdAt' | 'updatedAt'>
+export type CreateFixtureInput = Omit<Fixture, 'id' | 'createdAt' | 'updatedAt'>
