@@ -43,6 +43,11 @@ export interface StoreProduct {
   nfcOption?: boolean
   /** Marks a not-yet-shippable concept (DIY / coming soon). */
   comingSoon?: boolean
+  /**
+   * Player level required before this product can be ordered. Gear is earned:
+   * cataloguing unlocks the right to buy the premium mounts.
+   */
+  minLevel?: number
 }
 
 const INDIGO = '#6366f1'
@@ -76,6 +81,7 @@ export const STORE_PRODUCTS: StoreProduct[] = [
     bestFor: 'Parts bins, small boxes & inventory trays',
     price: '$12.99',
     accent: INDIGO,
+    minLevel: 2,
   },
   // Hang / keychain / loop
   {
@@ -88,6 +94,7 @@ export const STORE_PRODUCTS: StoreProduct[] = [
     bestFor: 'Backpacks, tool bags, luggage, camera bags & saddlebags',
     price: '$19.99',
     accent: SKY,
+    minLevel: 3,
     nfcOption: true,
   },
   {
@@ -100,6 +107,7 @@ export const STORE_PRODUCTS: StoreProduct[] = [
     bestFor: 'Storage-unit items, furniture, seasonal gear & bikes',
     price: '$11.99',
     accent: SKY,
+    minLevel: 2,
   },
   // Magnet
   {
@@ -112,6 +120,7 @@ export const STORE_PRODUCTS: StoreProduct[] = [
     bestFor: 'Metal racks, steel bins, lockers & filing cabinets',
     price: '$24.99',
     accent: AMBER,
+    minLevel: 4,
     nfcOption: true,
   },
   {
@@ -124,6 +133,7 @@ export const STORE_PRODUCTS: StoreProduct[] = [
     bestFor: 'Shelf edges & equipment racks',
     price: '$22.99',
     accent: AMBER,
+    minLevel: 4,
   },
   {
     id: 'magnet-toolbox-10',
@@ -135,6 +145,7 @@ export const STORE_PRODUCTS: StoreProduct[] = [
     bestFor: 'Toolboxes, machinery & vehicles',
     price: '$26.99',
     accent: AMBER,
+    minLevel: 5,
     nfcOption: true,
   },
   // Screw / rivet
@@ -148,6 +159,7 @@ export const STORE_PRODUCTS: StoreProduct[] = [
     bestFor: 'Trailers, workbenches, shop machines & permanent gear',
     price: '$34.99',
     accent: SLATE,
+    minLevel: 6,
     nfcOption: true,
   },
   // Clip
@@ -161,6 +173,7 @@ export const STORE_PRODUCTS: StoreProduct[] = [
     bestFor: 'Bins, parts trays, drawers & storage racks',
     price: '$14.99',
     accent: EMERALD,
+    minLevel: 3,
   },
   // Tie
   {
@@ -173,6 +186,7 @@ export const STORE_PRODUCTS: StoreProduct[] = [
     bestFor: 'Crates, wire shelves, bikes, lawn equipment & cages',
     price: '$13.99',
     accent: EMERALD,
+    minLevel: 2,
   },
   // Patch / velcro
   {
@@ -185,6 +199,7 @@ export const STORE_PRODUCTS: StoreProduct[] = [
     bestFor: 'Backpacks, tactical & camera gear, soft cases',
     price: '$17.99',
     accent: ROSE,
+    minLevel: 4,
     nfcOption: true,
   },
   // NFC premium
@@ -198,6 +213,7 @@ export const STORE_PRODUCTS: StoreProduct[] = [
     bestFor: 'Fast access, businesses & premium gear (QR fallback included)',
     price: '$29.99',
     accent: VIOLET,
+    minLevel: 8,
     nfcOption: true,
   },
   // DIY
@@ -224,6 +240,8 @@ export interface StorePack {
   price: string
   accent: string
   featured?: boolean
+  /** Player level required before this pack can be ordered. */
+  minLevel?: number
 }
 
 export const STORE_PACKS: StorePack[] = [
@@ -245,6 +263,7 @@ export const STORE_PACKS: StorePack[] = [
     bestFor: 'Garages, workshops & metal shelving',
     price: '$49.99',
     accent: AMBER,
+    minLevel: 5,
     featured: true,
   },
   {
@@ -255,6 +274,7 @@ export const STORE_PACKS: StorePack[] = [
     bestFor: 'Backpacks, bags & everyday carry',
     price: '$29.99',
     accent: SKY,
+    minLevel: 3,
     featured: true,
   },
   {
@@ -265,6 +285,7 @@ export const STORE_PACKS: StorePack[] = [
     bestFor: 'Serious inventory, makerspaces & small business',
     price: '$79.99',
     accent: SLATE,
+    minLevel: 10,
   },
   {
     id: 'pack-moto',
@@ -274,5 +295,6 @@ export const STORE_PACKS: StorePack[] = [
     bestFor: 'On-the-road gear & job-site equipment',
     price: '$59.99',
     accent: ROSE,
+    minLevel: 6,
   },
 ]

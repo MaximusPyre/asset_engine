@@ -12,6 +12,7 @@ export type FixtureCategory =
   | 'structure'
   | 'garage'
   | 'decor'
+  | 'special'
 
 /** Phrase used when a container sits within the fixture's footprint. */
 export type InsidePreposition = 'under' | 'on' | 'in' | 'behind' | 'at'
@@ -28,6 +29,8 @@ export interface FixtureSpec {
   color: string
   /** "under the bed", "on the rug", "in the closet", "behind the sofa". */
   inside: InsidePreposition
+  /** Coin-store exclusive: must be purchased before it appears unlocked. */
+  premium?: boolean
 }
 
 export const FIXTURE_CATALOG: FixtureSpec[] = [
@@ -71,6 +74,14 @@ export const FIXTURE_CATALOG: FixtureSpec[] = [
   { kind: 'carpet', label: 'Carpet', emoji: '🟪', category: 'decor', w: 0.42, h: 0.34, color: '#a855f7', inside: 'on' },
   { kind: 'plant', label: 'Plant', emoji: '🪴', category: 'decor', w: 0.06, h: 0.06, color: '#4ade80', inside: 'behind' },
   { kind: 'lamp', label: 'Lamp', emoji: '💡', category: 'decor', w: 0.05, h: 0.05, color: '#fde047', inside: 'at' },
+
+  // Special (coin-store exclusives)
+  { kind: 'arcade', label: 'Arcade', emoji: '🕹️', category: 'special', w: 0.08, h: 0.07, color: '#a855f7', inside: 'at', premium: true },
+  { kind: 'aquarium', label: 'Aquarium', emoji: '🐠', category: 'special', w: 0.14, h: 0.06, color: '#22d3ee', inside: 'at', premium: true },
+  { kind: 'piano', label: 'Piano', emoji: '🎹', category: 'special', w: 0.16, h: 0.14, color: '#0f172a', inside: 'under', premium: true },
+  { kind: 'fountain', label: 'Fountain', emoji: '⛲', category: 'special', w: 0.12, h: 0.12, color: '#38bdf8', inside: 'at', premium: true },
+  { kind: 'statue', label: 'Statue', emoji: '🗿', category: 'special', w: 0.08, h: 0.08, color: '#78716c', inside: 'behind', premium: true },
+  { kind: 'discoball', label: 'Disco ball', emoji: '🪩', category: 'special', w: 0.06, h: 0.06, color: '#e879f9', inside: 'under', premium: true },
 ]
 
 export const FIXTURE_CATEGORIES: { id: FixtureCategory; label: string }[] = [
@@ -79,6 +90,7 @@ export const FIXTURE_CATEGORIES: { id: FixtureCategory; label: string }[] = [
   { id: 'structure', label: 'Structure' },
   { id: 'garage', label: 'Garage & work' },
   { id: 'decor', label: 'Decor' },
+  { id: 'special', label: '✨ Special' },
 ]
 
 const byKind = new Map(FIXTURE_CATALOG.map((s) => [s.kind, s]))

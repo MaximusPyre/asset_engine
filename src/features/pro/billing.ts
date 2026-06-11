@@ -1,5 +1,5 @@
 import { isNativePlatform } from '@/lib/platform'
-import { PRO_PRODUCT_ID } from './config'
+import { PRO_PRODUCT_ID, PRO_SUBSCRIPTION_ID } from './config'
 
 /**
  * Thin wrapper around `capacitor-plugin-cdv-purchase` (direct Google Play
@@ -25,10 +25,12 @@ let onChange: ((state: BillingState) => void) | null = null
 function currentState(): BillingState {
   if (!storeMod) return { owned: false }
   const { store, Platform } = storeMod
-  const product = store.get(PRO_PRODUCT_ID, Platform.GOOGLE_PLAY)
+  // Subscription is the lead offer; legacy one-time owners stay entitled.
+  const sub = store.get(PRO_SUBSCRIPTION_ID, Platform.GOOGLE_PLAY)
+  const legacy = store.get(PRO_PRODUCT_ID, Platform.GOOGLE_PLAY)
   return {
-    owned: store.owned(PRO_PRODUCT_ID),
-    price: product?.pricing?.price,
+    owned: store.owned(PRO_SUBSCRIPTION_ID) || store.owned(PRO_PRODUCT_ID),
+    price: sub?.pricing?.price ?? legacy?.pricing?.price,
   }
 }
 
@@ -55,6 +57,12 @@ export async function initBilling(
 
     store.register([
       {
+        id: PRO_SUBSCRIPTION_ID,
+        type: ProductType.PAID_SUBSCRIPTION,
+        platform: Platform.GOOGLE_PLAY,
+      },
+      // Legacy one-time unlock: kept registered so early buyers stay Pro.
+      {
         id: PRO_PRODUCT_ID,
         type: ProductType.NON_CONSUMABLE,
         platform: Platform.GOOGLE_PLAY,
@@ -78,12 +86,13 @@ export async function initBilling(
   }
 }
 
-/** Launch the Google Play purchase flow for the Pro unlock. */
+/** Launch the Google Play purchase flow for the Pro subscription. */
 export async function purchasePro(): Promise<void> {
   if (!storeMod) throw new Error('Store unavailable on this device.')
   const { store, Platform } = storeMod
-  const product = store.get(PRO_PRODUCT_ID, Platform.GOOGLE_PLAY)
-  const offer = product?.getOffer()
+  const sub = store.get(PRO_SUBSCRIPTION_ID, Platform.GOOGLE_PLAY)
+  const legacy = store.get(PRO_PRODUCT_ID, Platform.GOOGLE_PLAY)
+  const offer = sub?.getOffer() ?? legacy?.getOffer()
   if (!offer) throw new Error('Pro is not available right now. Try again later.')
   await store.order(offer)
 }

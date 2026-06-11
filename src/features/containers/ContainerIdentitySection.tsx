@@ -11,6 +11,7 @@ import {
   PrinterIcon,
   QrIcon,
   ScanIcon,
+  StoreIcon,
 } from '@/components/ui/Icon'
 import { cn } from '@/lib/cn'
 import { usePro } from '@/features/pro/ProContext'
@@ -36,6 +37,13 @@ export function ContainerIdentitySection({
   const [dataUrl, setDataUrl] = useState<string>()
   const [designerOpen, setDesignerOpen] = useState(false)
   const [qrOpen, setQrOpen] = useState(false)
+  const [tipsHidden, setTipsHidden] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('mae.container.markingTips.hidden.v1') === '1'
+    } catch {
+      return false
+    }
+  })
 
   useEffect(() => {
     let active = true
@@ -48,6 +56,15 @@ export function ContainerIdentitySection({
   }, [code])
 
   const fileName = `${code}.png`
+
+  const setTipsVisibility = (hidden: boolean) => {
+    setTipsHidden(hidden)
+    try {
+      localStorage.setItem('mae.container.markingTips.hidden.v1', hidden ? '1' : '0')
+    } catch {
+      // Ignore storage availability errors.
+    }
+  }
 
   const handleShare = async () => {
     if (!dataUrl) return
@@ -88,51 +105,84 @@ export function ContainerIdentitySection({
       </div>
 
       <Card className="overflow-hidden border-brand-200 bg-gradient-to-br from-brand-50 via-white to-white">
-        <div className="flex flex-col gap-4 p-5">
-          <div>
-            <p className="text-sm font-semibold text-slate-900">No printer? No problem.</p>
-            <p className="mt-1 text-sm text-slate-600">
-              Write this code on the box with a marker. Later, scan it from{' '}
-              <span className="font-medium">Scan / Find</span> to open this container instantly.
-            </p>
+        <div className="flex flex-col gap-3 p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold text-slate-900">Container identity</p>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Works for marker-only, QR/printing, and store-bought tags.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setTipsVisibility(!tipsHidden)}
+              className="rounded-lg border border-border bg-white px-2.5 py-1.5 text-xs font-medium text-slate-500 active:bg-slate-50"
+            >
+              {tipsHidden ? 'Show tips' : 'Hide tips'}
+            </button>
           </div>
 
-          <div className="rounded-2xl border-2 border-dashed border-brand-300 bg-white px-4 py-5 text-center">
-            <p className="text-xs font-medium uppercase tracking-wider text-slate-400">
-              Write this on the box
+          <div className="rounded-xl border border-dashed border-brand-300 bg-white px-3.5 py-3 text-center">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+              Code
             </p>
-            <p className="mt-2 font-mono text-3xl font-bold tracking-widest text-slate-900">
+            <p className="mt-1.5 font-mono text-2xl font-bold tracking-widest text-slate-900">
               {code}
             </p>
-            <p className="mt-2 text-xs text-slate-500">{label}</p>
+            <p className="mt-1 text-xs text-slate-500">{label}</p>
           </div>
 
-          <ol className="flex flex-col gap-3 text-sm text-slate-700">
-            <MarkStep n={1} icon="✏️" title="Write the code">
-              Use a Sharpie or label tape. Make letters big and clear on the side of the box.
-            </MarkStep>
-            <MarkStep n={2} icon="📦" title="Add items below">
-              Scroll down and log what is inside. Search will find them later.
-            </MarkStep>
-            <MarkStep n={3} icon="📷" title="Scan to open">
-              <span className="font-medium">Scan / Find</span> →{' '}
-              <span className="font-medium">Scan a written code</span> → point at{' '}
-              <span className="font-mono font-semibold">{code}</span>
-            </MarkStep>
-          </ol>
+          {!tipsHidden && (
+            <>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <div className="rounded-xl border border-border bg-white p-3">
+                  <p className="text-xs font-semibold text-slate-800">✏️ No printer</p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Write the code on the container.
+                  </p>
+                </div>
+                <div className="rounded-xl border border-border bg-white p-3">
+                  <p className="text-xs font-semibold text-slate-800">🖨️ Have printer</p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Print/export a QR label.
+                  </p>
+                </div>
+                <div className="rounded-xl border border-border bg-white p-3">
+                  <p className="text-xs font-semibold text-slate-800">🏷️ Want ready tags</p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Buy reusable QR/NFC tags.
+                  </p>
+                </div>
+              </div>
 
-          <div className="flex flex-col gap-2">
-            <Button
-              block
-              leftIcon={<ScanIcon width={18} height={18} />}
-              onClick={() => navigate('/scan')}
-            >
-              Try scanning a written code
-            </Button>
-            <Button block variant="ghost" onClick={() => navigate('/guide')}>
-              Read the full quick-start guide
-            </Button>
-          </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  leftIcon={<ScanIcon width={16} height={16} />}
+                  onClick={() => navigate('/scan')}
+                >
+                  Scan written code
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  leftIcon={<PrinterIcon width={16} height={16} />}
+                  onClick={() => setQrOpen(true)}
+                >
+                  Show QR options
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  leftIcon={<StoreIcon width={16} height={16} />}
+                  onClick={() => navigate('/store')}
+                >
+                  Get tags
+                </Button>
+              </div>
+            </>
+          )}
         </div>
 
         <button
@@ -195,29 +245,3 @@ export function ContainerIdentitySection({
   )
 }
 
-function MarkStep({
-  n,
-  icon,
-  title,
-  children,
-}: {
-  n: number
-  icon: string
-  title: string
-  children: React.ReactNode
-}) {
-  return (
-    <li className="flex gap-3">
-      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-100 text-sm font-bold text-brand-700">
-        {n}
-      </span>
-      <span className="min-w-0 flex-1 pt-0.5">
-        <span className="flex items-center gap-1.5 font-medium text-slate-900">
-          <span aria-hidden>{icon}</span>
-          {title}
-        </span>
-        <span className="mt-0.5 block text-slate-600">{children}</span>
-      </span>
-    </li>
-  )
-}

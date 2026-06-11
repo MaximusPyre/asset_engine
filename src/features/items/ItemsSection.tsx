@@ -17,7 +17,7 @@ import { usePro } from '@/features/pro/ProContext'
 interface ItemsSectionProps {
   boxId: string
   /** Open the "Add item" editor immediately (e.g. from a dashboard shortcut). */
-  autoAddItem?: boolean
+  autoAddItem?: boolean | number
 }
 
 export function ItemsSection({ boxId, autoAddItem }: ItemsSectionProps) {

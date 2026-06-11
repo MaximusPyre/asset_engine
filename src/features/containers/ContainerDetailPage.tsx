@@ -17,6 +17,10 @@ import {
   EditIcon,
   MapPinIcon,
   MoveIcon,
+  PlusIcon,
+  QrIcon,
+  ScanIcon,
+  TagIcon,
   TrashIcon,
 } from '@/components/ui/Icon'
 import { formatDate, formatDateTime } from '@/lib/format'
@@ -46,6 +50,7 @@ export function ContainerDetailPage() {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [moveOpen, setMoveOpen] = useState(false)
   const [newGuideOpen, setNewGuideOpen] = useState(isNew)
+  const [addItemSignal, setAddItemSignal] = useState<number>(0)
   const { isCarrying, toggleCarrying } = useCarrying()
 
   const container = useLiveQuery(
@@ -118,6 +123,17 @@ export function ContainerDetailPage() {
     }
   }
 
+  const openAddItem = () => setAddItemSignal(Date.now())
+
+  const handleLocateOrPlace = () => {
+    if (!room) return
+    if (container.x != null && container.y != null) {
+      navigate(`/rooms/${room.id}?locate=${container.id}`)
+      return
+    }
+    navigate(`/rooms/${room.id}`)
+  }
+
   return (
     <>
       <TopBar
@@ -136,53 +152,80 @@ export function ContainerDetailPage() {
         }
       />
 
-      <div className="flex flex-col gap-5 p-4">
-        <Card className="flex items-center gap-4 p-4">
-          <ContainerAvatar
-            photo={container.photo}
-            emoji={containerEmoji(container.containerType)}
-            color={container.color}
-            label={container.label}
-          />
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Badge>{containerTypeLabel(container.containerType)}</Badge>
-              {container.isMobile && <Badge tone="brand">Mobile</Badge>}
-              {container.isMobile && isCarrying(container.id) && (
-                <Badge tone="success">With you</Badge>
+      <div className="flex flex-col gap-3 p-4 pb-6">
+        <Card className="flex flex-col gap-3 p-4">
+          <div className="flex items-center gap-4">
+            <ContainerAvatar
+              photo={container.photo}
+              emoji={containerEmoji(container.containerType)}
+              color={container.color}
+              label={container.label}
+            />
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge>{containerTypeLabel(container.containerType)}</Badge>
+                {container.isMobile && <Badge tone="brand">Mobile</Badge>}
+                {container.isMobile && isCarrying(container.id) && (
+                  <Badge tone="success">With you</Badge>
+                )}
+              </div>
+              {container.description ? (
+                <p className="mt-1 text-sm text-slate-600">{container.description}</p>
+              ) : (
+                <p className="mt-1 text-sm text-slate-400">No description</p>
               )}
-            </div>
-            {container.description ? (
-              <p className="mt-1 text-sm text-slate-600">{container.description}</p>
-            ) : (
-              <p className="mt-1 text-sm text-slate-400">No description</p>
-            )}
-            <p className="mt-1 text-xs text-slate-400">
-              Added {formatDate(container.createdAt)}
-            </p>
-          </div>
-        </Card>
-
-        <ContainerIdentitySection
-          code={container.code}
-          label={container.label}
-          roomName={room?.name}
-        />
-
-        {container.isMobile && (
-          <Card className="flex flex-col gap-3 p-4">
-            <div>
-              <p className="text-sm font-semibold text-slate-900">Carrying this?</p>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Mark it as with you before you leave. It stays selected when you arrive
-                somewhere new.
+              <p className="mt-1 text-xs text-slate-400">
+                Added {formatDate(container.createdAt)}
               </p>
             </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <Button
+              size="sm"
+              variant="secondary"
+              leftIcon={<PlusIcon width={16} height={16} />}
+              onClick={openAddItem}
+            >
+              Add item
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              leftIcon={<MoveIcon width={16} height={16} />}
+              onClick={() => setMoveOpen(true)}
+            >
+              Move
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              leftIcon={<MapPinIcon width={16} height={16} />}
+              onClick={handleLocateOrPlace}
+              disabled={!room}
+            >
+              {room
+                ? container.x != null && container.y != null
+                  ? 'Locate'
+                  : 'Place'
+                : 'No room'}
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              leftIcon={<QrIcon width={16} height={16} />}
+              onClick={() => navigate('/scan')}
+            >
+              Scan
+            </Button>
+          </div>
+
+          {container.isMobile && (
             <button
               type="button"
               onClick={() => toggleCarrying(container.id)}
               className={cn(
-                'flex items-center justify-center gap-2 rounded-xl border-2 px-4 py-3 text-sm font-semibold transition-colors',
+                'flex items-center justify-center gap-2 rounded-xl border px-3 py-2 text-sm font-semibold transition-colors',
                 isCarrying(container.id)
                   ? 'border-emerald-500 bg-emerald-500 text-white'
                   : 'border-border bg-white text-slate-700 active:bg-surface-muted',
@@ -190,15 +233,15 @@ export function ContainerDetailPage() {
             >
               {isCarrying(container.id) ? (
                 <>
-                  <CheckIcon width={18} height={18} />
-                  With me now — tap to put down
+                  <CheckIcon width={16} height={16} />
+                  With me now
                 </>
               ) : (
-                <>Tap to mark as with me</>
+                <>Mark as with me</>
               )}
             </button>
-          </Card>
-        )}
+          )}
+        </Card>
 
         {/* Location: breadcrumb + move */}
         <Card className="flex flex-col gap-3 p-4">
@@ -247,10 +290,10 @@ export function ContainerDetailPage() {
             ) : null}
           </div>
 
-          <div className="flex gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <Button
               variant="secondary"
-              block
+              size="sm"
               leftIcon={<MoveIcon width={18} height={18} />}
               onClick={() => setMoveOpen(true)}
             >
@@ -260,7 +303,7 @@ export function ContainerDetailPage() {
               (container.x != null && container.y != null ? (
                 <Button
                   variant="secondary"
-                  block
+                  size="sm"
                   leftIcon={<MapPinIcon width={18} height={18} />}
                   onClick={() => navigate(`/rooms/${room.id}?locate=${container.id}`)}
                 >
@@ -269,12 +312,28 @@ export function ContainerDetailPage() {
               ) : (
                 <Button
                   variant="secondary"
-                  block
+                  size="sm"
                   onClick={() => navigate(`/rooms/${room.id}`)}
                 >
                   Place on map
                 </Button>
               ))}
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={<ScanIcon width={16} height={16} />}
+              onClick={() => navigate('/scan')}
+            >
+              Scan open
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={<TagIcon width={16} height={16} />}
+              onClick={() => navigate('/store')}
+            >
+              Tags
+            </Button>
           </div>
         </Card>
 
@@ -307,9 +366,18 @@ export function ContainerDetailPage() {
           </section>
         )}
 
-        <ItemsSection boxId={container.id} autoAddItem={autoAddItem} />
+        <ItemsSection
+          boxId={container.id}
+          autoAddItem={autoAddItem || addItemSignal}
+        />
 
         <TagsSection containerId={container.id} />
+
+        <ContainerIdentitySection
+          code={container.code}
+          label={container.label}
+          roomName={room?.name}
+        />
 
         <Button
           variant="ghost"

@@ -10,8 +10,10 @@ import { ADS_ENABLED } from '@/features/pro/config'
  * AdMob *app id* + AD_ID permission in android/app/src/main/AndroidManifest.xml.
  */
 const TEST_BANNER_ANDROID = 'ca-app-pub-3940256099942544/6300978111'
+const TEST_REWARDED_ANDROID = 'ca-app-pub-3940256099942544/5224354917'
 
 export const AD_BANNER_UNIT_ID = TEST_BANNER_ANDROID
+export const AD_REWARDED_UNIT_ID = TEST_REWARDED_ANDROID
 export const AD_IS_TESTING = true
 
 type AdMobModule = typeof import('@capacitor-community/admob')
@@ -85,5 +87,34 @@ export async function hideBanner(): Promise<void> {
   } finally {
     bannerVisible = false
     heightListener?.(0)
+  }
+}
+
+/**
+ * Show a rewarded video ad (user-initiated, e.g. "Watch ad → +10 diamonds").
+ * Resolves true when the reward was earned. On web/dev the ad is simulated so
+ * the flow is testable in the browser.
+ */
+export async function showRewardedAd(): Promise<boolean> {
+  if (!isNativePlatform()) {
+    await new Promise((r) => setTimeout(r, 1500))
+    return true
+  }
+  try {
+    if (!adMod) adMod = await import('@capacitor-community/admob')
+    const { AdMob } = adMod
+    if (!initialized) {
+      await AdMob.initialize({ initializeForTesting: AD_IS_TESTING })
+      initialized = true
+    }
+    await AdMob.prepareRewardVideoAd({
+      adId: AD_REWARDED_UNIT_ID,
+      isTesting: AD_IS_TESTING,
+    })
+    const reward = await AdMob.showRewardVideoAd()
+    return reward != null
+  } catch (err) {
+    console.error('[ads] rewarded ad failed', err)
+    return false
   }
 }

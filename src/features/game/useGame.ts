@@ -11,9 +11,20 @@ import {
   type LevelInfo,
 } from './xp'
 import { ACHIEVEMENTS, isUnlocked, type AchievementDef } from './achievements'
+import {
+  claimQuestReward,
+  computeStreak,
+  diamondBalance,
+  ensureQuestDay,
+  localDayKey,
+  useWallet,
+  type StreakInfo,
+  type WalletState,
+} from './wallet'
+import { dailyQuests, questProgress, type QuestState } from './quests'
+import { prestigeInfo, wealthInfo, type PrestigeInfo, type WealthInfo } from './prestige'
 
 const UNLOCKS_KEY = 'manticore.game.unlocks'
-const SPENT_KEY = 'manticore.game.spentCoins'
 
 /** Mirrors RoomBuildMeter's "Fully mapped" rank (3+ fixtures, all placed). */
 const FURNISH_TARGET = 3
@@ -32,11 +43,6 @@ function writeUnlocks(map: UnlockMap) {
   localStorage.setItem(UNLOCKS_KEY, JSON.stringify(map))
 }
 
-function readSpent(): number {
-  const n = Number(localStorage.getItem(SPENT_KEY))
-  return Number.isFinite(n) ? n : 0
-}
-
 export interface AchievementState {
   def: AchievementDef
   unlocked: boolean
@@ -52,6 +58,13 @@ export interface GameState {
   level: LevelInfo
   title: string
   coins: number
+  diamonds: number
+  wallet: WalletState
+  streak: StreakInfo
+  prestige: PrestigeInfo
+  wealth: WealthInfo
+  quests: QuestState[]
+  claimQuest: (id: string) => void
   achievements: AchievementState[]
   unlockedCount: number
   /** Most recent fresh unlock awaiting a celebration toast. */
@@ -59,7 +72,7 @@ export interface GameState {
   dismissUnlock: () => void
 }
 
-/** Live inventory stats that drive XP and achievements. */
+/** Live inventory stats that drive XP, achievements, quests and collections. */
 function useGameStats(): GameStats | undefined {
   return useLiveQuery(async () => {
     const [buildings, rooms, boxes, items, fixtures, tags] = await Promise.all([
@@ -72,13 +85,17 @@ function useGameStats(): GameStats | undefined {
     ])
 
     const fixturesByRoom = new Map<string, number>()
+    const fixtureKinds = new Set<string>()
     for (const f of fixtures) {
       fixturesByRoom.set(f.roomId, (fixturesByRoom.get(f.roomId) ?? 0) + 1)
+      fixtureKinds.add(f.kind)
     }
 
     let placedContainers = 0
+    const containerTypes = new Set<string>()
     const roomContainers = new Map<string, { total: number; placed: number }>()
     for (const b of boxes) {
+      if (b.containerType) containerTypes.add(b.containerType)
       const placed = b.x != null && b.y != null
       if (placed) placedContainers++
       if (b.parentType === 'room' && b.parentId) {
@@ -90,7 +107,9 @@ function useGameStats(): GameStats | undefined {
     }
 
     let fullyMappedRooms = 0
+    const floorStyles = new Set<string>()
     for (const room of rooms) {
+      if (room.floorStyle) floorStyles.add(room.floorStyle)
       const rc = roomContainers.get(room.id)
       const furnished = (fixturesByRoom.get(room.id) ?? 0) >= FURNISH_TARGET
       if (furnished && rc && rc.total > 0 && rc.placed === rc.total) {
@@ -124,6 +143,9 @@ function useGameStats(): GameStats | undefined {
       itemsWithValue,
       totalValue,
       fullyMappedRooms,
+      containerTypesUsed: [...containerTypes],
+      fixtureKindsUsed: [...fixtureKinds],
+      floorStylesUsed: [...floorStyles],
     }
     return stats
   }, [])
@@ -137,12 +159,15 @@ function useGameStats(): GameStats | undefined {
 export function useGame(options?: { trackUnlocks?: boolean }): GameState {
   const trackUnlocks = options?.trackUnlocks ?? false
   const stats = useGameStats()
+  const wallet = useWallet()
   const [unlocks, setUnlocks] = useState<UnlockMap>(readUnlocks)
   const [toastQueue, setToastQueue] = useState<AchievementDef[]>([])
 
-  // Detect & persist fresh unlocks (single writer: the toaster).
+  // Detect & persist fresh unlocks; maintain the daily quest baseline
+  // (single writer: the toaster).
   useEffect(() => {
     if (!trackUnlocks || !stats) return
+    ensureQuestDay(stats)
     const stored = readUnlocks()
     const fresh = ACHIEVEMENTS.filter(
       (def) => !stored[def.id] && isUnlocked(def, stats),
@@ -175,7 +200,32 @@ export function useGame(options?: { trackUnlocks?: boolean }): GameState {
   const achievementCoins = achievements
     .filter((a) => a.unlocked)
     .reduce((sum, a) => sum + a.def.coins, 0)
-  const coins = Math.max(0, coinsFromXp(xp) + achievementCoins - readSpent())
+  const coins = Math.max(
+    0,
+    coinsFromXp(xp) + achievementCoins + wallet.bonusCoins - wallet.spentCoins,
+  )
+
+  // Daily quests: progress vs today's baseline (zeroed if the day rolled over
+  // and the toaster hasn't re-snapshotted yet).
+  const day = localDayKey()
+  const baseline =
+    wallet.questBaseline?.day === day ? wallet.questBaseline.stats : safeStats
+  const claimedToday = wallet.questClaims[day] ?? []
+  const quests: QuestState[] = dailyQuests(day).map((def) => {
+    const current = stats ? questProgress(def, baseline, stats) : 0
+    return {
+      def,
+      current,
+      done: current >= def.amount,
+      claimed: claimedToday.includes(def.id),
+    }
+  })
+
+  const claimQuest = (id: string) => {
+    const q = quests.find((q) => q.def.id === id)
+    if (!q || !q.done || q.claimed) return
+    claimQuestReward(id, q.def.coins, q.def.diamonds)
+  }
 
   return {
     ready: stats !== undefined,
@@ -184,6 +234,13 @@ export function useGame(options?: { trackUnlocks?: boolean }): GameState {
     level,
     title: levelTitle(level.level),
     coins,
+    diamonds: diamondBalance(wallet),
+    wallet,
+    streak: computeStreak(wallet),
+    prestige: prestigeInfo(safeStats.totalQuantity),
+    wealth: wealthInfo(safeStats.totalValue),
+    quests,
+    claimQuest,
     achievements,
     unlockedCount: achievements.filter((a) => a.unlocked).length,
     recentUnlock: toastQueue[0] ?? null,
