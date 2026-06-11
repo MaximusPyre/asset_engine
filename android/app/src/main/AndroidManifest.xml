@@ -32,7 +32,7 @@
             android:name=".ar.ARScanActivity"
             android:exported="false"
             android:screenOrientation="portrait"
-            android:theme="@style/AppTheme.NoActionBarLaunch"
+            android:theme="@style/AppTheme.ARScan"
             android:configChanges="orientation|screenSize" />
 
         <activity

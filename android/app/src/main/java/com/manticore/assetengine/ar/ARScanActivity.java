@@ -52,6 +52,7 @@ public class ARScanActivity extends Activity implements GLSurfaceView.Renderer {
     /** Result extra: JSON array of [x, z] corner positions in meters. */
     public static final String EXTRA_POINTS = "points";
 
+    private static final String TAG = "ARScan";
     private static final int REQ_CAMERA = 71;
 
     private GLSurfaceView surfaceView;
@@ -80,15 +81,20 @@ public class ARScanActivity extends Activity implements GLSurfaceView.Renderer {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         buildUi();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        // Always run the GL surface so the screen renders even while AR is
+        // still starting (a paused surface lets the window background through).
+        surfaceView.onResume();
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
             != PackageManager.PERMISSION_GRANTED) {
+            statusText.setText("Camera permission needed for AR…");
             ActivityCompat.requestPermissions(
                 this, new String[] {Manifest.permission.CAMERA}, REQ_CAMERA);
             return;
@@ -97,12 +103,13 @@ public class ARScanActivity extends Activity implements GLSurfaceView.Renderer {
         if (session == null) {
             try {
                 // ARCore may need to be installed/updated from Play first.
-                switch (ArCoreApk.getInstance().requestInstall(this, !installRequested)) {
-                    case INSTALL_REQUESTED:
-                        installRequested = true;
-                        return;
-                    case INSTALLED:
-                        break;
+                ArCoreApk.InstallStatus install =
+                    ArCoreApk.getInstance().requestInstall(this, !installRequested);
+                android.util.Log.i(TAG, "ARCore install status: " + install);
+                if (install == ArCoreApk.InstallStatus.INSTALL_REQUESTED) {
+                    installRequested = true;
+                    statusText.setText("Installing Google Play Services for AR…");
+                    return;
                 }
                 session = new Session(this);
                 Config config = new Config(session);
@@ -110,7 +117,9 @@ public class ARScanActivity extends Activity implements GLSurfaceView.Renderer {
                 config.setUpdateMode(Config.UpdateMode.LATEST_CAMERA_IMAGE);
                 config.setFocusMode(Config.FocusMode.AUTO);
                 session.configure(config);
+                android.util.Log.i(TAG, "ARCore session created");
             } catch (Exception e) {
+                android.util.Log.e(TAG, "Failed to create ARCore session", e);
                 Toast.makeText(this, "AR is unavailable on this device.", Toast.LENGTH_LONG)
                     .show();
                 setResult(RESULT_CANCELED);
@@ -121,20 +130,20 @@ public class ARScanActivity extends Activity implements GLSurfaceView.Renderer {
 
         try {
             session.resume();
+            android.util.Log.i(TAG, "ARCore session resumed");
         } catch (CameraNotAvailableException e) {
+            android.util.Log.e(TAG, "Camera not available", e);
             Toast.makeText(this, "Camera is in use by another app.", Toast.LENGTH_LONG).show();
             setResult(RESULT_CANCELED);
             finish();
-            return;
         }
-        surfaceView.onResume();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
+        surfaceView.onPause();
         if (session != null) {
-            surfaceView.onPause();
             session.pause();
         }
     }
@@ -305,6 +314,7 @@ public class ARScanActivity extends Activity implements GLSurfaceView.Renderer {
         try {
             frame = session.update();
         } catch (Exception e) {
+            android.util.Log.w(TAG, "session.update failed: " + e);
             return;
         }
         Camera camera = frame.getCamera();
