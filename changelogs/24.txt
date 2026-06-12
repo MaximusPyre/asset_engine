@@ -1,0 +1,17 @@
+v2.8.2 (code 27)
+
+3D BUILDS: FIXES + THE MONEY RAIL 💎
+
+FIXED — fal.ai "API key rejected":
+• Real error messages now — you see exactly what the provider said
+  (bad key vs. no billing credit vs. anything else) instead of a guess
+• Pasted keys are auto-cleaned (whitespace, quotes, stray "Key " prefix)
+• New "🔑 Test this key" button — verifies your key instantly, costs nothing
+• Warns if a fal key is missing its "id:secret" half
+
+NEW — Manticore Cloud (the in-app way to make money on 3D):
+• Built-in provider: no account, no key — runs on OUR fal proxy
+• Each build costs 5 💎 (the markup) — users earn 💎 via spins/levels,
+  Pro members get their monthly diamond drop. Cost to us: ~5¢/model
+• Appears automatically once the proxy is deployed
+  (server/manticore-3d-proxy/ — Cloudflare Worker + 5-minute README)

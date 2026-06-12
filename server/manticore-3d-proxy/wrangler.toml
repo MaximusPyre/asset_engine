@@ -1,0 +1,7 @@
+name = "manticore-3d-proxy"
+main = "worker.js"
+compatibility_date = "2026-06-01"
+
+# Secrets (set these, never commit them):
+#   npx wrangler secret put FAL_KEY      # your fal.ai key: "id:secret"
+#   npx wrangler secret put APP_SECRET   # random string, mirrored in the app
