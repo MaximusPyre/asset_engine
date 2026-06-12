@@ -39,6 +39,11 @@ const TourWalkPage = lazy(() =>
 const VisitPage = lazy(() =>
   import('@/features/tours/VisitPage').then((m) => ({ default: m.VisitPage })),
 )
+const BuildingWorldPage = lazy(() =>
+  import('@/features/buildings/BuildingWorldPage').then((m) => ({
+    default: m.BuildingWorldPage,
+  })),
+)
 
 /** Redirects legacy /boxes/:id deep links to the rebranded /containers/:id. */
 function BoxRedirect({ edit }: { edit?: boolean }) {
@@ -62,6 +67,14 @@ export const router = createHashRouter([
       { path: 'buildings', element: <BuildingsListPage /> },
       { path: 'buildings/new', element: <BuildingFormPage /> },
       { path: 'buildings/:buildingId', element: <BuildingDetailPage /> },
+      {
+        path: 'buildings/:buildingId/world',
+        element: (
+          <Suspense fallback={<PageLoader />}>
+            <BuildingWorldPage />
+          </Suspense>
+        ),
+      },
       { path: 'buildings/:buildingId/edit', element: <BuildingFormPage /> },
       { path: 'rooms', element: <RoomsListPage /> },
       { path: 'rooms/new', element: <RoomFormPage /> },

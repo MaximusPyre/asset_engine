@@ -25,6 +25,20 @@ export interface Rect {
 }
 
 /** A site that contains rooms, drawn as a building-wide floor plan. */
+/** A decorative plant in a building's outdoor garden (Manticore World). */
+export type GardenPlantKind = 'flower' | 'bush' | 'tree'
+export interface GardenPlant {
+  id: string
+  kind: GardenPlantKind
+  /** Position on the world island, normalised to the building map (can exceed 0-1: outside the house). */
+  x: number
+  y: number
+  /** Blossom/foliage accent colour. */
+  color?: string
+  /** Epoch ms; drives real-time growth stages. */
+  plantedAt: number
+}
+
 export interface Building {
   id: Id
   name: string
@@ -43,6 +57,8 @@ export interface Building {
   arrivalRadiusMeters?: number
   /** Optional notes about access, parking, gate codes, etc. */
   locationNotes?: string
+  /** Outdoor plants on the world island (cosmetic, bought with coins). */
+  garden?: GardenPlant[]
   createdAt: Timestamp
   updatedAt: Timestamp
 }
