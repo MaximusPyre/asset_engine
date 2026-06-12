@@ -198,14 +198,39 @@ export function BuildingMap({
               x2="0"
               y2="1"
             >
-              <stop offset="0%" stopColor={room.color} stopOpacity={0.22} />
-              <stop offset="100%" stopColor={room.color} stopOpacity={0.08} />
+              {/* Light plate over the lawn so labels and contents stay readable. */}
+              <stop offset="0%" stopColor="#ffffff" stopOpacity={0.93} />
+              <stop offset="100%" stopColor={room.color} stopOpacity={0.38} />
             </linearGradient>
           ))}
+          <pattern id="mae-lawn" width={W / 18} height={W / 18} patternUnits="userSpaceOnUse">
+            <path
+              d={`M ${W / 72} ${W / 24} q ${W / 240} -${W / 70} 0 -${W / 52}`}
+              stroke="#6db657"
+              strokeWidth={W * 0.0016}
+              fill="none"
+              strokeLinecap="round"
+            />
+            <path
+              d={`M ${W / 26} ${W / 36} q ${W / 240} -${W / 80} 0 -${W / 60}`}
+              stroke="#74bf5e"
+              strokeWidth={W * 0.0016}
+              fill="none"
+              strokeLinecap="round"
+            />
+            <circle cx={W / 22} cy={W / 20} r={W * 0.0014} fill="#a3dd8b" />
+          </pattern>
+          <radialGradient id="mae-lawn-glow" cx="50%" cy="44%" r="78%">
+            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.2" />
+            <stop offset="55%" stopColor="#ffffff" stopOpacity="0" />
+            <stop offset="100%" stopColor="#14532d" stopOpacity="0.26" />
+          </radialGradient>
         </defs>
 
-        <rect x={0} y={0} width={W} height={H} fill="#fafbfd" />
-        <rect x={0} y={0} width={W} height={H} fill="url(#mae-grid)" />
+        {/* Lawn backdrop — the building plan is the world island from above. */}
+        <rect x={0} y={0} width={W} height={H} fill="#85ca6b" />
+        <rect x={0} y={0} width={W} height={H} fill="url(#mae-lawn)" />
+        <rect x={0} y={0} width={W} height={H} fill="url(#mae-lawn-glow)" />
 
         {/* Room outlines */}
         {placed.map((room) => {

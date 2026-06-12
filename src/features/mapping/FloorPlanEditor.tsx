@@ -374,6 +374,8 @@ export function FloorPlanEditor({
   const floorPatternId = `fp-floor-${room.id}`
   const shadowId = `fp-shadow-${room.id}`
   const roomShadowId = `fp-room-shadow-${room.id}`
+  const lawnPatternId = `fp-lawn-${room.id}`
+  const lawnGlowId = `fp-lawn-glow-${room.id}`
 
   const unit = Math.min(W, H)
   const wallWidth = unit * 0.018
@@ -439,7 +441,8 @@ export function FloorPlanEditor({
     if (polyPoints) {
       return (
         <>
-          <rect x={0} y={0} width={W} height={H} fill="#e8ebf0" />
+          <rect x={-W} y={-H} width={W * 3} height={H * 3} fill={`url(#${lawnPatternId})`} />
+          <rect x={-W} y={-H} width={W * 3} height={H * 3} fill={`url(#${lawnGlowId})`} />
           <g filter={`url(#${roomShadowId})`}>
             <polygon points={polySvg} fill={`url(#${floorPatternId})`} />
           </g>
@@ -466,8 +469,15 @@ export function FloorPlanEditor({
           <polygon
             points={polySvg}
             fill="none"
+            stroke="#f8fafc"
+            strokeWidth={wallWidth * 0.62}
+            strokeLinejoin="round"
+          />
+          <polygon
+            points={polySvg}
+            fill="none"
             stroke={room.color}
-            strokeWidth={wallWidth * 0.45}
+            strokeWidth={wallWidth * 0.34}
             strokeLinejoin="round"
           />
         </>
@@ -475,6 +485,8 @@ export function FloorPlanEditor({
     }
     return (
       <>
+        <rect x={-W} y={-H} width={W * 3} height={H * 3} fill={`url(#${lawnPatternId})`} />
+        <rect x={-W} y={-H} width={W * 3} height={H * 3} fill={`url(#${lawnGlowId})`} />
         <g filter={`url(#${roomShadowId})`}>
           <rect x={0} y={0} width={W} height={H} fill={`url(#${floorPatternId})`} />
         </g>
@@ -505,8 +517,18 @@ export function FloorPlanEditor({
           width={W - wallWidth}
           height={H - wallWidth}
           fill="none"
+          stroke="#f8fafc"
+          strokeWidth={wallWidth * 0.62}
+          rx={unit * 0.015}
+        />
+        <rect
+          x={wallWidth / 2}
+          y={wallWidth / 2}
+          width={W - wallWidth}
+          height={H - wallWidth}
+          fill="none"
           stroke={room.color}
-          strokeWidth={wallWidth * 0.45}
+          strokeWidth={wallWidth * 0.34}
           rx={unit * 0.015}
         />
       </>
@@ -731,6 +753,35 @@ export function FloorPlanEditor({
           >
             <defs>
               {renderFloorPattern()}
+              {/* Manticore World lawn around the room (matches the 3D island). */}
+              <pattern
+                id={lawnPatternId}
+                width={unit / 7}
+                height={unit / 7}
+                patternUnits="userSpaceOnUse"
+              >
+                <rect width={unit / 7} height={unit / 7} fill="#85ca6b" />
+                <path
+                  d={`M ${unit / 28} ${unit / 9} q ${unit / 90} -${unit / 26} 0 -${unit / 20}`}
+                  stroke="#6db657"
+                  strokeWidth={unit * 0.004}
+                  fill="none"
+                  strokeLinecap="round"
+                />
+                <path
+                  d={`M ${unit / 9.5} ${unit / 14} q ${unit / 90} -${unit / 30} 0 -${unit / 22}`}
+                  stroke="#74bf5e"
+                  strokeWidth={unit * 0.004}
+                  fill="none"
+                  strokeLinecap="round"
+                />
+                <circle cx={unit / 8.4} cy={unit / 7.6} r={unit * 0.0035} fill="#a3dd8b" />
+              </pattern>
+              <radialGradient id={lawnGlowId} cx="50%" cy="46%" r="75%">
+                <stop offset="0%" stopColor="#ffffff" stopOpacity="0.22" />
+                <stop offset="55%" stopColor="#ffffff" stopOpacity="0" />
+                <stop offset="100%" stopColor="#14532d" stopOpacity="0.28" />
+              </radialGradient>
               {polyPoints && (
                 <clipPath id={clipId}>
                   <polygon points={polySvg} />

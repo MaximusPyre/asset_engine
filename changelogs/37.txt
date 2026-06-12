@@ -1,0 +1,9 @@
+v2.18.0 (code 40)
+
+MANTICORE WORLD 🏝️
+
+• NEW: Enter Manticore World — your whole building as a floating grass island. Walk the yard, tap a room to go inside. Upper floors hover, basements sink.
+• NEW: Gardens! Plant flowers, bushes & trees with coins. They grow in real time — trees take a whole day.
+• Every 3D view got a glow-up: sky dome, drifting clouds, warm sunlight, cinematic tone mapping, and a floating island under every room.
+• Walls now have baseboards & caps. No more floating glass panes.
+• 2D maps refreshed: rooms sit on a lawn with architectural triple-stroke walls; the building map is the island from above.

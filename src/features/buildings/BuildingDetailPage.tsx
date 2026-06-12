@@ -172,6 +172,19 @@ export function BuildingDetailPage() {
         )}
 
         {rooms.length > 0 && (
+          <button
+            type="button"
+            onClick={() => navigate(`/buildings/${building.id}/world`)}
+            className="flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-sky-500 px-4 py-3.5 text-sm font-extrabold text-white shadow-lg active:opacity-90"
+          >
+            🏝️ Enter Manticore World
+            <span className="rounded-full bg-white/25 px-2 py-0.5 text-[10px] font-bold">
+              walk your whole place
+            </span>
+          </button>
+        )}
+
+        {rooms.length > 0 && (
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"

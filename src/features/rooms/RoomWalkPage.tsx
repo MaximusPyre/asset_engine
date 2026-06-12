@@ -4,6 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { dressWorld, type Dressing } from './worldDressing'
 import { db } from '@/db/database'
 import { containersRepo, fixturesRepo, itemsRepo, roomsRepo } from '@/db/repositories'
 import { fixtureSpec } from '@/features/mapping/fixtureCatalog'
@@ -96,6 +97,8 @@ interface SceneRefs {
   center: THREE.Vector3
   W: number
   H: number
+  /** Animated world dressing (clouds, floating rocks). */
+  dressing: Dressing
 }
 
 type Selection =
@@ -251,6 +254,7 @@ export function WalkScene({
           }
         }
 
+        s.dressing.update(dt)
         s.renderer.render(s.scene, s.camera)
       }
       raf = requestAnimationFrame(clockTick)
@@ -819,13 +823,6 @@ function buildScene(
   const emojiCache = new Map<string, THREE.Texture>()
 
   const scene = new THREE.Scene()
-  scene.background = new THREE.Color('#cfe3f5')
-  scene.fog = new THREE.Fog(0xcfe3f5, S * 2, S * 6)
-
-  scene.add(new THREE.AmbientLight(0xffffff, 0.75))
-  const sun = new THREE.DirectionalLight(0xffffff, 1.1)
-  sun.position.set(S * 0.6, S * 1.2, S * 0.3)
-  scene.add(sun)
 
   // Floor (poly or rect outline).
   const outline: Point[] =
@@ -853,23 +850,29 @@ function buildScene(
   ;(grid.material as THREE.Material).opacity = 0.35
   scene.add(grid)
 
-  // Ground plane beyond the room so orbit mode doesn't float in a void.
-  const ground = new THREE.Mesh(
-    new THREE.CircleGeometry(S * 4, 48).rotateX(-Math.PI / 2),
-    new THREE.MeshLambertMaterial({ color: 0xb8cfe3 }),
-  )
-  ground.position.set(W / 2, -0.01 * S, H / 2)
-  scene.add(ground)
+  // Manticore World dressing: sky dome, sun, clouds, floating grass island.
+  const dressing = dressWorld(scene, {
+    S,
+    minX: Math.min(...outline.map((p) => p.x)),
+    maxX: Math.max(...outline.map((p) => p.x)),
+    minZ: Math.min(...outline.map((p) => p.y)),
+    maxZ: Math.max(...outline.map((p) => p.y)),
+  })
 
-  // Walls.
+  // Walls: warm plaster with a slate baseboard and a thin top cap so they
+  // read as real architecture instead of floating glass panes.
   const wallMats: THREE.MeshLambertMaterial[] = []
   for (let i = 0; i < outline.length; i++) {
     const a = outline[i]!
     const b = outline[(i + 1) % outline.length]!
     const len = Math.hypot(b.x - a.x, b.y - a.y)
     if (len < 1e-6) continue
+    const mx = (a.x + b.x) / 2
+    const mz = (a.y + b.y) / 2
+    const rot = -Math.atan2(b.y - a.y, b.x - a.x)
+
     const mat = new THREE.MeshLambertMaterial({
-      color: 0xe2e8f0,
+      color: 0xf3eee6,
       transparent: true,
       opacity: 0.28,
       side: THREE.DoubleSide,
@@ -877,9 +880,26 @@ function buildScene(
     })
     wallMats.push(mat)
     const wall = new THREE.Mesh(new THREE.PlaneGeometry(len, wallH), mat)
-    wall.position.set((a.x + b.x) / 2, wallH / 2, (a.y + b.y) / 2)
-    wall.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x)
+    wall.position.set(mx, wallH / 2, mz)
+    wall.rotation.y = rot
     scene.add(wall)
+
+    const trimMat = new THREE.MeshLambertMaterial({
+      color: 0x8b9bb0,
+      transparent: true,
+      opacity: 0.5,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+    wallMats.push(trimMat)
+    const baseboard = new THREE.Mesh(new THREE.PlaneGeometry(len, wallH * 0.07), trimMat)
+    baseboard.position.set(mx, wallH * 0.035, mz)
+    baseboard.rotation.y = rot
+    scene.add(baseboard)
+    const cap = new THREE.Mesh(new THREE.PlaneGeometry(len, wallH * 0.03), trimMat)
+    cap.position.set(mx, wallH * 0.985, mz)
+    cap.rotation.y = rot
+    scene.add(cap)
   }
 
   const tappables: THREE.Object3D[] = []
@@ -1118,6 +1138,9 @@ function buildScene(
   const renderer = new THREE.WebGLRenderer({ antialias: true })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
   renderer.setSize(host.clientWidth, host.clientHeight)
+  // Cinematic tone mapping — the single biggest "looks like a game now" win.
+  renderer.toneMapping = THREE.ACESFilmicToneMapping
+  renderer.toneMappingExposure = 1.12
   host.appendChild(renderer.domElement)
 
   const camera = new THREE.PerspectiveCamera(
@@ -1158,5 +1181,6 @@ function buildScene(
     center,
     W,
     H,
+    dressing,
   }
 }
