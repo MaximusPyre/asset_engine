@@ -8,11 +8,12 @@ import { Modal } from '@/components/ui/Modal'
 import { TextField, TextAreaField } from '@/components/ui/Field'
 import { Spinner } from '@/components/ui/Spinner'
 import { ExternalLinkIcon, LockIcon, PlusIcon, TrashIcon } from '@/components/ui/Icon'
-import { formatCurrency } from '@/lib/format'
+import { formatCurrency, formatDate } from '@/lib/format'
 import { useObjectUrl } from '@/lib/useObjectUrl'
 import { captureItemPhoto, removeImageBackground } from '@/lib/photo'
 import { openExternal } from '@/lib/openExternal'
 import { usePro } from '@/features/pro/ProContext'
+import { isOverdue, lendItem, returnItem } from '@/features/lending/lending'
 
 interface ItemsSectionProps {
   boxId: string
@@ -104,6 +105,11 @@ function ItemTile({ item, onClick }: { item: Item; onClick: () => void }) {
             ×{item.quantity}
           </span>
         )}
+        {item.lentTo && (
+          <span className="absolute bottom-1.5 left-1.5 rounded-md bg-amber-500/95 px-1.5 py-0.5 text-[10px] font-bold text-white">
+            📤 lent
+          </span>
+        )}
       </div>
       <div className="px-0.5">
         <p className="truncate text-sm font-medium text-slate-800">{item.name}</p>
@@ -148,6 +154,9 @@ function ItemForm({ boxId, item, onDone }: ItemFormProps) {
   const [photo, setPhoto] = useState<Blob | null>(item?.photo ?? null)
   const [busy, setBusy] = useState<null | 'photo' | 'bg' | 'save'>(null)
   const [error, setError] = useState<string>()
+  const [lendOpen, setLendOpen] = useState(false)
+  const [lendTo, setLendTo] = useState('')
+  const [lendDue, setLendDue] = useState('')
 
   const photoUrl = useObjectUrl(photo)
 
@@ -317,6 +326,81 @@ function ItemForm({ boxId, item, onDone }: ItemFormProps) {
         value={notes}
         onChange={(e) => setNotes(e.target.value)}
       />
+
+      {/* Lending Ledger (Pro) — only for items that already exist. */}
+      {item && item.lentTo ? (
+        <div className="flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
+          <p className="text-sm font-semibold text-amber-900">
+            📤 Lent to {item.lentTo}
+          </p>
+          <p className={isOverdue(item) ? 'text-xs font-semibold text-red-600' : 'text-xs text-amber-700'}>
+            {item.lentDueAt
+              ? `${isOverdue(item) ? '⚠️ Overdue — was due' : 'Due back'} ${formatDate(item.lentDueAt)}`
+              : item.lentAt
+                ? `Out since ${formatDate(item.lentAt)}`
+                : 'No due date set'}
+          </p>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={async () => {
+              await returnItem(item)
+              onDone()
+            }}
+          >
+            ↩ Mark returned
+          </Button>
+        </div>
+      ) : item && lendOpen ? (
+        <div className="flex flex-col gap-2 rounded-xl border border-border bg-surface-muted p-3">
+          <TextField
+            label="Lend to"
+            placeholder="e.g. Dave"
+            value={lendTo}
+            onChange={(e) => setLendTo(e.target.value)}
+          />
+          <TextField
+            label="Due back (optional)"
+            type="date"
+            value={lendDue}
+            onChange={(e) => setLendDue(e.target.value)}
+          />
+          <div className="flex gap-2">
+            <Button size="sm" variant="ghost" onClick={() => setLendOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              block
+              disabled={!lendTo.trim()}
+              onClick={async () => {
+                const due = lendDue ? new Date(`${lendDue}T12:00:00`).getTime() : undefined
+                await lendItem(item, lendTo, due)
+                onDone()
+              }}
+            >
+              📤 Lend it out
+            </Button>
+          </div>
+        </div>
+      ) : item ? (
+        <Button
+          variant="ghost"
+          block
+          onClick={() => {
+            if (!isPro) {
+              openPaywall('lending')
+              return
+            }
+            setLendOpen(true)
+          }}
+        >
+          <span className="flex items-center gap-1.5">
+            {!isPro && <LockIcon width={14} height={14} />}
+            📤 Lend out…
+          </span>
+        </Button>
+      ) : null}
 
       {error && <p className="text-xs text-red-600">{error}</p>}
 

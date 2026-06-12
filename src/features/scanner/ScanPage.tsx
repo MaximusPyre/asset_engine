@@ -93,6 +93,12 @@ export function ScanPage() {
       })
       return
     }
+    if (result.kind === 'anchor') {
+      // Origin-point marker: outside the guided-find flow it just opens the
+      // room it belongs to.
+      navigate(`/rooms/${result.roomId}`)
+      return
+    }
     if (result.kind === 'tag') await resolveTagCode(result.code)
     else await resolveBoxCode(result.code)
   }
@@ -171,7 +177,8 @@ export function ScanPage() {
     if (!trimmed) return
     const result = parseScanPayload(trimmed)
     if (result) {
-      if (result.kind === 'tag') await resolveTagCode(result.code)
+      if (result.kind === 'anchor') navigate(`/rooms/${result.roomId}`)
+      else if (result.kind === 'tag') await resolveTagCode(result.code)
       else await resolveBoxCode(result.code)
     } else {
       await resolveBoxCode(trimmed.toUpperCase())

@@ -1,0 +1,15 @@
+v2.6.0 (code 23)
+
+NEW — Guided Find with Origin Points (Pro):
+• Stick ⚓ origin-point QR labels (or NFC tags) at fixed spots in your rooms
+• Tap 🧭 Guide me on any item → walk to an origin point, scan it
+• Live compass arrow + distance in meters leads you straight to the box
+• Mini route map with a dashed line from you to the target
+• Ends with human directions: "Under the bed, in box BX-X343"
+• Calibrate direction at each anchor for the live arrow
+
+NEW — Lending Ledger (Pro):
+• Lend any item out: who has it + due date
+• Reminder notification when it's due back
+• One list of everything that's out, grouped by person, overdue flagged
+• Dashboard banner + 📤 badges on lent items

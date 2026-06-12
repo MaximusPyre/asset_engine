@@ -91,6 +91,16 @@ export function DashboardPage() {
     [items],
   )
 
+  const { lentCount, lentOverdue } = useMemo(() => {
+    const lent = (items ?? []).filter((i) => i.lentTo)
+    return {
+      lentCount: lent.length,
+      lentOverdue: lent.filter(
+        (i) => i.lentDueAt != null && Date.parse(i.lentDueAt) < Date.now(),
+      ).length,
+    }
+  }, [items])
+
   const carried = useMemo(() => {
     if (!containers || !maps) return []
     return containers
@@ -238,6 +248,27 @@ export function DashboardPage() {
         onAddItem={() => setPickingForItem(true)}
         onTransfer={() => navigate('/transfer')}
       />
+
+      {lentCount > 0 && (
+        <button
+          type="button"
+          onClick={() => navigate('/lending')}
+          className="flex items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-left transition-colors active:bg-amber-100"
+        >
+          <span className="text-xl">📤</span>
+          <span className="min-w-0 flex-1 text-sm text-amber-900">
+            <span className="font-semibold">
+              {lentCount} item{lentCount === 1 ? '' : 's'} lent out
+            </span>
+            {lentOverdue > 0 && (
+              <span className="font-semibold text-red-600">
+                {' '}· {lentOverdue} overdue
+              </span>
+            )}
+          </span>
+          <ChevronRightIcon className="shrink-0 text-amber-400" width={18} height={18} />
+        </button>
+      )}
 
       {isEmpty ? (
         <GettingStarted

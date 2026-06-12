@@ -89,9 +89,8 @@ function firstPayload(event: NfcEvent): string | null {
   return null
 }
 
-/** Build a URI NDEF record carrying our `mae:tag:<code>` payload. */
-function tagUriRecord(code: string): NdefRecord {
-  const uri = encodeTagPayload(code)
+/** Build a URI NDEF record carrying an arbitrary `mae:...` payload. */
+function uriRecord(uri: string): NdefRecord {
   const bytes = Array.from(encoder.encode(uri))
   return {
     tnf: 0x01,
@@ -180,8 +179,16 @@ export async function readNfcTag(timeoutMs = 20000): Promise<string | null> {
  * a tag to the phone; resolves once the write completes.
  */
 export async function writeNfcTag(code: string, timeoutMs = 25000): Promise<void> {
+  return writeNfcPayload(encodeTagPayload(code.toUpperCase()), timeoutMs)
+}
+
+/**
+ * Write an arbitrary Manticore payload (e.g. an origin-point anchor URI) to a
+ * blank/rewritable NFC tag.
+ */
+export async function writeNfcPayload(uri: string, timeoutMs = 25000): Promise<void> {
   await ensureEnabled()
-  const record = tagUriRecord(code.toUpperCase())
+  const record = uriRecord(uri)
 
   return new Promise<void>((resolve, reject) => {
     let settled = false

@@ -56,6 +56,26 @@ export type RoomShape =
   | { kind: 'poly'; points: Point[] }
 
 /** A physical space that can hold boxes and be drawn as a floor plan. */
+/**
+ * A physical origin point in a room: the user sticks a QR label (or NFC tag)
+ * at a known spot — a door frame, a workbench corner — and the guided-find
+ * flow uses it to anchor the digital floor plan to the real room.
+ */
+export interface RoomAnchor {
+  id: Id
+  /** Short label shown in guidance, e.g. "Door" or "Workbench". */
+  label: string
+  /** Normalised position on the room map (0-1). */
+  x: number
+  y: number
+  /**
+   * Compass heading (degrees) measured while standing at the anchor facing
+   * the top edge of the map. Lets guidance translate map directions into
+   * real-world compass directions. Unset = map-only guidance.
+   */
+  headingDeg?: number
+}
+
 export interface Room {
   id: Id
   name: string
@@ -69,6 +89,8 @@ export interface Room {
   floorStyle?: string
   /** Real photo of the room shown as a build-mode reference underlay. */
   referencePhoto?: Blob
+  /** Physical origin points for guided find (QR/NFC markers in the room). */
+  anchors?: RoomAnchor[]
   /** Owning building, if the room has been placed in one. */
   buildingId?: Id
   /** Placement of the room on the building map (normalised 0-1). */
@@ -301,6 +323,12 @@ export interface Item {
   value?: number
   /** Photo of the item, stored locally as an image blob. */
   photo?: Blob
+  /** Lending Ledger (Pro): who currently has this item, if lent out. */
+  lentTo?: string
+  /** When the item was lent out. */
+  lentAt?: Timestamp
+  /** When the item is due back; drives the reminder notification. */
+  lentDueAt?: Timestamp
   createdAt: Timestamp
   updatedAt: Timestamp
 }

@@ -50,6 +50,8 @@ export type ProFeature =
   | 'capacity'
   | 'ar-scan'
   | 'item-3d'
+  | 'guided-find'
+  | 'lending'
 
 export const PRO_FEATURE_LABELS: Record<ProFeature, string> = {
   report: 'PDF inventory reports',
@@ -60,6 +62,8 @@ export const PRO_FEATURE_LABELS: Record<ProFeature, string> = {
   capacity: 'Unlimited buildings, rooms & containers',
   'ar-scan': 'AR room scanning & 3D maps',
   'item-3d': '3D container scanning (spin models)',
+  'guided-find': 'Guided find with origin points',
+  'lending': 'Lending Ledger (track lent-out items)',
 }
 
 /** Marketing bullet list shown on the paywall. */
@@ -69,6 +73,8 @@ export const PRO_BENEFITS: string[] = [
   'Unlimited buildings, rooms & containers',
   'AR room scanning + 3D room maps',
   '3D container scans — spin models on your maps',
+  'Guided find — scan an origin point, get walked to the box',
+  'Lending Ledger — track who borrowed what, with due reminders',
   'PDF inventory reports (insurance-ready)',
   'Label printing & custom label designer',
   'One-tap photo background removal',

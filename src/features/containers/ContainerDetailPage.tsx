@@ -224,6 +224,14 @@ export function ContainerDetailPage() {
             >
               Scan
             </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              className="col-span-2 sm:col-span-4"
+              onClick={() => navigate(`/locate/${container.id}`)}
+            >
+              🧭 Guide me to it{isPro ? '' : ' · PRO'}
+            </Button>
           </div>
 
           {container.spinFrames && container.spinFrames.length > 0 ? (

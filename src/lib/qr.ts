@@ -8,6 +8,8 @@ import QRCode from 'qrcode'
  */
 const BOX_PREFIX = 'mae:box:'
 const TAG_PREFIX = 'mae:tag:'
+/** Room origin points for guided find: `mae:anchor:<roomId>:<anchorId>`. */
+const ANCHOR_PREFIX = 'mae:anchor:'
 
 export function encodeBoxPayload(code: string): string {
   return `${BOX_PREFIX}${code}`
@@ -45,13 +47,33 @@ export function parseTagPayload(raw: string): string | null {
   return null
 }
 
-/** Unified scan result: a container code, a physical tag code, or nothing. */
+export function encodeAnchorPayload(roomId: string, anchorId: string): string {
+  return `${ANCHOR_PREFIX}${roomId}:${anchorId}`
+}
+
+/** Parse a scanned string; returns the room/anchor ids if it is an anchor. */
+export function parseAnchorPayload(
+  raw: string,
+): { roomId: string; anchorId: string } | null {
+  const value = raw.trim()
+  if (!value.startsWith(ANCHOR_PREFIX)) return null
+  const rest = value.slice(ANCHOR_PREFIX.length)
+  const sep = rest.indexOf(':')
+  if (sep <= 0 || sep === rest.length - 1) return null
+  return { roomId: rest.slice(0, sep), anchorId: rest.slice(sep + 1) }
+}
+
+/** Unified scan result: a container code, a physical tag code, an origin
+ * anchor, or nothing. */
 export type ScanResult =
   | { kind: 'box'; code: string }
   | { kind: 'tag'; code: string }
+  | { kind: 'anchor'; roomId: string; anchorId: string }
   | null
 
 export function parseScanPayload(raw: string): ScanResult {
+  const anchor = parseAnchorPayload(raw)
+  if (anchor) return { kind: 'anchor', ...anchor }
   const tag = parseTagPayload(raw)
   if (tag) return { kind: 'tag', code: tag }
   const box = parseBoxPayload(raw)
@@ -69,4 +91,9 @@ const QR_OPTIONS: QRCode.QRCodeToDataURLOptions = {
 /** Render a box QR code to a PNG data URL. */
 export function boxQrDataUrl(code: string): Promise<string> {
   return QRCode.toDataURL(encodeBoxPayload(code), QR_OPTIONS)
+}
+
+/** Render an origin-point (anchor) QR code to a PNG data URL. */
+export function anchorQrDataUrl(roomId: string, anchorId: string): Promise<string> {
+  return QRCode.toDataURL(encodeAnchorPayload(roomId, anchorId), QR_OPTIONS)
 }
