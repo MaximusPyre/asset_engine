@@ -246,6 +246,10 @@ export interface Container {
    * icon in lists, its marker on the floor plan, and its 3D-view billboard.
    */
   modelIcon?: Blob
+  /** AI-reconstructed textured mesh (GLB) built from the orbit frames. */
+  model3d?: Blob
+  /** Pending Meshy task id — lets generation resume across app restarts. */
+  model3dTaskId?: string
   status: ContainerStatus
   /** When this container was last moved to a new parent location. */
   lastMovedAt?: Timestamp

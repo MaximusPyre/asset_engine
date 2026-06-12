@@ -32,6 +32,7 @@ import { TagsSection } from '@/features/tags/TagsSection'
 import { usePro } from '@/features/pro/ProContext'
 import { SpinCaptureModal } from '@/features/scan3d/SpinCaptureModal'
 import { SpinViewer } from '@/features/scan3d/SpinViewer'
+import { AiModelPanel } from '@/features/scan3d/AiModelPanel'
 import { movementSourceLabel } from '@/features/location/arrivalTracker'
 import { ContainerIdentitySection } from './ContainerIdentitySection'
 import { NewContainerGuideModal } from './NewContainerGuideModal'
@@ -236,7 +237,11 @@ export function ContainerDetailPage() {
 
           {container.spinFrames && container.spinFrames.length > 0 ? (
             <div className="flex flex-col gap-2">
-              <SpinViewer frames={container.spinFrames} />
+              {/* The AI mesh replaces the photo-spin viewer once it exists. */}
+              {!container.model3d && !container.model3dTaskId && (
+                <SpinViewer frames={container.spinFrames} />
+              )}
+              <AiModelPanel container={container} />
               <button
                 type="button"
                 onClick={() =>

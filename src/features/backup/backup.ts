@@ -18,7 +18,11 @@ const APP_TAG = 'manticore-asset-engine'
 type SerializedItem = Omit<Item, 'photo'> & { photo?: string }
 
 /** Container blobs (photo, 3D-scan frames, cutout icon) as base64 data URLs. */
-type SerializedContainer = Omit<Container, 'photo' | 'spinFrames' | 'modelIcon'> & {
+type SerializedContainer = Omit<
+  Container,
+  'photo' | 'spinFrames' | 'modelIcon' | 'model3d'
+> & {
+  model3d?: string
   photo?: string
   spinFrames?: string[]
   modelIcon?: string
@@ -95,13 +99,14 @@ export async function createBackup(): Promise<Blob> {
   )
 
   const serializedBoxes: SerializedContainer[] = await Promise.all(
-    boxes.map(async ({ photo, spinFrames, modelIcon, ...rest }) => ({
+    boxes.map(async ({ photo, spinFrames, modelIcon, model3d, ...rest }) => ({
       ...rest,
       photo: photo ? await blobToDataUrl(photo) : undefined,
       spinFrames: spinFrames?.length
         ? await Promise.all(spinFrames.map(blobToDataUrl))
         : undefined,
       modelIcon: modelIcon ? await blobToDataUrl(modelIcon) : undefined,
+      model3d: model3d ? await blobToDataUrl(model3d) : undefined,
     })),
   )
 
@@ -147,7 +152,7 @@ export async function restoreBackup(file: File): Promise<RestoreResult> {
   const boxes: Container[] = (
     await Promise.all(
       ((parsed.boxes ?? []) as SerializedContainer[]).map(
-        async ({ photo, spinFrames, modelIcon, ...rest }) => ({
+        async ({ photo, spinFrames, modelIcon, model3d, ...rest }) => ({
           ...rest,
           // Pre-v4 backups stringified container blobs into useless `{}`s —
           // only restore fields that are real data URLs.
@@ -161,6 +166,8 @@ export async function restoreBackup(file: File): Promise<RestoreResult> {
             typeof modelIcon === 'string'
               ? await dataUrlToBlob(modelIcon)
               : undefined,
+          model3d:
+            typeof model3d === 'string' ? await dataUrlToBlob(model3d) : undefined,
         }),
       ),
     )

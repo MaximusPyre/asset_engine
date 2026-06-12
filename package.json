@@ -1,7 +1,7 @@
 {
   "name": "manticore-asset-engine",
   "private": true,
-  "version": "2.7.0",
+  "version": "2.8.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -23,6 +23,7 @@
     "@capacitor/share": "^8.0.1",
     "@capgo/capacitor-nfc": "^8.0.28",
     "@capgo/capacitor-printer": "^8.0.14",
+    "@google/model-viewer": "^4.3.1",
     "@imgly/background-removal": "^1.7.0",
     "@pantrist/capacitor-plugin-ml-kit-text-recognition": "^8.0.0",
     "capacitor-plugin-cdv-purchase": "^13.16.1",
