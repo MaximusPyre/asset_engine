@@ -158,6 +158,7 @@ export function FindPage() {
                     maps={maps}
                     fixturesByRoom={fixturesByRoom}
                     onClick={() => navigate(`/containers/${item.boxId}`)}
+                    onGuide={() => navigate(`/locate/${item.boxId}`)}
                   />
                 ))}
               </Card>
@@ -175,6 +176,7 @@ export function FindPage() {
                     maps={maps}
                     fixturesByRoom={fixturesByRoom}
                     onClick={() => navigate(`/containers/${c.id}`)}
+                    onGuide={() => navigate(`/locate/${c.id}`)}
                   />
                 ))}
               </Card>
@@ -199,11 +201,13 @@ function ItemResultRow({
   maps,
   fixturesByRoom,
   onClick,
+  onGuide,
 }: {
   item: Item
   maps: LocationMaps
   fixturesByRoom: Map<Id, Fixture[]>
   onClick: () => void
+  onGuide?: () => void
 }) {
   const url = useObjectUrl(item.photo)
   const path = formatLocationPath(resolveItemPath(item.boxId, maps))
@@ -211,10 +215,11 @@ function ItemResultRow({
   const lineValue = (item.value ?? 0) * (item.quantity ?? 1)
 
   return (
+    <div className="flex w-full items-stretch">
     <button
       type="button"
       onClick={onClick}
-      className="flex w-full items-center gap-3 p-3 text-left transition-colors active:bg-surface-muted"
+      className="flex min-w-0 flex-1 items-center gap-3 p-3 text-left transition-colors active:bg-surface-muted"
     >
       <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-surface-muted">
         {url ? (
@@ -248,6 +253,17 @@ function ItemResultRow({
         </span>
       )}
     </button>
+    {hint && onGuide && (
+      <button
+        type="button"
+        onClick={onGuide}
+        aria-label="Guide me to this item"
+        className="flex w-12 shrink-0 items-center justify-center border-l border-border text-xl transition-colors active:bg-brand-50"
+      >
+        🧭
+      </button>
+    )}
+    </div>
   )
 }
 
@@ -256,11 +272,13 @@ function ContainerResultRow({
   maps,
   fixturesByRoom,
   onClick,
+  onGuide,
 }: {
   container: Container
   maps: LocationMaps
   fixturesByRoom?: Map<Id, Fixture[]>
   onClick: () => void
+  onGuide?: () => void
 }) {
   const chain = resolveContainerPath(container.id, maps).slice(1)
   const path = formatLocationPath(chain)
@@ -269,10 +287,11 @@ function ContainerResultRow({
     : null
 
   return (
+    <div className="flex w-full items-stretch">
     <button
       type="button"
       onClick={onClick}
-      className="flex w-full items-center gap-3 p-3 text-left transition-colors active:bg-surface-muted"
+      className="flex min-w-0 flex-1 items-center gap-3 p-3 text-left transition-colors active:bg-surface-muted"
     >
       <span
         className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-xl"
@@ -298,6 +317,17 @@ function ContainerResultRow({
         )}
       </span>
     </button>
+    {hint && onGuide && (
+      <button
+        type="button"
+        onClick={onGuide}
+        aria-label="Guide me to this container"
+        className="flex w-12 shrink-0 items-center justify-center border-l border-border text-xl transition-colors active:bg-brand-50"
+      >
+        🧭
+      </button>
+    )}
+    </div>
   )
 }
 

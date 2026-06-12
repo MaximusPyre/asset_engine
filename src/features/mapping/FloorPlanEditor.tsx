@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import type { Box, Fixture, Room } from '@/types'
+import type { Box, Fixture, Room, RoomAnchor } from '@/types'
 import { cn } from '@/lib/cn'
 import { containerEmoji } from '@/features/containers/containerTypes'
 import { useWallet } from '@/features/game/wallet'
@@ -33,6 +33,11 @@ interface FloorPlanEditorProps {
   /** Object URL of the room's reference photo, shown as a build underlay. */
   referencePhotoUrl?: string | null
   showReference?: boolean
+  /** Origin points (guided find) rendered as ⚓ pins. */
+  anchors?: RoomAnchor[]
+  /** When true, the next clean map tap places an origin point. */
+  placingAnchor?: boolean
+  onPlaceAnchor?: (x: number, y: number) => void
   onPlace: (boxId: string, x: number, y: number) => void
   onMove: (boxId: string, x: number, y: number) => void
   onMarkerTap: (boxId: string) => void
@@ -55,6 +60,9 @@ export function FloorPlanEditor({
   selectedFixtureId,
   referencePhotoUrl,
   showReference = false,
+  anchors = [],
+  placingAnchor = false,
+  onPlaceAnchor,
   onPlace,
   onMove,
   onMarkerTap,
@@ -206,7 +214,11 @@ export function FloorPlanEditor({
     if (pointers.current.size < 2) gesture.current = null
     if (pointers.current.size === 0) {
       if (wasTap) {
-        if (placingBoxId) {
+        if (placingAnchor && onPlaceAnchor) {
+          // A clean tap drops the pending origin point.
+          const { x, y } = toNormalised(e.clientX, e.clientY)
+          onPlaceAnchor(x, y)
+        } else if (placingBoxId) {
           // A clean tap on empty canvas places the pending box.
           const { x, y } = toNormalised(e.clientX, e.clientY)
           onPlace(placingBoxId, x, y)
@@ -666,6 +678,7 @@ export function FloorPlanEditor({
         className={cn(
           'relative overflow-hidden rounded-2xl border border-border bg-canvas',
           placingBoxId && 'ring-2 ring-brand-400',
+          placingAnchor && 'ring-2 ring-sky-400',
           decorating && 'ring-2 ring-amber-400',
         )}
         style={{ touchAction: 'none', aspectRatio: W / H }}
@@ -736,6 +749,41 @@ export function FloorPlanEditor({
 
             {/* Stationary fixtures (furniture layer) */}
             {fixtures.map(renderFixture)}
+
+            {/* Origin points (guided-find anchors) */}
+            {anchors.map((a) => {
+              const r = unit * 0.032
+              return (
+                <g
+                  key={a.id}
+                  transform={`translate(${a.x * W}, ${a.y * H})`}
+                  style={{ pointerEvents: 'none' }}
+                >
+                  <circle r={r} fill="#0ea5e9" stroke="#ffffff" strokeWidth={r * 0.25} filter={`url(#${shadowId})`} />
+                  <text
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fontSize={r * 1.2}
+                    style={{ userSelect: 'none' }}
+                  >
+                    ⚓
+                  </text>
+                  <text
+                    y={r * 1.9}
+                    textAnchor="middle"
+                    fontSize={r * 0.85}
+                    fontWeight={700}
+                    fill="#0369a1"
+                    stroke="#ffffff"
+                    strokeWidth={r * 0.22}
+                    paintOrder="stroke"
+                    style={{ userSelect: 'none' }}
+                  >
+                    {a.label}
+                  </text>
+                </g>
+              )
+            })}
 
             {/* Container markers */}
             <g

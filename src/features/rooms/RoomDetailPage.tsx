@@ -28,6 +28,7 @@ import { locationHintSentence } from '@/features/mapping/relativeLocation'
 import { FLOOR_STYLES } from '@/features/mapping/floorStyles'
 import { usePro } from '@/features/pro/ProContext'
 import { ManticoreARScan, arAvailable, isArCancel } from '@/features/ar/arScanPlugin'
+import { AnchorsSection, makeAnchor } from '@/features/locate/AnchorsSection'
 import { RoomBuildMeter } from './RoomBuildMeter'
 import { Room3DView } from './Room3DView'
 import { formatCurrency } from '@/lib/format'
@@ -50,6 +51,7 @@ export function RoomDetailPage() {
   const [view3d, setView3d] = useState(false)
   const [scanning, setScanning] = useState(false)
   const [scanMsg, setScanMsg] = useState<string | null>(null)
+  const [placingAnchorName, setPlacingAnchorName] = useState<string | null>(null)
   const { isPro, openPaywall } = usePro()
 
   const valuation = useValuation()
@@ -298,6 +300,15 @@ export function RoomDetailPage() {
             selectedFixtureId={selectedFixtureId}
             referencePhotoUrl={referencePhotoUrl ?? null}
             showReference={showReference}
+            anchors={room.anchors ?? []}
+            placingAnchor={placingAnchorName != null}
+            onPlaceAnchor={(x, y) => {
+              if (!placingAnchorName) return
+              void roomsRepo.update(room.id, {
+                anchors: [...(room.anchors ?? []), makeAnchor(placingAnchorName, x, y)],
+              })
+              setPlacingAnchorName(null)
+            }}
             onPlace={handlePlace}
             onMove={handleMove}
             onMarkerTap={(boxId) => navigate(`/containers/${boxId}`)}
@@ -478,6 +489,18 @@ export function RoomDetailPage() {
             Tip: drag a marker to reposition it, or tap to open the container.
             Use Build mode to furnish the room like the real thing.
           </p>
+        )}
+
+        {!decorating && (
+          <AnchorsSection
+            room={room}
+            placingName={placingAnchorName}
+            onStartPlacing={(name) => {
+              setView3d(false)
+              setPlacingAnchorName(name)
+            }}
+            onCancelPlacing={() => setPlacingAnchorName(null)}
+          />
         )}
 
         <div className="flex items-center justify-between">
