@@ -8,24 +8,29 @@ import { usePro } from '@/features/pro/ProContext'
 import type { Container } from '@/types'
 import { Model3DViewer } from './Model3DViewer'
 import {
-  createMeshTask,
+  MESH3D_PROVIDERS,
+  Mesh3DError,
+  createMesh3DTask,
   downloadGlb,
-  getMeshyKey,
-  setMeshyKey,
-  pollMeshTask,
-  MeshyError,
-} from './meshy'
+  getMesh3DProvider,
+  getProviderKey,
+  pollMesh3DTask,
+  setMesh3DProvider,
+  setProviderKey,
+  type Mesh3DProvider,
+} from './mesh3d'
 
 const POLL_MS = 6000
 
 /**
- * AI photogrammetry panel: turns the container's orbit capture into a real
- * textured GLB mesh via Meshy, with resumable cloud progress, and renders the
- * finished model in a WebGL viewer.
+ * AI mesh panel: turns the container's orbit capture into a real textured
+ * GLB via a pluggable cloud provider (fal.ai by default, Meshy optional),
+ * with resumable cloud progress and a WebGL viewer for the result.
  */
 export function AiModelPanel({ container }: { container: Container }) {
   const { isPro, openPaywall } = usePro()
-  const [keyModal, setKeyModal] = useState(false)
+  const [setupOpen, setSetupOpen] = useState(false)
+  const [provider, setProvider] = useState<Mesh3DProvider>(getMesh3DProvider)
   const [keyDraft, setKeyDraft] = useState('')
   const [progress, setProgress] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -33,6 +38,7 @@ export function AiModelPanel({ container }: { container: Container }) {
 
   const taskId = container.model3dTaskId ?? null
   const hasFrames = (container.spinFrames?.length ?? 0) > 0
+  const providerInfo = MESH3D_PROVIDERS.find((p) => p.id === provider)!
 
   const finishTask = useCallback(
     async (glbUrl: string) => {
@@ -49,28 +55,27 @@ export function AiModelPanel({ container }: { container: Container }) {
   // Resumable polling: any open container page with a pending task drives it.
   useEffect(() => {
     if (!taskId) return
-    const key = getMeshyKey()
-    if (!key) return
     let stopped = false
 
     const tick = async () => {
       if (busyRef.current || stopped) return
       busyRef.current = true
       try {
-        const state = await pollMeshTask(taskId, key)
+        const state = await pollMesh3DTask(taskId)
         if (stopped) return
         if (state.status === 'SUCCEEDED' && state.glbUrl) {
           await finishTask(state.glbUrl)
-        } else if (state.status === 'FAILED' || state.status === 'CANCELED') {
+        } else if (state.status === 'FAILED') {
           setError(state.error ?? 'Model generation failed — try a new capture.')
           setProgress(null)
           await containersRepo.update(container.id, { model3dTaskId: undefined })
         } else {
           setProgress(state.progress)
+          setError(null)
         }
       } catch (err) {
         if (!stopped) {
-          setError(err instanceof MeshyError ? err.message : 'Network hiccup — retrying…')
+          setError(err instanceof Mesh3DError ? err.message : 'Network hiccup — retrying…')
         }
       } finally {
         busyRef.current = false
@@ -85,29 +90,40 @@ export function AiModelPanel({ container }: { container: Container }) {
     }
   }, [taskId, container.id, finishTask])
 
-  const start = async () => {
-    if (!isPro) return openPaywall('item-3d')
-    const key = getMeshyKey()
-    if (!key) {
-      setKeyDraft('')
-      setKeyModal(true)
-      return
-    }
+  const begin = useCallback(async () => {
     setError(null)
     try {
       setProgress(0)
-      const id = await createMeshTask(container.spinFrames ?? [], key)
+      const id = await createMesh3DTask(container.spinFrames ?? [])
       await containersRepo.update(container.id, { model3dTaskId: id })
     } catch (err) {
       setProgress(null)
-      setError(err instanceof MeshyError ? err.message : 'Could not start generation.')
+      setError(err instanceof Mesh3DError ? err.message : 'Could not start generation.')
     }
+  }, [container.id, container.spinFrames])
+
+  const start = () => {
+    if (!isPro) return openPaywall('item-3d')
+    const active = getMesh3DProvider()
+    if (!getProviderKey(active)) {
+      setProvider(active)
+      setKeyDraft('')
+      setSetupOpen(true)
+      return
+    }
+    void begin()
   }
 
-  const saveKey = () => {
-    setMeshyKey(keyDraft)
-    setKeyModal(false)
-    if (keyDraft.trim()) void start()
+  const pickProvider = (p: Mesh3DProvider) => {
+    setProvider(p)
+    setKeyDraft(getProviderKey(p))
+  }
+
+  const saveSetup = () => {
+    setMesh3DProvider(provider)
+    setProviderKey(provider, keyDraft)
+    setSetupOpen(false)
+    if (keyDraft.trim()) void begin()
   }
 
   return (
@@ -121,20 +137,24 @@ export function AiModelPanel({ container }: { container: Container }) {
             {progress != null && progress > 0 ? ` ${progress}%` : ''}
           </p>
           <div className="h-1.5 overflow-hidden rounded-full bg-violet-200/60">
-            <div
-              className="h-full rounded-full bg-violet-500 transition-all duration-700"
-              style={{ width: `${Math.max(progress ?? 0, 4)}%` }}
-            />
+            {progress != null && progress > 0 ? (
+              <div
+                className="h-full rounded-full bg-violet-500 transition-all duration-700"
+                style={{ width: `${Math.max(progress, 4)}%` }}
+              />
+            ) : (
+              <div className="h-full w-1/3 animate-pulse rounded-full bg-violet-500" />
+            )}
           </div>
           <p className="text-[11px] text-violet-600">
-            Usually 2–5 minutes. Safe to leave this page — it resumes whenever
+            Usually 1–5 minutes. Safe to leave this page — it resumes whenever
             you come back.
           </p>
         </div>
       ) : hasFrames ? (
         <button
           type="button"
-          onClick={() => void start()}
+          onClick={start}
           className="flex items-center justify-center gap-2 rounded-xl border border-violet-300 bg-gradient-to-r from-violet-50 to-fuchsia-50 px-3 py-2 text-sm font-semibold text-violet-700 transition-colors hover:bg-violet-100"
         >
           ✨ {container.model3d ? 'Re-build real 3D model' : 'Build a real 3D model (AI)'}
@@ -146,42 +166,90 @@ export function AiModelPanel({ container }: { container: Container }) {
         </button>
       ) : null}
 
+      {!taskId && hasFrames && (
+        <button
+          type="button"
+          onClick={() => {
+            pickProvider(getMesh3DProvider())
+            setSetupOpen(true)
+          }}
+          className="self-end text-[11px] font-semibold text-slate-400"
+        >
+          ⚙️ 3D provider settings
+        </button>
+      )}
+
       {error && (
         <p className="rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>
       )}
 
-      <Modal open={keyModal} onClose={() => setKeyModal(false)} title="✨ AI 3D models">
+      <Modal open={setupOpen} onClose={() => setSetupOpen(false)} title="✨ AI 3D models">
         <div className="flex flex-col gap-3">
           <p className="text-sm text-slate-600">
-            Real mesh reconstruction runs on{' '}
-            <span className="font-semibold">Meshy</span> — your orbit photos are
-            sent once, a textured 3D model comes back and is stored on your
-            device. You need a free Meshy account and API key.
+            Your orbit photos are sent once to a 3D AI service, a textured
+            model comes back and is stored on your device. Bring your own key —
+            it never leaves this phone.
           </p>
-          <ol className="list-decimal pl-5 text-xs leading-relaxed text-slate-500">
-            <li>
-              Create an account at{' '}
+
+          <div className="flex flex-col gap-1.5">
+            {MESH3D_PROVIDERS.map((p) => (
               <button
+                key={p.id}
                 type="button"
-                className="font-semibold text-brand-600 underline"
-                onClick={() => void openExternal('https://www.meshy.ai/api')}
+                onClick={() => pickProvider(p.id)}
+                className={`rounded-xl border px-3 py-2 text-left transition-colors ${
+                  provider === p.id
+                    ? 'border-violet-400 bg-violet-50'
+                    : 'border-slate-200 bg-white'
+                }`}
               >
-                meshy.ai
-              </button>{' '}
-              (free tier includes credits)
-            </li>
-            <li>Open Settings → API Keys → create a key</li>
-            <li>Paste it below — it never leaves this device</li>
+                <span className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+                  {p.name}
+                  {p.id === 'fal' && (
+                    <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold uppercase text-emerald-700">
+                      Recommended
+                    </span>
+                  )}
+                  {getProviderKey(p.id) && (
+                    <span className="text-[10px] font-normal text-emerald-600">
+                      ✓ key saved
+                    </span>
+                  )}
+                </span>
+                <span className="mt-0.5 block text-[11px] leading-snug text-slate-500">
+                  {p.blurb}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          <ol className="list-decimal pl-5 text-xs leading-relaxed text-slate-500">
+            {providerInfo.steps.map((s, i) =>
+              i === 0 ? (
+                <li key={s}>
+                  <button
+                    type="button"
+                    className="font-semibold text-brand-600 underline"
+                    onClick={() => void openExternal(providerInfo.keyUrl)}
+                  >
+                    {s}
+                  </button>
+                </li>
+              ) : (
+                <li key={s}>{s}</li>
+              ),
+            )}
           </ol>
+
           <TextField
-            label="Meshy API key"
-            placeholder="msy_…"
+            label={providerInfo.keyLabel}
+            placeholder={providerInfo.keyPlaceholder}
             value={keyDraft}
             onChange={(e) => setKeyDraft(e.target.value)}
             autoCapitalize="none"
           />
-          <Button block disabled={!keyDraft.trim()} onClick={saveKey}>
-            Save & start building
+          <Button block onClick={saveSetup}>
+            {keyDraft.trim() ? 'Save & start building' : 'Save'}
           </Button>
         </div>
       </Modal>

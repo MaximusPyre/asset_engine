@@ -1,0 +1,11 @@
+v2.8.1 (code 26)
+
+3D MODELS WITHOUT A SUBSCRIPTION 💸
+
+CHANGED — AI 3D provider is now pluggable:
+• NEW default: fal.ai (Hunyuan3D multi-view) — pay-per-use, NO subscription
+  - Free trial credits on signup, then ~5¢ per textured model
+  - Uses your front / back / side orbit angles for accurate geometry
+• Meshy kept as an option for anyone who already pays for their API
+• Pick provider + paste key in the new "⚙️ 3D provider settings" dialog
+• In-progress and finished models from v2.8.0 keep working unchanged
