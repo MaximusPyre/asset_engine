@@ -5,14 +5,39 @@ import type { GameStats } from './xp'
  * The player's wallet + cosmetic locker, persisted in localStorage.
  *
  * Coins are PARTLY derived (XP drip + achievement bonuses, see useGame) and
- * partly journaled here (quests, streaks). Diamonds are fully journaled —
- * they only come from level-ups, rewarded ads, quests, and the Pro monthly
- * grant. Spending is always journaled.
+ * partly journaled here (quests, streaks). Diamonds are fully journaled.
+ *
+ * SECURITY MODEL — diamonds buy real cloud AI (fal.ai / OpenAI through our
+ * paid proxy), so they are treated as money:
+ *   • Legitimate faucets: rewarded ads (small, daily-capped), the Pro
+ *     monthly grant, and Google Play diamond packs. NOTHING else mints
+ *     diamonds — not levels, quests, boosts, or the spin wheel, because all
+ *     of those are powered by free, repeatable data entry.
+ *   • The persisted wallet carries an integrity signature; a hand-edited
+ *     wallet zeroes its monetary fields on load (cosmetics are kept —
+ *     they're not money).
+ * This is honest-user hardening, not DRM: a rooted device can always beat
+ * client-side state. The cost ceiling lives server-side (worker rate caps).
  */
 
 const WALLET_KEY = 'manticore.game.wallet.v1'
+const WALLET_SIG_KEY = 'manticore.game.wallet.sig'
 /** Legacy key from v2.2.0 — migrated into the wallet on first load. */
 const LEGACY_SPENT_KEY = 'manticore.game.spentCoins'
+
+/** Build-constant salt: raises the bar from "edit a number" to "read the source". */
+const SIG_SALT = 'mae-wallet-integrity-v1:7f3c'
+
+function walletSig(json: string): string {
+  // FNV-1a over salt+json — cheap, deterministic, no async crypto needed.
+  let h = 0x811c9dc5
+  const s = SIG_SALT + json
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i)
+    h = Math.imul(h, 0x01000193)
+  }
+  return (h >>> 0).toString(36)
+}
 
 export type CosmeticSlot = 'theme' | 'marker' | 'badge'
 
@@ -55,6 +80,8 @@ export interface WalletState {
   boosts: ActiveBoost[]
   /** dayKey → quest reroll count (changes the daily quest draw). */
   questRolls: Record<string, number>
+  /** Rewarded-ad diamond grants today (daily fraud cap). */
+  adGrants: { day: string; count: number } | null
 }
 
 const DEFAULT_WALLET: WalletState = {
@@ -75,6 +102,7 @@ const DEFAULT_WALLET: WalletState = {
   freeSpinDay: '',
   boosts: [],
   questRolls: {},
+  adGrants: null,
 }
 
 let cache: WalletState | null = null
@@ -84,7 +112,21 @@ function load(): WalletState {
   try {
     const raw = localStorage.getItem(WALLET_KEY)
     if (raw) {
-      return { ...DEFAULT_WALLET, ...(JSON.parse(raw) as Partial<WalletState>) }
+      const parsed = { ...DEFAULT_WALLET, ...(JSON.parse(raw) as Partial<WalletState>) }
+      // Integrity check. A missing signature is accepted once (pre-signature
+      // wallets from older versions) and gets signed on the next write; a
+      // PRESENT-but-wrong signature means the JSON was hand-edited — zero
+      // the monetary fields, keep the cosmetics and history.
+      const sig = localStorage.getItem(WALLET_SIG_KEY)
+      if (sig != null && sig !== walletSig(raw)) {
+        parsed.diamonds = 0
+        parsed.spentDiamonds = 0
+        parsed.bonusCoins = 0
+        parsed.spentCoins = 0
+        parsed.spins = 0
+        parsed.adGrants = null
+      }
+      return parsed
     }
     // First run: migrate v2.2.0's spent-coins counter.
     const legacySpent = Number(localStorage.getItem(LEGACY_SPENT_KEY))
@@ -107,7 +149,9 @@ function write(mutate: (w: WalletState) => void) {
   mutate(next)
   cache = next
   try {
-    localStorage.setItem(WALLET_KEY, JSON.stringify(next))
+    const json = JSON.stringify(next)
+    localStorage.setItem(WALLET_KEY, json)
+    localStorage.setItem(WALLET_SIG_KEY, walletSig(json))
   } catch {
     // Storage full/unavailable — state still lives in memory for the session.
   }
@@ -144,16 +188,45 @@ export function addDiamonds(amount: number) {
   })
 }
 
-/** +2 diamonds per level gained. Retroactive on first run (fun surprise). */
-export function grantLevelDiamonds(level: number): number {
+/**
+ * +40 COINS per level gained (retroactive on first run). Levels derive from
+ * inventory stats, which junk data entry can grind — so level-ups must never
+ * mint diamonds. Coins are a closed loop; diamonds are money.
+ */
+export const LEVEL_UP_COINS = 40
+
+export function grantLevelCoins(level: number): number {
   const w = getWallet()
   if (level <= w.lastLevelRewarded) return 0
-  const gained = (level - w.lastLevelRewarded) * 2
+  const gained = (level - w.lastLevelRewarded) * LEVEL_UP_COINS
   write((s) => {
-    s.diamonds += gained
+    s.bonusCoins += gained
     s.lastLevelRewarded = level
   })
   return gained
+}
+
+/**
+ * Rewarded-ad diamond grant with a hard daily cap. The ONLY free diamond
+ * faucet in the app. Returns the amount actually granted (0 when capped).
+ */
+export function grantAdDiamonds(amount: number, dailyCap: number): number {
+  const day = localDayKey()
+  const w = getWallet()
+  const used = w.adGrants?.day === day ? w.adGrants.count : 0
+  if (used >= dailyCap) return 0
+  write((s) => {
+    s.diamonds += amount
+    s.adGrants = { day, count: used + 1 }
+  })
+  return amount
+}
+
+/** Rewarded-ad grants left today. */
+export function adGrantsLeft(dailyCap: number, w: WalletState = getWallet()): number {
+  const day = localDayKey()
+  const used = w.adGrants?.day === day ? w.adGrants.count : 0
+  return Math.max(0, dailyCap - used)
 }
 
 /** Pro perk: monthly diamond allowance. Returns the amount granted (0 if already paid). */
@@ -234,9 +307,11 @@ export function claimQuestReward(
   const day = localDayKey()
   const w = getWallet()
   if (w.questClaims[day]?.includes(questId)) return
+  // Hard floor: quests can NEVER mint diamonds (farmable via data entry),
+  // regardless of what a quest definition claims.
+  void diamonds
   write((s) => {
     s.bonusCoins += coins
-    s.diamonds += diamonds
     s.questClaims[day] = [...(s.questClaims[day] ?? []), questId]
   })
 }

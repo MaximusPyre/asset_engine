@@ -4,4 +4,13 @@ compatibility_date = "2026-06-01"
 
 # Secrets (set these, never commit them):
 #   npx wrangler secret put FAL_KEY      # your fal.ai key: "id:secret"
+#   npx wrangler secret put OPENAI_KEY   # your OpenAI key: "sk-…"
 #   npx wrangler secret put APP_SECRET   # random string, mirrored in the app
+
+# Per-IP daily rate caps (recommended before launch). Create the namespace,
+# paste its id below, and redeploy — without this binding caps are skipped:
+#   npx wrangler kv namespace create RATE
+#
+# [[kv_namespaces]]
+# binding = "RATE"
+# id = "<paste the id printed by the command above>"

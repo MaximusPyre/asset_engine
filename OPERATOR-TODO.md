@@ -83,12 +83,13 @@ Create these EXACT ids (the app registers them by id):
 
 | Type | Product id | Suggested price |
 |---|---|---|
-| Subscription | `pro_monthly` | $4.99/month |
+| Subscription | `manticore_asset_engine` (base plan `manticore-asset-engine-pro-monthly`) | $4.99/month — ✅ DONE, already created |
 | In-app product (one-time, legacy) | `pro_unlock` | $14.99 (keep if already live) |
 | In-app product (consumable) | `diamonds_60` | $2.99 |
 | In-app product (consumable) | `diamonds_150` | $5.99 |
 | In-app product (consumable) | `diamonds_400` | $12.99 |
 
+The app code targets exactly these ids (`src/features/pro/config.ts`).
 Activate every product. Add yourself under Settings → License testing to
 test purchases without being charged.
 
@@ -137,16 +138,42 @@ cd android && ./gradlew bundleRelease
 ## 6. Pre-flight test list (license-tester account, real device)
 
 - [ ] Buy `diamonds_60` → wallet +60 💎, loot toast fires.
-- [ ] Subscribe `pro_monthly` → Pro features unlock, monthly 💎 grant lands.
+- [ ] Subscribe `manticore_asset_engine` monthly plan → Pro features unlock, monthly 💎 grant lands.
 - [ ] 3D scan a container → "Build now · 12 💎" (8 💎 once subscribed) → model arrives.
 - [ ] AI Appraiser run → diamonds deducted, values land, refund on airplane-mode failure.
-- [ ] Watch a rewarded ad → +10 💎.
+- [ ] Coin Store → Watch ad → +1 💎 (button shows the remaining daily allowance).
 - [ ] Inventory report / backup export → file lands in Documents/Manticore AND share sheet opens.
 - [ ] Share a tour file + (after worker deploy) publish/visit by code.
 - [ ] Background location: full opt-in flow, then arrival notification with app killed.
 
+## 7. Worker rate caps (RECOMMENDED before launch — 5 minutes)
+
+The AI proxy now supports per-IP daily caps (12 3D submits, 30 appraisals)
+that protect your fal.ai/OpenAI balance even if someone extracts the app
+secret from the APK. Enable them:
+
+```bash
+cd server/manticore-3d-proxy
+npx wrangler kv namespace create RATE
+# paste the printed id into the commented [[kv_namespaces]] block in wrangler.toml
+npx wrangler deploy
+```
+
+Also set hard spend limits in the fal.ai and OpenAI billing dashboards —
+that's the final backstop no exploit can pass.
+
+## Economy security model (what's already locked down in-app)
+- Diamonds are mintable ONLY by: rewarded ads (+1 💎, max 20/day), the Pro
+  monthly grant (once per calendar month), and Google Play diamond packs
+  (idempotent per transaction id).
+- Levels, quests, boosts, and the Lucky Spin pay coins/cosmetics only —
+  anything driven by data entry can be farmed and must never mint diamonds.
+- The wallet in localStorage carries an integrity signature; hand-edited
+  wallets zero their diamonds/coins on load.
+
 ## Later (before heavy scale, not blocking launch)
 - Play Integrity verification on both workers (the APK-embedded APP_SECRET
   only deters casual abuse).
-- Cloudflare rate-limit rules on `/api/3d/submit` and `/api/appraise`.
 - Server-side IAP receipt validation if fraud ever shows up.
+- AdMob server-side reward verification (SSV) once there's a backend with
+  user identity.

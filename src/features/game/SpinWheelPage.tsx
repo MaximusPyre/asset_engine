@@ -99,7 +99,7 @@ export function SpinWheelPage() {
 
   return (
     <>
-      <TopBar title="Lucky Spin" subtitle="Win coins, diamonds & boosts" back />
+      <TopBar title="Lucky Spin" subtitle="Win coins, boosts & cosmetics" back />
       <div className="flex flex-col gap-4 p-4 pb-8">
         <Card className="flex items-center justify-between bg-gradient-to-br from-slate-900 to-slate-800 p-3.5 text-white">
           <p className="text-lg font-extrabold">

@@ -10,10 +10,13 @@
 export const PRO_PRODUCT_ID = 'pro_unlock'
 
 /**
- * Pro subscription id. Create a monthly subscription with this id in Play
- * Console; new users subscribe, legacy one-time owners are grandfathered.
+ * Pro subscription — matches the LIVE Google Play Console configuration:
+ * subscription product `manticore_asset_engine` with base plan
+ * `manticore-asset-engine-pro-monthly`. New users subscribe; legacy one-time
+ * owners are grandfathered.
  */
-export const PRO_SUBSCRIPTION_ID = 'pro_monthly'
+export const PRO_SUBSCRIPTION_ID = 'manticore_asset_engine'
+export const PRO_BASE_PLAN_ID = 'manticore-asset-engine-pro-monthly'
 
 /** Shown until the real localized price is loaded from the store. */
 export const PRO_PRICE_FALLBACK = '$4.99/mo'
@@ -21,8 +24,16 @@ export const PRO_PRICE_FALLBACK = '$4.99/mo'
 /** Diamonds granted to Pro members each month. */
 export const PRO_MONTHLY_DIAMONDS = 60
 
-/** Diamonds granted per rewarded ad watch. */
-export const REWARDED_AD_DIAMONDS = 10
+/**
+ * Diamonds granted per rewarded ad watch, with a hard daily cap.
+ *
+ * ECONOMY MATH: rewarded eCPM runs ~$10-40 → ~$0.01-0.04 revenue per view.
+ * 1 💎/ad means a 12 💎 3D build takes 12 ads (~$0.12-0.48 revenue) against
+ * ~$0.05-0.10 of fal.ai cost — ad-grinders still make us money. At the old
+ * 10 💎/ad we LOST money on every ad-funded build.
+ */
+export const REWARDED_AD_DIAMONDS = 1
+export const REWARDED_AD_DAILY_CAP = 20
 
 /**
  * Master switch for ads. Free tier sees a banner + can watch rewarded ads

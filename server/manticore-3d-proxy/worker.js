@@ -15,9 +15,35 @@
  *   APP_SECRET — shared secret the app sends as X-MAE-App
  *
  * NOTE: the shared secret is an obfuscation gate, not real auth — anyone who
- * extracts it from the APK could burn credits. Before scaling, add Play
- * Integrity verification or per-user tokens, plus a Workers rate limiter.
+ * extracts it from the APK could burn credits. Two cost ceilings:
+ *   1. Per-IP daily caps below (enabled by binding a KV namespace as RATE —
+ *      see wrangler.toml). Without the binding the caps are skipped.
+ *   2. Hard spend limits you set in the fal.ai / OpenAI dashboards.
+ * Before scaling further, add Play Integrity verification or per-user tokens.
  */
+
+/** Per-IP requests per UTC day. Submit is the expensive one (~$0.05+/call). */
+const DAILY_LIMITS = { submit: 12, appraise: 30 }
+
+/**
+ * Count + enforce a per-IP daily cap via KV. Fails OPEN (allows) when the
+ * RATE binding is absent or KV errors — availability over strictness; the
+ * provider dashboard spend limit is the final backstop.
+ */
+async function overLimit(env, request, bucket) {
+  if (!env.RATE) return false
+  try {
+    const ip = request.headers.get('CF-Connecting-IP') ?? 'unknown'
+    const day = new Date().toISOString().slice(0, 10)
+    const key = `${bucket}:${day}:${ip}`
+    const used = Number((await env.RATE.get(key)) ?? 0)
+    if (used >= DAILY_LIMITS[bucket]) return true
+    await env.RATE.put(key, String(used + 1), { expirationTtl: 90_000 })
+    return false
+  } catch {
+    return false
+  }
+}
 
 const FAL_SUBMIT = 'https://queue.fal.run/fal-ai/hunyuan3d/v2/multi-view'
 const FAL_REQUESTS = 'https://queue.fal.run/fal-ai/hunyuan3d/requests'
@@ -57,6 +83,9 @@ export default {
     const auth = { Authorization: `Key ${env.FAL_KEY}` }
 
     if (request.method === 'POST' && url.pathname === '/api/3d/submit') {
+      if (await overLimit(env, request, 'submit')) {
+        return json({ error: 'daily limit reached — try again tomorrow' }, 429)
+      }
       const { front, back, left } = await request.json().catch(() => ({}))
       if (!front || !back || !left) {
         return json({ error: 'front, back and left images are required' }, 400)
@@ -77,6 +106,9 @@ export default {
     }
 
     if (request.method === 'POST' && url.pathname === '/api/appraise') {
+      if (await overLimit(env, request, 'appraise')) {
+        return json({ error: 'daily limit reached — try again tomorrow' }, 429)
+      }
       const { items } = await request.json().catch(() => ({}))
       if (!Array.isArray(items) || items.length === 0) {
         return json({ error: 'items array is required' }, 400)
