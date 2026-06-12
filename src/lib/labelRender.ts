@@ -1,7 +1,18 @@
 import QRCode from 'qrcode'
+import { registerPlugin } from '@capacitor/core'
 import { Printer } from '@capgo/capacitor-printer'
 import { encodeBoxPayload } from './qr'
 import { isNativePlatform } from './platform'
+
+/** Native "Save as…" via Android's Storage Access Framework. */
+interface ManticoreFilesPlugin {
+  saveAs(opts: {
+    sourcePath: string
+    filename: string
+    mimeType: string
+  }): Promise<{ saved: boolean; canceled: boolean; uri?: string }>
+}
+const ManticoreFiles = registerPlugin<ManticoreFilesPlugin>('ManticoreFiles')
 
 export interface LabelContent {
   code: string
@@ -326,10 +337,61 @@ export async function saveToDevice(blob: Blob, filename: string): Promise<string
   }
 }
 
+type ExportAction = 'folder' | 'share' | 'done'
+
 /**
- * Share a file via the native sheet, falling back to a download. On native
- * the file is ALSO saved to Documents/Manticore first, so dismissing the
- * share sheet never loses it.
+ * In-app bottom sheet asking what to do with an exported file. Pure DOM (no
+ * React) so any code path — labels, backups, reports, STLs — can call it.
+ */
+function chooseExportAction(filename: string, savedTo: string | null): Promise<ExportAction> {
+  return new Promise((resolve) => {
+    const overlay = document.createElement('div')
+    overlay.style.cssText =
+      'position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,.55);display:flex;align-items:flex-end;justify-content:center;'
+    const sheet = document.createElement('div')
+    sheet.style.cssText =
+      'background:#fff;border-radius:20px 20px 0 0;padding:20px 16px calc(20px + env(safe-area-inset-bottom));width:100%;max-width:480px;font-family:system-ui,sans-serif;'
+    const finish = (action: ExportAction) => {
+      overlay.remove()
+      resolve(action)
+    }
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) finish('done')
+    })
+
+    const title = document.createElement('p')
+    title.textContent = filename
+    title.style.cssText =
+      'margin:0 0 2px;font-weight:700;font-size:15px;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'
+    const sub = document.createElement('p')
+    sub.textContent = savedTo ? `Copy saved to ${savedTo}` : 'Ready to export'
+    sub.style.cssText = 'margin:0 0 14px;font-size:12px;color:#64748b;'
+    sheet.append(title, sub)
+
+    const mkBtn = (label: string, action: ExportAction, primary = false) => {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.textContent = label
+      b.style.cssText = `display:block;width:100%;margin-bottom:8px;padding:13px;border-radius:14px;border:none;font-size:15px;font-weight:600;${
+        primary ? 'background:#4f46e5;color:#fff;' : 'background:#f1f5f9;color:#0f172a;'
+      }`
+      b.addEventListener('click', () => finish(action))
+      sheet.appendChild(b)
+    }
+    mkBtn('📁 Save to a folder on this device…', 'folder', true)
+    mkBtn('📤 Share…', 'share')
+    mkBtn(savedTo ? '✓ Done (already in Documents)' : '✕ Cancel', 'done')
+
+    overlay.appendChild(sheet)
+    document.body.appendChild(overlay)
+  })
+}
+
+/**
+ * Export a file. On native: a quiet permanent copy goes to
+ * Documents/Manticore first, then a sheet asks whether to save it to a
+ * user-picked folder (Storage Access Framework — any folder, SD card,
+ * cloud drive) or hand it to the share sheet. On web: Web Share or download.
  */
 export async function shareOrDownload(
   blob: Blob,
@@ -338,7 +400,7 @@ export async function shareOrDownload(
 ): Promise<void> {
   // Native: the WebView can neither use the Web Share API with files nor
   // download blob: URLs, so both web paths silently no-op. Write the file to
-  // app cache and hand it to the system share sheet instead.
+  // app cache, then let the user choose save-as or share.
   if (isNativePlatform()) {
     const saved = await saveToDevice(blob, filename)
     const [{ Filesystem, Directory }, { Share }] = await Promise.all([
@@ -350,10 +412,20 @@ export async function shareOrDownload(
       data: await blobToBase64(blob),
       directory: Directory.Cache,
     })
-    await Share.share({
-      title: saved ? `${title} (saved to ${saved})` : title,
-      files: [uri],
-    })
+
+    const action = await chooseExportAction(filename, saved)
+    if (action === 'folder') {
+      await ManticoreFiles.saveAs({
+        sourcePath: uri,
+        filename,
+        mimeType: blob.type || 'application/octet-stream',
+      })
+    } else if (action === 'share') {
+      await Share.share({
+        title: saved ? `${title} (saved to ${saved})` : title,
+        files: [uri],
+      })
+    }
     return
   }
 

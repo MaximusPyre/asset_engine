@@ -105,10 +105,32 @@ async function buildRoomGroup(p: RoomPlacement): Promise<THREE.Group> {
     group.add(block)
   }
 
-  // Containers as tiny cubes (your time capsule includes your stuff).
+  // Containers: real scanned meshes when available, else tiny cubes (your
+  // time capsule includes your actual stuff, not stand-in blocks).
   for (const b of boxes) {
     if (b.x == null || b.y == null) continue
     const size = S * 0.05
+
+    if (b.model3d) {
+      try {
+        const gltf = await loader.parseAsync(await b.model3d.arrayBuffer(), '')
+        const obj = gltf.scene
+        const bbox = new THREE.Box3().setFromObject(obj)
+        const dims = bbox.getSize(new THREE.Vector3())
+        const scale = (size * 1.8) / Math.max(dims.x, dims.y, dims.z, 1e-6)
+        obj.scale.setScalar(scale)
+        const center = bbox.getCenter(new THREE.Vector3())
+        const holder = new THREE.Group()
+        obj.position.set(-center.x * scale, -bbox.min.y * scale, -center.z * scale)
+        holder.add(obj)
+        holder.position.set(b.x * W, slabT, b.y * H)
+        group.add(holder)
+        continue
+      } catch {
+        // unreadable mesh — fall through to the cube
+      }
+    }
+
     const cube = new THREE.Mesh(new THREE.BoxGeometry(size, size * 0.9, size))
     cube.position.set(b.x * W, slabT + size * 0.45, b.y * H)
     group.add(cube)

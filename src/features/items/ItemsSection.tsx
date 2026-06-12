@@ -22,15 +22,27 @@ interface ItemsSectionProps {
   boxId: string
   /** Open the "Add item" editor immediately (e.g. from a dashboard shortcut). */
   autoAddItem?: boolean | number
+  /** Open a specific item's editor (deep link from Insurance Readiness). */
+  editItemId?: string
 }
 
-export function ItemsSection({ boxId, autoAddItem }: ItemsSectionProps) {
+export function ItemsSection({ boxId, autoAddItem, editItemId }: ItemsSectionProps) {
   const items = useLiveQuery(() => itemsRepo.listByBox(boxId), [boxId])
   const [editing, setEditing] = useState<Item | 'new' | null>(null)
+  const [consumedDeepLink, setConsumedDeepLink] = useState(false)
 
   useEffect(() => {
     if (autoAddItem) setEditing('new')
   }, [autoAddItem])
+
+  useEffect(() => {
+    if (!editItemId || consumedDeepLink || !items) return
+    const target = items.find((it) => it.id === editItemId)
+    if (target) {
+      setEditing(target)
+      setConsumedDeepLink(true)
+    }
+  }, [editItemId, items, consumedDeepLink])
 
   const total = useMemo(
     () =>

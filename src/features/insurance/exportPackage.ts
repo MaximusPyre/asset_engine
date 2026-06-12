@@ -37,7 +37,28 @@ export async function exportInsurancePackage(): Promise<InsuranceExportResult> {
     console.warn('[insurance] backup export failed', err)
   }
 
-  // 3) Digital twin: one tour file per building that has rooms.
+  // 3) Every 3D scan as a standalone GLB — the actual digital objects.
+  try {
+    const [boxes, fixtures] = await Promise.all([
+      db.boxes.toArray(),
+      db.fixtures.toArray(),
+    ])
+    const safe = (s: string) => s.replace(/[^a-z0-9]+/gi, '_').slice(0, 40) || 'model'
+    for (const b of boxes) {
+      if (!b.model3d) continue
+      const loc = await saveToDevice(b.model3d, `3D_${safe(b.label)}_${b.code}.glb`)
+      if (loc) savedFiles.push(loc)
+    }
+    for (const f of fixtures) {
+      if (!f.model3d) continue
+      const loc = await saveToDevice(f.model3d, `3D_${safe(f.name)}_${f.id.slice(0, 6)}.glb`)
+      if (loc) savedFiles.push(loc)
+    }
+  } catch (err) {
+    console.warn('[insurance] 3D model export failed', err)
+  }
+
+  // 4) Digital twin: one tour file per building that has rooms.
   try {
     const buildings = await db.buildings.toArray()
     for (const b of buildings) {

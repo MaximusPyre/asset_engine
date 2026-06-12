@@ -27,6 +27,7 @@ import { SpinWheelPage } from '@/features/game/SpinWheelPage'
 import { LocatePage } from '@/features/locate/LocatePage'
 import { LendingPage } from '@/features/lending/LendingPage'
 import { AppraisePage } from '@/features/valuation/AppraisePage'
+import { InsuranceReadinessPage } from '@/features/insurance/InsuranceReadinessPage'
 
 // Lazy: pulls in three.js, which only walkthrough visitors should download.
 const RoomWalkPage = lazy(() =>
@@ -88,6 +89,7 @@ export const router = createHashRouter([
       { path: 'locate/:boxId', element: <LocatePage /> },
       { path: 'lending', element: <LendingPage /> },
       { path: 'appraise', element: <AppraisePage /> },
+      { path: 'insurance', element: <InsuranceReadinessPage /> },
       {
         path: 'visit',
         element: (
