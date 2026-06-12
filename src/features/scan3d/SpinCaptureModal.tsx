@@ -21,6 +21,10 @@ interface SpinCaptureModalProps {
 }
 
 type Phase = 'starting' | 'ready' | 'capturing' | 'processing' | 'error'
+type Mode = 'auto' | 'manual'
+
+/** Minimum angles for a usable manual capture (enough for an AI mesh). */
+const MIN_MANUAL_FRAMES = 4
 
 export function SpinCaptureModal({ open, onClose, onComplete }: SpinCaptureModalProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -28,6 +32,7 @@ export function SpinCaptureModal({ open, onClose, onComplete }: SpinCaptureModal
   const framesRef = useRef<Blob[]>([])
   const timerRef = useRef<number | null>(null)
   const [phase, setPhase] = useState<Phase>('starting')
+  const [mode, setMode] = useState<Mode>('auto')
   const [count, setCount] = useState(0)
   const [error, setError] = useState<string | null>(null)
 
@@ -91,6 +96,23 @@ export function SpinCaptureModal({ open, onClose, onComplete }: SpinCaptureModal
     )
   }, [])
 
+  const finalize = useCallback(async () => {
+    if (timerRef.current != null) clearInterval(timerRef.current)
+    timerRef.current = null
+    stopStream()
+    setPhase('processing')
+    // Cut the subject out of the first frame for the icon/marker.
+    let icon: Blob | null = null
+    try {
+      icon = await removeImageBackground(framesRef.current[0]!)
+    } catch (err) {
+      console.warn('[scan3d] background removal failed, using raw frame', err)
+      icon = framesRef.current[0]!
+    }
+    await onComplete([...framesRef.current], icon)
+    onClose()
+  }, [onClose, onComplete, stopStream])
+
   const startCapture = useCallback(() => {
     setPhase('capturing')
     timerRef.current = window.setInterval(() => {
@@ -100,25 +122,20 @@ export function SpinCaptureModal({ open, onClose, onComplete }: SpinCaptureModal
         framesRef.current.push(frame)
         const n = framesRef.current.length
         setCount(n)
-        if (n >= SPIN_FRAME_COUNT) {
-          if (timerRef.current != null) clearInterval(timerRef.current)
-          timerRef.current = null
-          stopStream()
-          setPhase('processing')
-          // Cut the subject out of the first frame for the icon/marker.
-          let icon: Blob | null = null
-          try {
-            icon = await removeImageBackground(framesRef.current[0]!)
-          } catch (err) {
-            console.warn('[scan3d] background removal failed, using raw frame', err)
-            icon = framesRef.current[0]!
-          }
-          await onComplete([...framesRef.current], icon)
-          onClose()
-        }
+        if (n >= SPIN_FRAME_COUNT) await finalize()
       })()
     }, CAPTURE_INTERVAL_MS)
-  }, [grabFrame, onClose, onComplete, stopStream])
+  }, [grabFrame, finalize])
+
+  // Manual mode: one tap = one angle, at the user's own pace.
+  const snapManual = useCallback(async () => {
+    const frame = await grabFrame()
+    if (!frame) return
+    framesRef.current.push(frame)
+    const n = framesRef.current.length
+    setCount(n)
+    if (n >= SPIN_FRAME_COUNT) await finalize()
+  }, [grabFrame, finalize])
 
   const handleClose = () => {
     stopStream()
@@ -164,7 +181,7 @@ export function SpinCaptureModal({ open, onClose, onComplete }: SpinCaptureModal
 
         {phase === 'error' ? (
           <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
-        ) : (
+        ) : mode === 'auto' ? (
           <p className="text-xs leading-relaxed text-slate-500">
             Put the container on a clear surface. Tap start, then{' '}
             <strong>walk slowly around it</strong> (or rotate it in place) — one
@@ -172,12 +189,58 @@ export function SpinCaptureModal({ open, onClose, onComplete }: SpinCaptureModal
             seconds. We'll capture {SPIN_FRAME_COUNT} angles and cut the
             background out automatically.
           </p>
+        ) : (
+          <p className="text-xs leading-relaxed text-slate-500">
+            <strong>Your pace, your shots.</strong> Move around the object and
+            tap the shutter at each angle — at least {MIN_MANUAL_FRAMES}, up to{' '}
+            {SPIN_FRAME_COUNT}. Steadier shots = a much better 3D model.
+          </p>
         )}
 
         {phase === 'ready' && (
-          <Button block size="lg" onClick={startCapture}>
-            🧊 Start 3D scan
-          </Button>
+          <>
+            <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
+              {(
+                [
+                  ['auto', '🚶 Timed walk'],
+                  ['manual', '📸 Tap each angle'],
+                ] as const
+              ).map(([m, label]) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setMode(m)}
+                  className={`rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors ${
+                    mode === m ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <Button
+              block
+              size="lg"
+              onClick={() => (mode === 'auto' ? startCapture() : setPhase('capturing'))}
+            >
+              🧊 Start 3D scan
+            </Button>
+          </>
+        )}
+        {phase === 'capturing' && mode === 'manual' && (
+          <div className="flex items-center gap-2">
+            <Button block size="lg" onClick={() => void snapManual()}>
+              📸 Snap angle {Math.min(count + 1, SPIN_FRAME_COUNT)}
+            </Button>
+            <Button
+              variant="secondary"
+              size="lg"
+              disabled={count < MIN_MANUAL_FRAMES}
+              onClick={() => void finalize()}
+            >
+              ✅ Done
+            </Button>
+          </div>
         )}
         {phase === 'capturing' && (
           <Button block variant="secondary" onClick={handleClose}>

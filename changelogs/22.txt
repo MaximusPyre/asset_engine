@@ -1,0 +1,17 @@
+v2.8.0 (code 25)
+
+REAL 3D MODELS (PHOTOGRAMMETRY) ✨ — Pro
+
+NEW — AI mesh reconstruction:
+• Orbit-scan a container, then tap "Build a real 3D model (AI)"
+• Your angles are sent to Meshy and come back as a real textured 3D mesh
+• Spin it, pinch-zoom it, tilt it — a true WebGL model, stored on-device
+• Generation runs in the cloud (2–5 min) and resumes if you leave the page
+• Bring-your-own Meshy API key (free tier works) — guided setup in-app
+
+NEW — 📸 Manual capture mode:
+• "Tap each angle" mode: snap each shot at your own pace (4–12 angles)
+• Way easier than the timed walk-around for getting clean captures
+
+ALSO:
+• Backups now include AI 3D models
