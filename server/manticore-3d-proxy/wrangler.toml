@@ -13,4 +13,4 @@ compatibility_date = "2026-06-01"
 #
 # [[kv_namespaces]]
 # binding = "RATE"
-# id = "<paste the id printed by the command above>"
+# id = "03eafc3786e548629ea72f69c477c164"

@@ -1,0 +1,7 @@
+v2.15.1 (code 37)
+
+STORE WIRING 🔌
+
+• Live AdMob ad units wired in (banner + Diamond Rewards rewarded video).
+• Removed the unused legacy one-time Pro unlock — the Pro subscription is the single entitlement.
+• app-ads.txt now served by the Manticore tours worker for ad network verification.

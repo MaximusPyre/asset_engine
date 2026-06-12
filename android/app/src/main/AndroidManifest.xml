@@ -19,7 +19,7 @@
              ca-app-pub-XXXX~YYYY before publishing the production release. -->
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
-            android:value="ca-app-pub-3940256099942544~3347511713" />
+            android:value="ca-app-pub-3504189886208482~5893428845" />
 
         <!-- ARCore is optional: the app installs everywhere, AR room scanning
              lights up only on ARCore-capable devices. -->

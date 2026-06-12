@@ -41,9 +41,25 @@ function newCode() {
   return code
 }
 
+/**
+ * AdMob app-ads.txt, served publicly (BEFORE the app-secret gate — ad
+ * exchange crawlers obviously don't send our header). For this to count,
+ * the Play Store listing's "Website" field must point at this worker's
+ * domain root (https://<worker>.workers.dev) so crawlers find
+ * /app-ads.txt there.
+ */
+const APP_ADS_TXT = 'google.com, pub-3504189886208482, DIRECT, f08c47fec0942fa0\n'
+
 export default {
   async fetch(request, env) {
     if (request.method === 'OPTIONS') return new Response(null, { headers: CORS })
+
+    const publicUrl = new URL(request.url)
+    if (request.method === 'GET' && publicUrl.pathname === '/app-ads.txt') {
+      return new Response(APP_ADS_TXT, {
+        headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+      })
+    }
 
     if (request.headers.get('X-MAE-App') !== env.APP_SECRET) {
       return json({ error: 'unauthorized' }, 401)

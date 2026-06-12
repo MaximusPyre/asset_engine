@@ -83,15 +83,30 @@ Create these EXACT ids (the app registers them by id):
 
 | Type | Product id | Suggested price |
 |---|---|---|
-| Subscription | `manticore_asset_engine` (base plan `manticore-asset-engine-pro-monthly`) | $4.99/month — ✅ DONE, already created |
-| In-app product (one-time, legacy) | `pro_unlock` | $14.99 (keep if already live) |
-| In-app product (consumable) | `diamonds_60` | $2.99 |
-| In-app product (consumable) | `diamonds_150` | $5.99 |
-| In-app product (consumable) | `diamonds_400` | $12.99 |
+| Subscription | `manticore_asset_engine` (base plan `manticore-asset-engine-pro-monthly`) | $4.99/month — ✅ DONE |
+| One-time product (consumable) | `diamonds_60` | $2.99 |
+| One-time product (consumable) | `diamonds_150` | $5.99 |
+| One-time product (consumable) | `diamonds_400` | $12.99 |
 
-The app code targets exactly these ids (`src/features/pro/config.ts`).
-Activate every product. Add yourself under Settings → License testing to
-test purchases without being charged.
+⚠️ **REDO REQUIRED — diamond packs.** The single product
+`manticore_asset_engine_diamonds` with three purchase options
+(60/150/400) will NOT work: our billing library (cordova-plugin-purchase)
+uses the legacy one-offer-per-product API, which only ever sees the ONE
+backwards-compatible purchase option — and a completed purchase reports
+only the product id, so the app couldn't even tell which pack was bought.
+Fix (5 min):
+1. Deactivate `manticore_asset_engine_diamonds` (product ids can't be
+   deleted/reused, deactivating is fine).
+2. Create THREE separate one-time products with ids `diamonds_60`,
+   `diamonds_150`, `diamonds_400`, each with its single default Buy
+   purchase option at the price above.
+3. Activate all three.
+
+(The legacy `pro_unlock` one-time product was removed from the app —
+we're not live yet, so there are no grandfathered owners to honor.)
+
+Add yourself under Settings → License testing to test purchases without
+being charged.
 
 ### Unit economics (why these prices are profitable)
 - Diamonds sell at $0.032–0.050 each depending on pack.
@@ -109,8 +124,21 @@ test purchases without being charged.
 3. Create one **Banner** and one **Rewarded** ad unit; paste their ids in
    `src/features/ads/ads.ts` (`AD_BANNER_UNIT_ID`, `AD_REWARDED_UNIT_ID`)
    and set `AD_IS_TESTING = false`.
-4. Link AdMob ↔ Play Console, and host the `app-ads.txt` AdMob gives you on
-   your site domain.
+4. Link AdMob ↔ Play Console.
+5. **app-ads.txt** (✅ code done — one deploy + one Play field left):
+   "Site domain" = the website listed on your Play Store listing (Store
+   settings → Store listing contact details → Website), NOT something
+   Google hosts for you. Ad-spend crawlers fetch
+   `https://<that domain>/app-ads.txt` to verify you authorized AdMob to
+   sell your ad space. No website? No problem — the tours worker now
+   serves it. Do:
+   - `cd server/manticore-tours && npx wrangler deploy`
+   - In Play Console, set the app's **Website** field to your tours
+     worker URL (e.g. `https://manticore-tours.<you>.workers.dev`).
+   - After the app is live, AdMob → app → app-ads.txt → "Check for
+     updates" (crawls take up to 24h).
+   Note: ads serve fine WITHOUT app-ads.txt — it only unlocks some
+   premium advertiser spend. Not a launch blocker.
 
 ### Policy declarations (Play will ask — have answers ready)
 - **Background location** (geofencing arrival alerts): App content →

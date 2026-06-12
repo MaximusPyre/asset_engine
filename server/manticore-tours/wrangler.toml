@@ -7,4 +7,4 @@ compatibility_date = "2026-06-01"
 # then paste the generated id below.
 [[kv_namespaces]]
 binding = "TOURS"
-id = "REPLACE_WITH_KV_NAMESPACE_ID"
+id = "cf5a441211b740cfbfe74696c4911f3a"

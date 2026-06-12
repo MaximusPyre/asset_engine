@@ -1,19 +1,15 @@
 /**
  * Central monetization configuration.
  *
- * Manticore Asset Engine is free to download. A one-time "Pro" unlock removes
- * ads and lifts the free-tier capacity limits while unlocking the professional
- * output features.
+ * Manticore Asset Engine is free to download. The Pro subscription removes
+ * ads and lifts the free-tier capacity limits while unlocking the
+ * professional output features.
  */
-
-/** Legacy one-time Pro product id — existing owners stay entitled forever. */
-export const PRO_PRODUCT_ID = 'pro_unlock'
 
 /**
  * Pro subscription — matches the LIVE Google Play Console configuration:
  * subscription product `manticore_asset_engine` with base plan
- * `manticore-asset-engine-pro-monthly`. New users subscribe; legacy one-time
- * owners are grandfathered.
+ * `manticore-asset-engine-pro-monthly`.
  */
 export const PRO_SUBSCRIPTION_ID = 'manticore_asset_engine'
 export const PRO_BASE_PLAN_ID = 'manticore-asset-engine-pro-monthly'

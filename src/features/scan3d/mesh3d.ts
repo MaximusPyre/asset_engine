@@ -27,11 +27,14 @@ export class Mesh3DError extends Error {}
 
 /**
  * Manticore's 3D proxy (Cloudflare Worker in server/manticore-3d-proxy/).
- * Leave empty until the worker is deployed; the provider stays hidden.
+ * LIVE. Blank this out to hide the Manticore provider entirely.
+ * (Typed as `string`, not the literal, so the `!== ''` config guards stay valid.)
  */
-export const MANTICORE_3D_ENDPOINT = ''
+export const MANTICORE_3D_ENDPOINT: string =
+  'https://manticore-3d-proxy.manticoreassetengine.workers.dev'
 /** Shared app key the worker checks (X-MAE-App). Set alongside the endpoint. */
-export const MANTICORE_3D_APP_KEY = ''
+export const MANTICORE_3D_APP_KEY: string =
+  'BsSGocH7on8E9LhKyBXU4gfxqbZAPP2pVGm8zmjS54dS6Qq'
 
 export interface ProviderInfo {
   id: Mesh3DProvider
