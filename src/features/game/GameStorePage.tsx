@@ -1,10 +1,14 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { TopBar } from '@/components/layout/TopBar'
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/cn'
+import { isNativePlatform } from '@/lib/platform'
 import { usePro } from '@/features/pro/ProContext'
 import { PRO_MONTHLY_DIAMONDS } from '@/features/pro/config'
+import { getBillingState, purchaseDiamondPack } from '@/features/pro/billing'
+import { DIAMOND_PACKS, MESH3D_COST_BASE, MESH3D_COST_PRO } from './economy'
 import { useGame } from './useGame'
 import {
   COSMETICS,
@@ -24,6 +28,86 @@ import {
   useWallet,
   type CosmeticSlot,
 } from './wallet'
+
+/**
+ * Diamond packs (Google Play consumables). Diamonds power every AI service:
+ * 3D builds, appraisals, boosts, spins — the engine of the whole economy.
+ */
+function DiamondShop() {
+  const { isPro, openPaywall } = usePro()
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const packPrices = getBillingState().packPrices
+
+  const buy = async (packId: string) => {
+    setBusy(packId)
+    setError(null)
+    try {
+      await purchaseDiamondPack(packId)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Purchase failed — try again.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <section className="flex flex-col gap-2">
+      <div className="flex items-baseline justify-between px-1">
+        <h2 className="text-sm font-bold text-slate-700">💎 Get diamonds</h2>
+        <p className="text-[11px] text-slate-400">Power AI builds & appraisals</p>
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        {DIAMOND_PACKS.map((pack) => (
+          <button
+            key={pack.id}
+            type="button"
+            disabled={busy != null || !isNativePlatform()}
+            onClick={() => void buy(pack.id)}
+            className="relative flex flex-col items-center gap-0.5 rounded-2xl border border-sky-200 bg-gradient-to-b from-sky-50 to-indigo-50 px-2 py-3 transition-transform active:scale-[0.97] disabled:opacity-60"
+          >
+            {pack.tag && (
+              <span className="absolute -top-2 rounded-full bg-indigo-600 px-2 py-0.5 text-[9px] font-extrabold uppercase text-white">
+                {pack.tag}
+              </span>
+            )}
+            <span className="text-2xl">💎</span>
+            <span className="text-sm font-extrabold text-slate-800">
+              {pack.diamonds}
+            </span>
+            <span className="text-[11px] font-semibold text-indigo-600">
+              {busy === pack.id ? '…' : packPrices[pack.id] ?? pack.fallbackPrice}
+            </span>
+          </button>
+        ))}
+      </div>
+      <p className="px-1 text-[11px] text-slate-400">
+        3D model builds: {MESH3D_COST_BASE} 💎{' '}
+        {!isPro ? (
+          <button
+            type="button"
+            onClick={() => openPaywall()}
+            className="font-semibold text-violet-600"
+          >
+            — 👑 Pro pays {MESH3D_COST_PRO} 💎 + gets {PRO_MONTHLY_DIAMONDS} 💎/mo
+          </button>
+        ) : (
+          <span className="font-semibold text-emerald-600">
+            — your Pro price: {MESH3D_COST_PRO} 💎
+          </span>
+        )}
+      </p>
+      {!isNativePlatform() && (
+        <p className="px-1 text-[11px] text-slate-400">
+          Purchases are available in the Android app.
+        </p>
+      )}
+      {error && (
+        <p className="rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>
+      )}
+    </section>
+  )
+}
 
 const SECTIONS: { kind: CosmeticKind; title: string; blurb: string }[] = [
   { kind: 'theme', title: 'App themes', blurb: 'Recolor the whole app' },
@@ -56,6 +140,9 @@ export function GameStorePage() {
             Coins come from cataloguing. Diamonds are premium.
           </p>
         </Card>
+
+        {/* Diamond packs */}
+        <DiamondShop />
 
         {/* Lucky Spin */}
         <Link to="/game/spin">

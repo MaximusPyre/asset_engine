@@ -305,7 +305,32 @@ function printViaIframe(dataUrl: string, widthMm: number, heightMm: number): voi
   else setTimeout(run, 150)
 }
 
-/** Share a file via the native sheet, falling back to a download. */
+/**
+ * Save a file to the device's public Documents folder (Documents/Manticore).
+ * Returns the human-readable location, or null when saving wasn't possible.
+ */
+export async function saveToDevice(blob: Blob, filename: string): Promise<string | null> {
+  if (!isNativePlatform()) return null
+  try {
+    const { Filesystem, Directory } = await import('@capacitor/filesystem')
+    await Filesystem.writeFile({
+      path: `Manticore/${filename}`,
+      data: await blobToBase64(blob),
+      directory: Directory.Documents,
+      recursive: true,
+    })
+    return `Documents/Manticore/${filename}`
+  } catch {
+    // Scoped-storage edge cases on older Android — the share path still works.
+    return null
+  }
+}
+
+/**
+ * Share a file via the native sheet, falling back to a download. On native
+ * the file is ALSO saved to Documents/Manticore first, so dismissing the
+ * share sheet never loses it.
+ */
 export async function shareOrDownload(
   blob: Blob,
   filename: string,
@@ -315,6 +340,7 @@ export async function shareOrDownload(
   // download blob: URLs, so both web paths silently no-op. Write the file to
   // app cache and hand it to the system share sheet instead.
   if (isNativePlatform()) {
+    const saved = await saveToDevice(blob, filename)
     const [{ Filesystem, Directory }, { Share }] = await Promise.all([
       import('@capacitor/filesystem'),
       import('@capacitor/share'),
@@ -324,7 +350,10 @@ export async function shareOrDownload(
       data: await blobToBase64(blob),
       directory: Directory.Cache,
     })
-    await Share.share({ title, files: [uri] })
+    await Share.share({
+      title: saved ? `${title} (saved to ${saved})` : title,
+      files: [uri],
+    })
     return
   }
 

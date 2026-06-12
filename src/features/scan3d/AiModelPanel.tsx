@@ -1,27 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { containersRepo } from '@/db/repositories'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
-import { TextField } from '@/components/ui/Field'
-import { openExternal } from '@/lib/openExternal'
 import { usePro } from '@/features/pro/ProContext'
 import { diamondBalance, useWallet } from '@/features/game/wallet'
+import { mesh3dDiamondCost, MESH3D_COST_BASE, MESH3D_COST_PRO } from '@/features/game/economy'
 import type { Container } from '@/types'
 import { Model3DViewer } from './Model3DViewer'
 import { exportCloneStl } from './cloneStl'
 import {
-  MESH3D_PROVIDERS,
-  MESH3D_DIAMOND_COST,
+  MANTICORE_3D_ENDPOINT,
   Mesh3DError,
   createMesh3DTask,
   downloadGlb,
   getMesh3DProvider,
   getProviderKey,
   pollMesh3DTask,
-  setMesh3DProvider,
-  setProviderKey,
-  testProviderKey,
-  type Mesh3DProvider,
 } from './mesh3d'
 
 const POLL_MS = 6000
@@ -32,13 +27,10 @@ const POLL_MS = 6000
  * with resumable cloud progress and a WebGL viewer for the result.
  */
 export function AiModelPanel({ container }: { container: Container }) {
+  const navigate = useNavigate()
   const { isPro, openPaywall } = usePro()
   const wallet = useWallet()
-  const [setupOpen, setSetupOpen] = useState(false)
-  const [provider, setProvider] = useState<Mesh3DProvider>(getMesh3DProvider)
-  const [keyDraft, setKeyDraft] = useState('')
-  const [keyTest, setKeyTest] = useState<{ ok: boolean; message: string } | null>(null)
-  const [testing, setTesting] = useState(false)
+  const [confirmOpen, setConfirmOpen] = useState(false)
   const [progress, setProgress] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [cloneOpen, setCloneOpen] = useState(false)
@@ -47,7 +39,8 @@ export function AiModelPanel({ container }: { container: Container }) {
 
   const taskId = container.model3dTaskId ?? null
   const hasFrames = (container.spinFrames?.length ?? 0) > 0
-  const providerInfo = MESH3D_PROVIDERS.find((p) => p.id === provider) ?? MESH3D_PROVIDERS[0]!
+  const cost = mesh3dDiamondCost(isPro)
+  const balance = diamondBalance(wallet)
 
   const finishTask = useCallback(
     async (glbUrl: string) => {
@@ -114,44 +107,18 @@ export function AiModelPanel({ container }: { container: Container }) {
   const start = () => {
     if (!isPro) return openPaywall('item-3d')
     const active = getMesh3DProvider()
-    const info = MESH3D_PROVIDERS.find((p) => p.id === active)
-    if (info?.needsKey && !getProviderKey(active)) {
-      openSetup(active)
+    if (active === 'manticore') {
+      // Diamond-charged build — confirm the cost first.
+      setConfirmOpen(true)
+      return
+    }
+    if (!getProviderKey(active)) {
+      setError(
+        'No API key set for your advanced 3D provider — add one in Settings → AI & Cloud, or switch back to Manticore Cloud there.',
+      )
       return
     }
     void begin()
-  }
-
-  const openSetup = (p?: Mesh3DProvider) => {
-    const pick = p ?? getMesh3DProvider()
-    setProvider(pick)
-    setKeyDraft(getProviderKey(pick))
-    setKeyTest(null)
-    setSetupOpen(true)
-  }
-
-  const pickProvider = (p: Mesh3DProvider) => {
-    setProvider(p)
-    setKeyDraft(getProviderKey(p))
-    setKeyTest(null)
-  }
-
-  const runKeyTest = async () => {
-    setTesting(true)
-    setKeyTest(null)
-    try {
-      setKeyTest(await testProviderKey(provider, keyDraft))
-    } finally {
-      setTesting(false)
-    }
-  }
-
-  const saveSetup = () => {
-    setMesh3DProvider(provider)
-    if (providerInfo.needsKey) setProviderKey(provider, keyDraft)
-    setSetupOpen(false)
-    const ready = !providerInfo.needsKey || keyDraft.trim()
-    if (ready && hasFrames) void begin()
   }
 
   const runClone = async () => {
@@ -222,10 +189,10 @@ export function AiModelPanel({ container }: { container: Container }) {
       {!taskId && hasFrames && (
         <button
           type="button"
-          onClick={() => openSetup()}
+          onClick={() => navigate('/settings')}
           className="self-end text-[11px] font-semibold text-slate-400"
         >
-          ⚙️ 3D provider settings
+          ⚙️ Advanced 3D settings
         </button>
       )}
 
@@ -253,114 +220,64 @@ export function AiModelPanel({ container }: { container: Container }) {
         </div>
       </Modal>
 
-      <Modal open={setupOpen} onClose={() => setSetupOpen(false)} title="✨ AI 3D models">
+      <Modal open={confirmOpen} onClose={() => setConfirmOpen(false)} title="✨ Build 3D model">
         <div className="flex flex-col gap-3">
           <p className="text-sm text-slate-600">
-            Your orbit photos are sent once to a 3D AI service, a textured
-            model comes back and is stored on your device.
+            Your orbit photos go to Manticore Cloud once; a textured 3D model
+            comes back and is stored on your device. No account, no API key.
           </p>
 
-          <div className="flex flex-col gap-1.5">
-            {MESH3D_PROVIDERS.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => pickProvider(p.id)}
-                className={`rounded-xl border px-3 py-2 text-left transition-colors ${
-                  provider === p.id
-                    ? 'border-violet-400 bg-violet-50'
-                    : 'border-slate-200 bg-white'
-                }`}
-              >
-                <span className="flex items-center gap-2 text-sm font-semibold text-slate-800">
-                  {p.name}
-                  {p.id === 'manticore' && (
-                    <span className="rounded-full bg-violet-600 px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">
-                      Pro · easiest
-                    </span>
-                  )}
-                  {p.id === 'fal' && (
-                    <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold uppercase text-emerald-700">
-                      BYO key
-                    </span>
-                  )}
-                  {p.needsKey && getProviderKey(p.id) && (
-                    <span className="text-[10px] font-normal text-emerald-600">
-                      ✓ key saved
-                    </span>
-                  )}
-                </span>
-                <span className="mt-0.5 block text-[11px] leading-snug text-slate-500">
-                  {p.blurb}
-                </span>
-              </button>
-            ))}
+          <div className="rounded-xl bg-violet-50 px-3 py-2.5 text-sm text-violet-900">
+            <div className="flex items-center justify-between font-semibold">
+              <span>Build cost</span>
+              <span>{cost} 💎</span>
+            </div>
+            <div className="mt-0.5 flex items-center justify-between text-xs text-violet-700">
+              <span>Your balance</span>
+              <span>{balance} 💎</span>
+            </div>
+            {isPro ? (
+              <p className="mt-1.5 text-[11px] text-violet-600">
+                👑 Pro discount applied ({MESH3D_COST_BASE} 💎 → {MESH3D_COST_PRO} 💎).
+              </p>
+            ) : (
+              <p className="mt-1.5 text-[11px] text-violet-600">
+                👑 Pro pays only {MESH3D_COST_PRO} 💎 per build + gets diamonds
+                monthly.
+              </p>
+            )}
           </div>
 
-          {providerInfo.needsKey ? (
-            <>
-              <ol className="list-decimal pl-5 text-xs leading-relaxed text-slate-500">
-                {providerInfo.steps.map((s, i) =>
-                  i === 0 && providerInfo.keyUrl ? (
-                    <li key={s}>
-                      <button
-                        type="button"
-                        className="font-semibold text-brand-600 underline"
-                        onClick={() => void openExternal(providerInfo.keyUrl!)}
-                      >
-                        {s}
-                      </button>
-                    </li>
-                  ) : (
-                    <li key={s}>{s}</li>
-                  ),
-                )}
-              </ol>
-
-              <TextField
-                label={providerInfo.keyLabel ?? 'API key'}
-                placeholder={providerInfo.keyPlaceholder}
-                value={keyDraft}
-                onChange={(e) => {
-                  setKeyDraft(e.target.value)
-                  setKeyTest(null)
-                }}
-                autoCapitalize="none"
-              />
-              <button
-                type="button"
-                disabled={testing || !keyDraft.trim()}
-                onClick={() => void runKeyTest()}
-                className="self-start text-xs font-semibold text-brand-600 disabled:opacity-40"
-              >
-                {testing ? 'Testing…' : '🔑 Test this key'}
-              </button>
-              {keyTest && (
-                <p
-                  className={`rounded-xl px-3 py-2 text-xs ${
-                    keyTest.ok ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'
-                  }`}
-                >
-                  {keyTest.message}
-                </p>
-              )}
-            </>
+          {balance >= cost ? (
+            <Button
+              block
+              onClick={() => {
+                setConfirmOpen(false)
+                void begin()
+              }}
+            >
+              ✨ Build now · {cost} 💎
+            </Button>
           ) : (
-            <div className="rounded-xl bg-violet-50 px-3 py-2.5 text-xs leading-relaxed text-violet-800">
-              <p className="font-semibold">
-                No account, no key — builds run on Manticore's cloud.
-              </p>
-              <p className="mt-1">
-                Each model costs <strong>{MESH3D_DIAMOND_COST} 💎</strong>. You have{' '}
-                <strong>{diamondBalance(wallet)} 💎</strong>. Earn more from the
-                Lucky Spin and level-ups — Pro drops diamonds monthly.
-              </p>
-            </div>
+            <Button block onClick={() => navigate('/game/store')}>
+              💎 Get diamonds
+            </Button>
           )}
 
-          <Button block onClick={saveSetup}>
-            {!providerInfo.needsKey || keyDraft.trim() ? 'Save & start building' : 'Save'}
-          </Button>
+          {!MANTICORE_3D_ENDPOINT && (
+            <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              Manticore Cloud is still coming online — meanwhile you can use
+              your own provider key in Settings → AI &amp; Cloud.
+            </p>
+          )}
+
+          <button
+            type="button"
+            onClick={() => navigate('/settings')}
+            className="text-center text-[11px] font-semibold text-slate-400"
+          >
+            Advanced: bring your own fal.ai / Meshy key →
+          </button>
         </div>
       </Modal>
     </div>

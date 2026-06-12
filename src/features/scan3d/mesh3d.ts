@@ -1,6 +1,11 @@
 import { CapacitorHttp } from '@capacitor/core'
 import { isNativePlatform } from '@/lib/platform'
 import { diamondBalance, spendDiamonds } from '@/features/game/wallet'
+import {
+  MESH3D_COST_BASE,
+  MESH3D_COST_PRO,
+  mesh3dDiamondCost,
+} from '@/features/game/economy'
 
 /**
  * Pluggable AI mesh-generation providers. The orbit capture is sent to a
@@ -27,8 +32,6 @@ export class Mesh3DError extends Error {}
 export const MANTICORE_3D_ENDPOINT = ''
 /** Shared app key the worker checks (X-MAE-App). Set alongside the endpoint. */
 export const MANTICORE_3D_APP_KEY = ''
-/** Diamonds charged per Manticore Cloud model build. */
-export const MESH3D_DIAMOND_COST = 5
 
 export interface ProviderInfo {
   id: Mesh3DProvider
@@ -45,7 +48,7 @@ const ALL_PROVIDERS: ProviderInfo[] = [
   {
     id: 'manticore',
     name: 'Manticore Cloud',
-    blurb: `Included with Pro — no account, no key. Each model build costs ${MESH3D_DIAMOND_COST} 💎 (Pro gets diamonds monthly).`,
+    blurb: `No account, no key. A model build costs ${MESH3D_COST_BASE} 💎 — just ${MESH3D_COST_PRO} 💎 with Pro (which also drops diamonds monthly).`,
     needsKey: false,
     steps: [],
   },
@@ -455,13 +458,14 @@ export async function createMesh3DTask(frames: Blob[]): Promise<string> {
   const provider = getMesh3DProvider()
 
   if (provider === 'manticore') {
-    if (diamondBalance() < MESH3D_DIAMOND_COST) {
+    const cost = mesh3dDiamondCost()
+    if (diamondBalance() < cost) {
       throw new Mesh3DError(
-        `You need ${MESH3D_DIAMOND_COST} 💎 for a cloud build — win some on the Lucky Spin, level up, or let your Pro monthly drop land.`,
+        `You need ${cost} 💎 for a cloud build — grab a pack in the Coin Store, win some on the Lucky Spin, or go Pro for the discount + monthly drop.`,
       )
     }
     const id = await manticoreCreate(frames)
-    spendDiamonds(MESH3D_DIAMOND_COST)
+    spendDiamonds(cost)
     return `mae:${id}`
   }
 
