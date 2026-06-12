@@ -15,6 +15,11 @@ One worker powers BOTH paid AI features. Users pay diamonds; you pay cents.
      create a key. Copy the WHOLE `id:secret` string.
    - platform.openai.com → create account → add ~$5 credit → API keys →
      create key (`sk-…`).
+     ⚠️ STATUS 2026-06-12: the deployed OPENAI_KEY returns "exceeded your
+     current quota" — the OpenAI account has NO CREDIT. Add ~$5 at
+     platform.openai.com → Billing, or the AI Appraiser AND the new AI
+     receipt import will fail (diamonds auto-refund on failure, so users
+     aren't charged — but the features won't work).
 2. Deploy:
    ```bash
    cd server/manticore-3d-proxy
@@ -84,26 +89,16 @@ Create these EXACT ids (the app registers them by id):
 | Type | Product id | Suggested price |
 |---|---|---|
 | Subscription | `manticore_asset_engine` (base plan `manticore-asset-engine-pro-monthly`) | $4.99/month — ✅ DONE |
-| One-time product (consumable) | `diamonds_60` | $2.99 |
-| One-time product (consumable) | `diamonds_150` | $5.99 |
-| One-time product (consumable) | `diamonds_400` | $12.99 |
+| One-time product (consumable) | `60_diamonds` | $2.99 — ✅ DONE |
+| One-time product (consumable) | `150_diamonds` | $5.99 — ✅ DONE |
+| One-time product (consumable) | `400_diamonds` | $12.99 — ✅ DONE |
 
-⚠️ **REDO REQUIRED — diamond packs.** The single product
-`manticore_asset_engine_diamonds` with three purchase options
-(60/150/400) will NOT work: our billing library (cordova-plugin-purchase)
-uses the legacy one-offer-per-product API, which only ever sees the ONE
-backwards-compatible purchase option — and a completed purchase reports
-only the product id, so the app couldn't even tell which pack was bought.
-Fix (5 min):
-1. Deactivate `manticore_asset_engine_diamonds` (product ids can't be
-   deleted/reused, deactivating is fine).
-2. Create THREE separate one-time products with ids `diamonds_60`,
-   `diamonds_150`, `diamonds_400`, each with its single default Buy
-   purchase option at the price above.
-3. Activate all three.
-
-(The legacy `pro_unlock` one-time product was removed from the app —
-we're not live yet, so there are no grandfathered owners to honor.)
+All three diamond products are live in Play Console with a single Buy
+purchase option each (backwards compatible) — the app code registers
+these exact ids. The old `manticore_asset_engine_diamonds` multi-option
+product should stay DEACTIVATED. (The legacy `pro_unlock` one-time
+product was removed from the app — we're not live yet, so there are no
+grandfathered owners to honor.)
 
 Add yourself under Settings → License testing to test purchases without
 being charged.

@@ -26,10 +26,11 @@ export interface DiamondPack {
   tag?: string
 }
 
+// Ids match the LIVE Play Console products exactly (Diamonds x60/x150/x400).
 export const DIAMOND_PACKS: DiamondPack[] = [
-  { id: 'diamonds_60', diamonds: 60, fallbackPrice: '$2.99' },
-  { id: 'diamonds_150', diamonds: 150, fallbackPrice: '$5.99', tag: 'Popular' },
-  { id: 'diamonds_400', diamonds: 400, fallbackPrice: '$12.99', tag: 'Best value' },
+  { id: '60_diamonds', diamonds: 60, fallbackPrice: '$2.99' },
+  { id: '150_diamonds', diamonds: 150, fallbackPrice: '$5.99', tag: 'Popular' },
+  { id: '400_diamonds', diamonds: 400, fallbackPrice: '$12.99', tag: 'Best value' },
 ]
 
 export const isDiamondPack = (productId: string) =>
@@ -43,6 +44,19 @@ export const MESH3D_COST_PRO = 8
 
 export function mesh3dDiamondCost(pro: boolean = isProActive()): number {
   return pro ? MESH3D_COST_PRO : MESH3D_COST_BASE
+}
+
+/**
+ * AI receipt import: one OCR'd receipt → structured line items, bulk-added
+ * with purchase date/cost/receipt photo attached. Costs us <$0.001 at
+ * gpt-4o-mini; 1 💎 (≈ $0.03+) is pure margin. Free for Pro — it drives the
+ * core documentation loop the subscription sells.
+ */
+export const RECEIPT_IMPORT_COST_BASE = 1
+export const RECEIPT_IMPORT_COST_PRO = 0
+
+export function receiptImportDiamondCost(pro: boolean = isProActive()): number {
+  return pro ? RECEIPT_IMPORT_COST_PRO : RECEIPT_IMPORT_COST_BASE
 }
 
 /** AI appraisal: items covered per diamond. */

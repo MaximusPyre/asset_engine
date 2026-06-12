@@ -1,0 +1,8 @@
+v2.16.0 (code 38)
+
+RECEIPT MAGIC 🧾
+
+• AI Receipt Import: snap a receipt and every line item becomes inventory — purchase date, cost & receipt photo attached automatically. Review before adding. 1 💎 per scan, free with Pro.
+• Receipts OCR on your device; only the text is processed in the cloud.
+• Imported items instantly count toward Insurance Readiness and quests.
+• Diamond pack store products aligned with Google Play.

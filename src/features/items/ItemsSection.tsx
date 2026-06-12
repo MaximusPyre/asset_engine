@@ -16,6 +16,8 @@ import { usePro } from '@/features/pro/ProContext'
 import { isOverdue, lendItem, returnItem } from '@/features/lending/lending'
 import { captureReceipt, isReceiptScanSupported } from './receiptOcr'
 import { STATUS_BADGE, isOwned, markItemStatus, netGain } from './provenance'
+import { ReceiptImportSheet } from './ReceiptImportSheet'
+import { receiptImportEnabled } from './receiptImport'
 import type { ItemStatus } from '@/types'
 
 interface ItemsSectionProps {
@@ -29,6 +31,7 @@ interface ItemsSectionProps {
 export function ItemsSection({ boxId, autoAddItem, editItemId }: ItemsSectionProps) {
   const items = useLiveQuery(() => itemsRepo.listByBox(boxId), [boxId])
   const [editing, setEditing] = useState<Item | 'new' | null>(null)
+  const [importing, setImporting] = useState(false)
   const [consumedDeepLink, setConsumedDeepLink] = useState(false)
 
   useEffect(() => {
@@ -62,14 +65,21 @@ export function ItemsSection({ boxId, autoAddItem, editItemId }: ItemsSectionPro
         <h2 className="text-sm font-semibold tracking-wide text-slate-500 uppercase">
           Contents{items ? ` (${items.length})` : ''}
         </h2>
-        <Button
-          size="sm"
-          variant="secondary"
-          leftIcon={<PlusIcon width={16} height={16} />}
-          onClick={() => setEditing('new')}
-        >
-          Add item
-        </Button>
+        <div className="flex items-center gap-2">
+          {receiptImportEnabled() && (
+            <Button size="sm" variant="secondary" onClick={() => setImporting(true)}>
+              🧾 Receipt
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="secondary"
+            leftIcon={<PlusIcon width={16} height={16} />}
+            onClick={() => setEditing('new')}
+          >
+            Add item
+          </Button>
+        </div>
       </div>
 
       {items && items.length === 0 ? (
@@ -97,6 +107,11 @@ export function ItemsSection({ boxId, autoAddItem, editItemId }: ItemsSectionPro
         boxId={boxId}
         editing={editing}
         onClose={() => setEditing(null)}
+      />
+      <ReceiptImportSheet
+        boxId={boxId}
+        open={importing}
+        onClose={() => setImporting(false)}
       />
     </section>
   )
