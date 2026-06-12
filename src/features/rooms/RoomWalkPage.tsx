@@ -18,10 +18,13 @@ import type { Box, Fixture, Point, Room } from '@/types'
  * joystick + drag-to-look for strolling the room at eye level. Containers
  * with 3D scans stand in the room as their actual AI meshes; everything else
  * renders as extruded boxes with emoji billboards. Tap a container to open it.
+ *
+ * The engine is the prop-driven `WalkScene`, reused by tour visiting
+ * (walking other people's homes) — `RoomWalkPage` is its database wrapper.
  */
 
 /** Relative heights (fraction of wall height) per fixture kind. */
-const KIND_HEIGHT: Record<string, number> = {
+export const KIND_HEIGHT: Record<string, number> = {
   bed: 0.28, sofa: 0.36, armchair: 0.36, desk: 0.34, table: 0.34,
   dresser: 0.42, wardrobe: 0.88, bookshelf: 0.8, tv: 0.5, fridge: 0.82,
   stove: 0.42, washer: 0.42, sink: 0.4, toilet: 0.22, bathtub: 0.26,
@@ -64,10 +67,29 @@ interface SceneRefs {
   center: THREE.Vector3
 }
 
-export function RoomWalkPage() {
-  const { roomId } = useParams()
-  const navigate = useNavigate()
-  const { isPro, openPaywall } = usePro()
+export interface WalkSceneProps {
+  room: Room
+  fixtures: Fixture[]
+  boxes: Box[]
+  /** Title pill text; defaults to the room name. */
+  title?: string
+  onBack: () => void
+  /** Open a tapped container; omit (tours) to hide the Open action. */
+  onOpenBox?: (boxId: string) => void
+  /** Travel through a linked stairs/door portal. */
+  onTravel: (roomId: string) => void
+}
+
+/** The walkthrough engine: renders any room data, local or visited. */
+export function WalkScene({
+  room,
+  fixtures,
+  boxes,
+  title,
+  onBack,
+  onOpenBox,
+  onTravel,
+}: WalkSceneProps) {
   const hostRef = useRef<HTMLDivElement>(null)
   const joyRef = useRef<HTMLDivElement>(null)
   const knobRef = useRef<HTMLDivElement>(null)
@@ -84,30 +106,12 @@ export function RoomWalkPage() {
   >(null)
 
   // Traveling through a portal swaps rooms in place — clear stale selection.
-  useEffect(() => setSelected(null), [roomId])
-
-  const room = useLiveQuery(() => (roomId ? roomsRepo.get(roomId) : undefined), [roomId])
-  const boxes = useLiveQuery(
-    () => (roomId ? containersRepo.listByRoom(roomId) : []),
-    [roomId],
-  )
-  const fixtures = useLiveQuery(
-    () => (roomId ? fixturesRepo.listByRoom(roomId) : []),
-    [roomId],
-  )
-
-  useEffect(() => {
-    if (!isPro) {
-      openPaywall('ar-scan')
-      navigate(-1)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPro])
+  useEffect(() => setSelected(null), [room.id])
 
   // Build the scene once data is in.
   useEffect(() => {
     const host = hostRef.current
-    if (!host || !room || !boxes || !fixtures || !isPro) return
+    if (!host) return
 
     const objectUrls: string[] = []
     const refs = buildScene(host, room, fixtures, boxes, objectUrls)
@@ -164,7 +168,7 @@ export function RoomWalkPage() {
       for (const url of objectUrls) URL.revokeObjectURL(url)
       sceneRef.current = null
     }
-  }, [room, fixtures, boxes, isPro])
+  }, [room, fixtures, boxes])
 
   // Look-around + tap handling. React props (not effects) so the listeners
   // exist whenever the canvas does — the page initially renders a loader,
@@ -283,8 +287,6 @@ export function RoomWalkPage() {
     if (s) applyMode(s, m, yawRef, pitchRef)
   }
 
-  if (!room || !boxes || !fixtures) return <PageLoader />
-
   return (
     <div className="fixed inset-0 z-50 bg-slate-900">
       <div
@@ -300,13 +302,13 @@ export function RoomWalkPage() {
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between p-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <button
           type="button"
-          onClick={() => navigate(-1)}
+          onClick={onBack}
           className="pointer-events-auto rounded-full bg-slate-900/70 px-3 py-1.5 text-sm font-semibold text-white backdrop-blur"
         >
           ← Back
         </button>
         <span className="rounded-full bg-slate-900/70 px-3 py-1.5 text-sm font-bold text-white backdrop-blur">
-          {room.name}
+          {title ?? room.name}
         </span>
         <div className="pointer-events-auto flex gap-1 rounded-full bg-slate-900/70 p-1 backdrop-blur">
           {(
@@ -362,17 +364,19 @@ export function RoomWalkPage() {
                 ? `📦 ${selected.label}`
                 : `${selected.portalKind === 'stairs' ? '🪜' : '🚪'} ${selected.label}`}
             </span>
-            <button
-              type="button"
-              onClick={() =>
-                selected.kind === 'box'
-                  ? navigate(`/containers/${selected.id}`)
-                  : navigate(`/rooms/${selected.roomId}/walk`, { replace: true })
-              }
-              className="rounded-full bg-brand-500 px-3 py-1 text-xs font-bold"
-            >
-              {selected.kind === 'box' ? 'Open' : 'Travel →'}
-            </button>
+            {(selected.kind === 'portal' || onOpenBox) && (
+              <button
+                type="button"
+                onClick={() =>
+                  selected.kind === 'box'
+                    ? onOpenBox?.(selected.id)
+                    : onTravel(selected.roomId)
+                }
+                className="rounded-full bg-brand-500 px-3 py-1 text-xs font-bold"
+              >
+                {selected.kind === 'box' ? 'Open' : 'Travel →'}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setSelected(null)}
@@ -384,6 +388,44 @@ export function RoomWalkPage() {
         </div>
       )}
     </div>
+  )
+}
+
+/** Database-backed walkthrough of one of YOUR rooms (Pro). */
+export function RoomWalkPage() {
+  const { roomId } = useParams()
+  const navigate = useNavigate()
+  const { isPro, openPaywall } = usePro()
+
+  const room = useLiveQuery(() => (roomId ? roomsRepo.get(roomId) : undefined), [roomId])
+  const boxes = useLiveQuery(
+    () => (roomId ? containersRepo.listByRoom(roomId) : []),
+    [roomId],
+  )
+  const fixtures = useLiveQuery(
+    () => (roomId ? fixturesRepo.listByRoom(roomId) : []),
+    [roomId],
+  )
+
+  useEffect(() => {
+    if (!isPro) {
+      openPaywall('ar-scan')
+      navigate(-1)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPro])
+
+  if (!room || !boxes || !fixtures || !isPro) return <PageLoader />
+
+  return (
+    <WalkScene
+      room={room}
+      fixtures={fixtures}
+      boxes={boxes}
+      onBack={() => navigate(-1)}
+      onOpenBox={(id) => navigate(`/containers/${id}`)}
+      onTravel={(id) => navigate(`/rooms/${id}/walk`, { replace: true })}
+    />
   )
 }
 

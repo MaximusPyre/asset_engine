@@ -346,12 +346,20 @@ function StatusHeader({
           mobile container{withYouCount === 1 ? '' : 's'} with you
         </span>
       </div>
-      <Link
-        to="/appraise"
-        className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold text-white backdrop-blur transition-colors active:bg-white/25"
-      >
-        🤖 AI Appraiser — value everything
-      </Link>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Link
+          to="/appraise"
+          className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold text-white backdrop-blur transition-colors active:bg-white/25"
+        >
+          🤖 AI Appraiser
+        </Link>
+        <Link
+          to="/visit"
+          className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold text-white backdrop-blur transition-colors active:bg-white/25"
+        >
+          🌍 Visit a home
+        </Link>
+      </div>
     </Card>
   )
 }
