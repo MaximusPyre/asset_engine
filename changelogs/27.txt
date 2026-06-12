@@ -1,0 +1,11 @@
+v2.9.1 (code 30)
+
+WALKTHROUGH HOTFIX 🚶
+
+FIXED — Walk mode frozen (no look, no move, no tap):
+• Input listeners were attached before the 3D canvas existed (the page
+  shows a loader first), so they silently bound to nothing
+• All controls now bind with the elements themselves — joystick, drag-to-
+  look, and tap-to-open work reliably every time
+• Drags in walk mode now pointer-capture, so looking around keeps
+  tracking even when your finger crosses the joystick or screen edge
