@@ -28,6 +28,9 @@ type SerializedContainer = Omit<
   modelIcon?: string
 }
 
+/** Fixture blobs (furniture 3D scans) as base64 data URLs. */
+type SerializedFixture = Omit<Fixture, 'model3d'> & { model3d?: string }
+
 interface BackupFile {
   app: string
   version: number
@@ -38,7 +41,7 @@ interface BackupFile {
   boxes: SerializedContainer[]
   items: SerializedItem[]
   /** Room-map fixtures; absent in backups written before v3. */
-  fixtures?: Fixture[]
+  fixtures?: SerializedFixture[]
 }
 
 /** Apply defaults so backups written before v1.3 still restore. */
@@ -110,6 +113,13 @@ export async function createBackup(): Promise<Blob> {
     })),
   )
 
+  const serializedFixtures: SerializedFixture[] = await Promise.all(
+    fixtures.map(async ({ model3d, ...rest }) => ({
+      ...rest,
+      model3d: model3d ? await blobToDataUrl(model3d) : undefined,
+    })),
+  )
+
   const backup: BackupFile = {
     app: APP_TAG,
     version: BACKUP_VERSION,
@@ -124,7 +134,7 @@ export async function createBackup(): Promise<Blob> {
     rooms,
     boxes: serializedBoxes,
     items: serializedItems,
-    fixtures,
+    fixtures: serializedFixtures,
   }
 
   return new Blob([JSON.stringify(backup)], { type: 'application/json' })
@@ -172,7 +182,15 @@ export async function restoreBackup(file: File): Promise<RestoreResult> {
       ),
     )
   ).map(normalizeContainer)
-  const fixtures = (parsed.fixtures ?? []) as Fixture[]
+  const fixtures: Fixture[] = await Promise.all(
+    ((parsed.fixtures ?? []) as SerializedFixture[]).map(
+      async ({ model3d, ...rest }) => ({
+        ...rest,
+        model3d:
+          typeof model3d === 'string' ? await dataUrlToBlob(model3d) : undefined,
+      }),
+    ),
+  )
   const items: Item[] = await Promise.all(
     (parsed.items as SerializedItem[]).map(async ({ photo, ...rest }) => ({
       ...rest,

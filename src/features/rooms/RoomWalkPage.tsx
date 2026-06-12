@@ -77,7 +77,14 @@ export function RoomWalkPage() {
   const pitchRef = useRef(-0.1)
   const moveRef = useRef({ x: 0, y: 0 })
   const [mode, setMode] = useState<WalkMode>('orbit')
-  const [selected, setSelected] = useState<{ id: string; label: string } | null>(null)
+  const [selected, setSelected] = useState<
+    | { kind: 'box'; id: string; label: string }
+    | { kind: 'portal'; roomId: string; label: string; portalKind: string }
+    | null
+  >(null)
+
+  // Traveling through a portal swaps rooms in place — clear stale selection.
+  useEffect(() => setSelected(null), [roomId])
 
   const room = useLiveQuery(() => (roomId ? roomsRepo.get(roomId) : undefined), [roomId])
   const boxes = useLiveQuery(
@@ -203,12 +210,21 @@ export function RoomWalkPage() {
     const ray = new THREE.Raycaster()
     ray.setFromCamera(ndc, s.camera)
     const hits = ray.intersectObjects(s.tappables, true)
-    let found: { id: string; label: string } | null = null
+    let found: typeof selected = null
     for (const hit of hits) {
       let obj: THREE.Object3D | null = hit.object
       while (obj) {
         if (obj.userData.boxId) {
-          found = { id: obj.userData.boxId, label: obj.userData.label }
+          found = { kind: 'box', id: obj.userData.boxId, label: obj.userData.label }
+          break
+        }
+        if (obj.userData.linkRoomId) {
+          found = {
+            kind: 'portal',
+            roomId: obj.userData.linkRoomId,
+            label: obj.userData.label,
+            portalKind: obj.userData.portalKind,
+          }
           break
         }
         obj = obj.parent
@@ -337,17 +353,25 @@ export function RoomWalkPage() {
         </div>
       )}
 
-      {/* Selected container chip */}
+      {/* Selected container / portal chip */}
       {selected && (
         <div className="absolute inset-x-0 bottom-8 flex justify-center">
           <div className="flex items-center gap-3 rounded-full bg-slate-900/85 py-2 pl-4 pr-2 text-white shadow-xl backdrop-blur">
-            <span className="text-sm font-semibold">📦 {selected.label}</span>
+            <span className="text-sm font-semibold">
+              {selected.kind === 'box'
+                ? `📦 ${selected.label}`
+                : `${selected.portalKind === 'stairs' ? '🪜' : '🚪'} ${selected.label}`}
+            </span>
             <button
               type="button"
-              onClick={() => navigate(`/containers/${selected.id}`)}
+              onClick={() =>
+                selected.kind === 'box'
+                  ? navigate(`/containers/${selected.id}`)
+                  : navigate(`/rooms/${selected.roomId}/walk`, { replace: true })
+              }
               className="rounded-full bg-brand-500 px-3 py-1 text-xs font-bold"
             >
-              Open
+              {selected.kind === 'box' ? 'Open' : 'Travel →'}
             </button>
             <button
               type="button"
@@ -474,19 +498,51 @@ function buildScene(
 
   const tappables: THREE.Object3D[] = []
 
-  // Fixtures as extruded boxes with emoji billboards.
+  // Fixtures: scanned GLB meshes when available, else extruded boxes with
+  // emoji billboards. Linked stairs/doors become tappable portals.
+  const loader = new GLTFLoader()
   for (const f of fixtures) {
     const spec = fixtureSpec(f.kind)
     const fw = f.w * W
     const fh = f.h * H
     const fH3 = wallH * (KIND_HEIGHT[f.kind] ?? 0.35)
+    const portal = (f.kind === 'stairs' || f.kind === 'door') && f.linkRoomId
+    const userData = portal
+      ? { linkRoomId: f.linkRoomId, label: f.name, portalKind: f.kind }
+      : {}
+
+    if (f.model3d) {
+      const url = URL.createObjectURL(f.model3d)
+      objectUrls.push(url)
+      const holder = new THREE.Group()
+      holder.userData = userData
+      holder.position.set(f.x * W, 0, f.y * H)
+      holder.rotation.y = (-f.rotation * Math.PI) / 180
+      scene.add(holder)
+      if (portal) tappables.push(holder)
+      loader.load(url, (gltf) => {
+        const obj = gltf.scene
+        const bbox = new THREE.Box3().setFromObject(obj)
+        const dims = bbox.getSize(new THREE.Vector3())
+        const target = Math.max(fw, fh, fH3)
+        const scale = target / Math.max(dims.x, dims.y, dims.z, 1e-6)
+        obj.scale.setScalar(scale)
+        const center = bbox.getCenter(new THREE.Vector3())
+        obj.position.set(-center.x * scale, -bbox.min.y * scale, -center.z * scale)
+        holder.add(obj)
+      })
+      continue
+    }
+
     const mesh = new THREE.Mesh(
       new THREE.BoxGeometry(fw, fH3, fh),
       new THREE.MeshLambertMaterial({ color: spec.color }),
     )
     mesh.position.set(f.x * W, fH3 / 2, f.y * H)
     mesh.rotation.y = (-f.rotation * Math.PI) / 180
+    mesh.userData = userData
     scene.add(mesh)
+    if (portal) tappables.push(mesh)
 
     const sprite = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: emojiSprite(spec.emoji, emojiCache), transparent: true }),
@@ -494,11 +550,12 @@ function buildScene(
     const sSize = Math.min(fw, fh) * 0.9 + S * 0.02
     sprite.scale.set(sSize, sSize, 1)
     sprite.position.set(f.x * W, fH3 + sSize * 0.55, f.y * H)
+    sprite.userData = userData
     scene.add(sprite)
+    if (portal) tappables.push(sprite)
   }
 
   // Containers: real GLB if scanned, else colored cube + icon/emoji billboard.
-  const loader = new GLTFLoader()
   for (const b of boxes) {
     if (b.x == null || b.y == null) continue
     const size = S * 0.055

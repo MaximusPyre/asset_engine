@@ -8,6 +8,7 @@ import { usePro } from '@/features/pro/ProContext'
 import { diamondBalance, useWallet } from '@/features/game/wallet'
 import type { Container } from '@/types'
 import { Model3DViewer } from './Model3DViewer'
+import { exportCloneStl } from './cloneStl'
 import {
   MESH3D_PROVIDERS,
   MESH3D_DIAMOND_COST,
@@ -40,6 +41,8 @@ export function AiModelPanel({ container }: { container: Container }) {
   const [testing, setTesting] = useState(false)
   const [progress, setProgress] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [cloneOpen, setCloneOpen] = useState(false)
+  const [cloning, setCloning] = useState(false)
   const busyRef = useRef(false)
 
   const taskId = container.model3dTaskId ?? null
@@ -151,9 +154,34 @@ export function AiModelPanel({ container }: { container: Container }) {
     if (ready && hasFrames) void begin()
   }
 
+  const runClone = async () => {
+    if (!container.model3d) return
+    setCloning(true)
+    setError(null)
+    try {
+      await exportCloneStl(container.model3d, container.label)
+      setCloneOpen(false)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : ''
+      if (!/cancel/i.test(msg)) setError('Could not export the print file.')
+    } finally {
+      setCloning(false)
+    }
+  }
+
   return (
     <div className="flex flex-col gap-2">
       {container.model3d && <Model3DViewer glb={container.model3d} />}
+
+      {container.model3d && (
+        <button
+          type="button"
+          onClick={() => setCloneOpen(true)}
+          className="flex items-center justify-center gap-2 rounded-xl border border-cyan-300 bg-gradient-to-r from-cyan-50 to-sky-50 px-3 py-2 text-sm font-semibold text-cyan-700 transition-colors hover:bg-cyan-100"
+        >
+          🧬 Clone Item — 3D print it
+        </button>
+      )}
 
       {taskId ? (
         <div className="flex flex-col gap-1.5 rounded-xl border border-violet-200 bg-violet-50 p-3">
@@ -204,6 +232,26 @@ export function AiModelPanel({ container }: { container: Container }) {
       {error && (
         <p className="rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>
       )}
+
+      <Modal open={cloneOpen} onClose={() => setCloneOpen(false)} title="🧬 Clone Item">
+        <div className="flex flex-col gap-3">
+          <p className="text-sm leading-relaxed text-slate-600">
+            Exports this item's 3D model as a <strong>print-ready STL</strong>{' '}
+            and opens the share sheet. Send it to{' '}
+            <strong>Bambu Handy</strong> (or open it in Bambu Studio / any
+            slicer), pick your printer — like an A1 Mini — slice, and print
+            your clone.
+          </p>
+          <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-500">
+            Printers only accept sliced files, so the slicer does the last
+            step — same as a paper printer needing a driver. Scanned meshes
+            print best small: try 50–100% scale with tree supports.
+          </p>
+          <Button block disabled={cloning} onClick={() => void runClone()}>
+            {cloning ? 'Building STL…' : '🧬 Export & share STL'}
+          </Button>
+        </div>
+      </Modal>
 
       <Modal open={setupOpen} onClose={() => setSetupOpen(false)} title="✨ AI 3D models">
         <div className="flex flex-col gap-3">

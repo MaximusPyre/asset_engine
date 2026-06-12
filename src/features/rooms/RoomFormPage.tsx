@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { roomsRepo } from '@/db/repositories'
 import { autoTileRect } from '@/features/buildings/layout'
+import { FLOOR_CHOICES, floorLabel } from '@/features/buildings/floors'
 import type { Point, RoomShape } from '@/types'
 import { TopBar } from '@/components/layout/TopBar'
 import { Button } from '@/components/ui/Button'
@@ -35,6 +36,7 @@ export function RoomFormPage() {
   const [color, setColor] = useState<string>(DEFAULT_COLOR)
   const [shapeId, setShapeId] = useState<string>('wide')
   const [customPoints, setCustomPoints] = useState<Point[]>(DEFAULT_CUSTOM)
+  const [floor, setFloor] = useState(0)
   const [error, setError] = useState<string>()
 
   useEffect(() => {
@@ -46,6 +48,7 @@ export function RoomFormPage() {
         setName(room.name)
         setDescription(room.description ?? '')
         setColor(room.color)
+        setFloor(room.floor ?? 0)
         const id = matchShapeOption(room.mapWidth, room.mapHeight, room.shape)
         setShapeId(id)
         if (id === 'custom' && room.shape?.kind === 'poly') {
@@ -88,6 +91,7 @@ export function RoomFormPage() {
       name: name.trim(),
       description: description.trim() || undefined,
       color,
+      floor,
       mapWidth,
       mapHeight,
       shape,
@@ -135,6 +139,27 @@ export function RoomFormPage() {
           error={error}
           autoFocus
         />
+        {/* Building floor: groups rooms into levels on the building page. */}
+        <div className="flex flex-col gap-1.5">
+          <label className="text-sm font-medium text-slate-700">Floor</label>
+          <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+            {FLOOR_CHOICES.map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setFloor(f)}
+                className={`shrink-0 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+                  floor === f
+                    ? 'border-brand-400 bg-brand-50 text-brand-700'
+                    : 'border-border bg-white text-slate-500'
+                }`}
+              >
+                {floorLabel(f)}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <TextAreaField
           label="Description"
           hint="Optional"

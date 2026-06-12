@@ -97,6 +97,11 @@ export interface Room {
   buildingRect?: Rect
   /** Accent colour (hex) used for the room throughout the UI. */
   color: string
+  /**
+   * Vertical level within the building: 0 = main floor, positive = upper
+   * floors, negative = basements. Drives floor grouping on building pages.
+   */
+  floor?: number
   createdAt: Timestamp
   updatedAt: Timestamp
 }
@@ -163,6 +168,12 @@ export interface Fixture {
   h: number
   /** Rotation in degrees around the center (0 / 90 / 180 / 270). */
   rotation: number
+  /** AI-reconstructed textured mesh (GLB) from a furniture 3D scan (Pro). */
+  model3d?: Blob
+  /** Pending mesh-generation task id; lets scans resume across restarts. */
+  model3dTaskId?: string
+  /** Stairs/door link: walking "through" this fixture leads to that room. */
+  linkRoomId?: Id
   createdAt: Timestamp
   updatedAt: Timestamp
 }
