@@ -57,6 +57,7 @@ export function RoomDetailPage() {
   const [placingAnchorName, setPlacingAnchorName] = useState<string | null>(null)
   const [scanFixtureId, setScanFixtureId] = useState<string | null>(null)
   const [fixtureScanMsg, setFixtureScanMsg] = useState<string | null>(null)
+  const [shareBusy, setShareBusy] = useState<'tour' | 'dollhouse' | null>(null)
   const { isPro, openPaywall } = usePro()
 
   const valuation = useValuation()
@@ -109,6 +110,31 @@ export function RoomDetailPage() {
   const selectedFixture = selectedFixtureId
     ? fixtures.find((f) => f.id === selectedFixtureId)
     : undefined
+
+  const handleShareTour = async () => {
+    setShareBusy('tour')
+    try {
+      const { buildRoomTour, shareTourFile } = await import('@/features/tours/tour')
+      await shareTourFile(await buildRoomTour(room.id))
+    } catch {
+      // share sheet dismissed
+    } finally {
+      setShareBusy(null)
+    }
+  }
+
+  const handleDollhouse = async () => {
+    setShareBusy('dollhouse')
+    try {
+      // Dynamic import keeps three.js out of the main bundle.
+      const { exportRoomDollhouse } = await import('@/features/print3d/dollhouse')
+      await exportRoomDollhouse(room.id)
+    } catch {
+      // share sheet dismissed
+    } finally {
+      setShareBusy(null)
+    }
+  }
 
   const clearLocate = () => {
     searchParams.delete('locate')
@@ -305,6 +331,24 @@ export function RoomDetailPage() {
             >
               🚶 Walk this room in 3D
             </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={shareBusy != null}
+                onClick={() => void handleShareTour()}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-2 py-2 text-xs font-semibold text-indigo-700"
+              >
+                {shareBusy === 'tour' ? 'Packing…' : '🌍 Share walkable tour'}
+              </button>
+              <button
+                type="button"
+                disabled={shareBusy != null}
+                onClick={() => void handleDollhouse()}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-cyan-200 bg-cyan-50 px-2 py-2 text-xs font-semibold text-cyan-700"
+              >
+                {shareBusy === 'dollhouse' ? 'Building…' : '🖨️ Print dollhouse'}
+              </button>
+            </div>
           </div>
         ) : (
           <FloorPlanEditor

@@ -1,0 +1,8 @@
+v2.11.0 (code 32)
+
+MANTICORE WORLDS 🌍
+• Share walkable tours of your rooms & buildings — friends stroll them in 3D
+• Privacy-safe: tours carry furniture & floors only, never your items
+• Visit a home: import a tour file and explore it in first person, free
+• Visit codes infrastructure ready (Manticore Tours cloud)
+• Print dollhouse: export your room or whole building as one printable STL

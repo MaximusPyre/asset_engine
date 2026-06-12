@@ -32,6 +32,12 @@ import { AppraisePage } from '@/features/valuation/AppraisePage'
 const RoomWalkPage = lazy(() =>
   import('@/features/rooms/RoomWalkPage').then((m) => ({ default: m.RoomWalkPage })),
 )
+const TourWalkPage = lazy(() =>
+  import('@/features/tours/TourWalkPage').then((m) => ({ default: m.TourWalkPage })),
+)
+const VisitPage = lazy(() =>
+  import('@/features/tours/VisitPage').then((m) => ({ default: m.VisitPage })),
+)
 
 /** Redirects legacy /boxes/:id deep links to the rebranded /containers/:id. */
 function BoxRedirect({ edit }: { edit?: boolean }) {
@@ -82,6 +88,22 @@ export const router = createHashRouter([
       { path: 'locate/:boxId', element: <LocatePage /> },
       { path: 'lending', element: <LendingPage /> },
       { path: 'appraise', element: <AppraisePage /> },
+      {
+        path: 'visit',
+        element: (
+          <Suspense fallback={<PageLoader />}>
+            <VisitPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: 'visit/walk',
+        element: (
+          <Suspense fallback={<PageLoader />}>
+            <TourWalkPage />
+          </Suspense>
+        ),
+      },
       { path: 'guide', element: <GuidePage /> },
       { path: 'achievements', element: <AchievementsPage /> },
       { path: 'game/store', element: <GameStorePage /> },
