@@ -1,0 +1,12 @@
+v2.5.0 (code 22)
+
+NEW — 3D Container Scans (Pro):
+• Walk around any container while the camera grabs 12 angles — get a spinnable 3D model
+• Drag to spin the model right on the container page
+• Background-removed cutout becomes the container's icon in lists and grids
+• Floor-plan markers show the real scanned object instead of an emoji
+• 3D room view: scanned containers stand as real-object billboards on their cubes
+• Rescan anytime
+
+Also:
+• Backups now include container photos and 3D scans (backup format v4)

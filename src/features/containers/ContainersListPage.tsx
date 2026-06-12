@@ -304,12 +304,15 @@ function ViewToggle({
 
 function RowAvatar({ container }: { container: Container }) {
   const url = useObjectUrl(container.photo)
+  const iconUrl = useObjectUrl(container.modelIcon)
   return (
     <span
       className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl text-xl"
       style={{ backgroundColor: `${container.color}1a` }}
     >
-      {url ? (
+      {iconUrl ? (
+        <img src={iconUrl} alt={container.label} className="h-full w-full object-contain p-0.5" />
+      ) : url ? (
         <img src={url} alt={container.label} className="h-full w-full object-cover" />
       ) : (
         containerEmoji(container.containerType)
@@ -334,6 +337,7 @@ function ContainerGridTile({
   withYou?: boolean
 }) {
   const url = useObjectUrl(photo)
+  const iconUrl = useObjectUrl(container.modelIcon)
   return (
     <Link to={`/containers/${container.id}`}>
       <Card className="overflow-hidden transition-transform active:scale-[0.98]">
@@ -341,7 +345,9 @@ function ContainerGridTile({
           className="relative flex aspect-[4/3] items-center justify-center"
           style={{ backgroundColor: `${container.color}1a` }}
         >
-          {url ? (
+          {iconUrl ? (
+            <img src={iconUrl} alt={container.label} className="h-full w-full object-contain p-2" />
+          ) : url ? (
             <img src={url} alt={container.label} className="h-full w-full object-cover" />
           ) : (
             <span className="text-4xl leading-none">

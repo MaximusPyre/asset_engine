@@ -29,6 +29,9 @@ import { cn } from '@/lib/cn'
 import { useObjectUrl } from '@/lib/useObjectUrl'
 import { ItemsSection } from '@/features/items/ItemsSection'
 import { TagsSection } from '@/features/tags/TagsSection'
+import { usePro } from '@/features/pro/ProContext'
+import { SpinCaptureModal } from '@/features/scan3d/SpinCaptureModal'
+import { SpinViewer } from '@/features/scan3d/SpinViewer'
 import { movementSourceLabel } from '@/features/location/arrivalTracker'
 import { ContainerIdentitySection } from './ContainerIdentitySection'
 import { NewContainerGuideModal } from './NewContainerGuideModal'
@@ -51,7 +54,9 @@ export function ContainerDetailPage() {
   const [moveOpen, setMoveOpen] = useState(false)
   const [newGuideOpen, setNewGuideOpen] = useState(isNew)
   const [addItemSignal, setAddItemSignal] = useState<number>(0)
+  const [scan3dOpen, setScan3dOpen] = useState(false)
   const { isCarrying, toggleCarrying } = useCarrying()
+  const { isPro, openPaywall } = usePro()
 
   const container = useLiveQuery(
     () => (containerId ? containersRepo.get(containerId) : undefined),
@@ -157,6 +162,7 @@ export function ContainerDetailPage() {
           <div className="flex items-center gap-4">
             <ContainerAvatar
               photo={container.photo}
+              icon={container.modelIcon}
               emoji={containerEmoji(container.containerType)}
               color={container.color}
               label={container.label}
@@ -219,6 +225,34 @@ export function ContainerDetailPage() {
               Scan
             </Button>
           </div>
+
+          {container.spinFrames && container.spinFrames.length > 0 ? (
+            <div className="flex flex-col gap-2">
+              <SpinViewer frames={container.spinFrames} />
+              <button
+                type="button"
+                onClick={() =>
+                  isPro ? setScan3dOpen(true) : openPaywall('item-3d')
+                }
+                className="self-end text-xs font-semibold text-brand-600"
+              >
+                🔄 Rescan in 3D
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() =>
+                isPro ? setScan3dOpen(true) : openPaywall('item-3d')
+              }
+              className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-violet-300 bg-violet-50 px-3 py-2 text-sm font-semibold text-violet-700 transition-colors hover:bg-violet-100"
+            >
+              🧊 3D scan this container
+              <span className="rounded-full bg-violet-600 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white">
+                Pro
+              </span>
+            </button>
+          )}
 
           {container.isMobile && (
             <button
@@ -396,6 +430,17 @@ export function ContainerDetailPage() {
         onClose={closeNewGuide}
       />
 
+      <SpinCaptureModal
+        open={scan3dOpen}
+        onClose={() => setScan3dOpen(false)}
+        onComplete={async (frames, icon) => {
+          await containersRepo.update(container.id, {
+            spinFrames: frames,
+            modelIcon: icon ?? undefined,
+          })
+        }}
+      />
+
       <MoveContainerModal
         container={container}
         open={moveOpen}
@@ -417,23 +462,29 @@ export function ContainerDetailPage() {
 
 function ContainerAvatar({
   photo,
+  icon,
   emoji,
   color,
   label,
 }: {
   photo?: Blob
+  /** 3D-scan cutout (PNG with transparency) — wins over the plain photo. */
+  icon?: Blob
   emoji: string
   color: string
   label: string
 }) {
-  const url = useObjectUrl(photo)
+  const photoUrl = useObjectUrl(photo)
+  const iconUrl = useObjectUrl(icon)
   return (
     <span
       className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl text-2xl"
       style={{ backgroundColor: `${color}1a` }}
     >
-      {url ? (
-        <img src={url} alt={label} className="h-full w-full object-cover" />
+      {iconUrl ? (
+        <img src={iconUrl} alt={label} className="h-full w-full object-contain p-0.5" />
+      ) : photoUrl ? (
+        <img src={photoUrl} alt={label} className="h-full w-full object-cover" />
       ) : (
         emoji
       )}

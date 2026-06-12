@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import type { Box, Fixture, Point, Room } from '@/types'
 import { fixtureSpec } from '@/features/mapping/fixtureCatalog'
 import { floorStyle, type FloorStyleId } from '@/features/mapping/floorStyles'
@@ -49,6 +49,21 @@ export function Room3DView({ room, fixtures, boxes, onMarkerTap }: Room3DViewPro
   const wallH = Math.max(W, H) * 0.22
   const floor = floorStyle(room.floorStyle as FloorStyleId | undefined)
 
+  // 3D-scan cutouts (Pro): containers render their real model as a billboard.
+  const modelIconUrls = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const b of boxes) {
+      if (b.modelIcon) map.set(b.id, URL.createObjectURL(b.modelIcon))
+    }
+    return map
+  }, [boxes])
+  useEffect(
+    () => () => {
+      for (const url of modelIconUrls.values()) URL.revokeObjectURL(url)
+    },
+    [modelIconUrls],
+  )
+
   const model = useMemo(() => {
     const iso = (x: number, y: number, z: number) => ({
       px: (x - y) * ISO_COS,
@@ -86,6 +101,8 @@ export function Room3DView({ room, fixtures, boxes, onMarkerTap }: Room3DViewPro
       emoji?: string
       emojiAt?: { x: number; y: number }
       emojiSize?: number
+      /** 3D-scan cutout billboard standing on top of the cube. */
+      imageUrl?: string
       onTap?: () => void
     }
 
@@ -123,6 +140,7 @@ export function Room3DView({ room, fixtures, boxes, onMarkerTap }: Room3DViewPro
       color: string,
       emoji: string,
       onTap?: () => void,
+      imageUrl?: string,
     ) => {
       const rad = (rotation * Math.PI) / 180
       const cos = Math.cos(rad)
@@ -169,6 +187,7 @@ export function Room3DView({ room, fixtures, boxes, onMarkerTap }: Room3DViewPro
         emoji,
         emojiAt: { x: topCenter.px, y: topCenter.py },
         emojiSize: Math.min(w, h) * 0.55 + 18,
+        imageUrl,
         onTap,
       })
     }
@@ -200,6 +219,7 @@ export function Room3DView({ room, fixtures, boxes, onMarkerTap }: Room3DViewPro
         b.color || '#6366f1',
         containerEmoji(b.containerType),
         onMarkerTap ? () => onMarkerTap(b.id) : undefined,
+        modelIconUrls.get(b.id),
       )
     }
 
@@ -221,7 +241,7 @@ export function Room3DView({ room, fixtures, boxes, onMarkerTap }: Room3DViewPro
       drawables,
       viewBox: `${minX - pad} ${minY - pad} ${maxX - minX + pad * 2} ${maxY - minY + pad * 2}`,
     }
-  }, [room.shape, W, H, wallH, fixtures, boxes, onMarkerTap])
+  }, [room.shape, W, H, wallH, fixtures, boxes, onMarkerTap, modelIconUrls])
 
   return (
     <div className="overflow-hidden rounded-2xl border border-border bg-gradient-to-b from-slate-100 to-slate-200 shadow-inner">
@@ -252,16 +272,28 @@ export function Room3DView({ room, fixtures, boxes, onMarkerTap }: Room3DViewPro
               {d.faces!.map((f, j) => (
                 <path key={j} d={f.path} fill={f.fill} stroke="rgba(15,23,42,0.18)" strokeWidth={Math.max(W, H) * 0.0015} />
               ))}
-              <text
-                x={d.emojiAt!.x}
-                y={d.emojiAt!.y}
-                fontSize={d.emojiSize}
-                textAnchor="middle"
-                dominantBaseline="central"
-                style={{ pointerEvents: 'none', userSelect: 'none' }}
-              >
-                {d.emoji}
-              </text>
+              {d.imageUrl ? (
+                <image
+                  href={d.imageUrl}
+                  x={d.emojiAt!.x - d.emojiSize! * 0.95}
+                  y={d.emojiAt!.y - d.emojiSize! * 1.9}
+                  width={d.emojiSize! * 1.9}
+                  height={d.emojiSize! * 1.9}
+                  preserveAspectRatio="xMidYMid meet"
+                  style={{ pointerEvents: 'none' }}
+                />
+              ) : (
+                <text
+                  x={d.emojiAt!.x}
+                  y={d.emojiAt!.y}
+                  fontSize={d.emojiSize}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  style={{ pointerEvents: 'none', userSelect: 'none' }}
+                >
+                  {d.emoji}
+                </text>
+              )}
             </g>
           ),
         )}
