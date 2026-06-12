@@ -3,6 +3,7 @@ import { isNativePlatform } from '@/lib/platform'
 import { db } from '@/db/database'
 import { MANTICORE_3D_ENDPOINT, MANTICORE_3D_APP_KEY } from '@/features/scan3d/mesh3d'
 import { addDiamonds, diamondBalance, spendDiamonds } from '@/features/game/wallet'
+import { confirmDiamondSpend } from '@/features/game/diamondConfirm'
 import { appraiseDiamondCost } from '@/features/game/economy'
 import type { Item } from '@/types'
 
@@ -182,6 +183,14 @@ export async function appraiseItems(
       throw new AppraiseError(
         `This run costs ${diamondsSpent} 💎 and you have ${diamondBalance()} 💎 — grab a pack in the Coin Store.`,
       )
+    }
+    if (
+      !(await confirmDiamondSpend(
+        diamondsSpent,
+        `AI-appraise ${items.length} item${items.length === 1 ? '' : 's'}`,
+      ))
+    ) {
+      throw new AppraiseError('Cancelled — no diamonds were spent.')
     }
     spendDiamonds(diamondsSpent)
   }

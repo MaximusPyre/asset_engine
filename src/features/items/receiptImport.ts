@@ -3,6 +3,7 @@ import { isNativePlatform } from '@/lib/platform'
 import { MANTICORE_3D_ENDPOINT, MANTICORE_3D_APP_KEY } from '@/features/scan3d/mesh3d'
 import { receiptImportDiamondCost } from '@/features/game/economy'
 import { addDiamonds, diamondBalance, spendDiamonds } from '@/features/game/wallet'
+import { confirmDiamondSpend } from '@/features/game/diamondConfirm'
 import type { ReceiptScan } from './receiptOcr'
 
 /**
@@ -86,6 +87,9 @@ export async function parseReceiptWithAI(scan: ReceiptScan): Promise<ParsedRecei
       throw new ReceiptImportError(
         `Receipt import costs ${cost} 💎 and you have ${diamondBalance()} 💎 — grab a pack in the Coin Store (or go Pro: free imports).`,
       )
+    }
+    if (!(await confirmDiamondSpend(cost, 'AI-read this receipt into items'))) {
+      throw new ReceiptImportError('Cancelled — no diamonds were spent.')
     }
     spendDiamonds(cost)
   }

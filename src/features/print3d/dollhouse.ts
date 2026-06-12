@@ -84,7 +84,8 @@ async function buildRoomGroup(p: RoomPlacement): Promise<THREE.Group> {
         const bbox = new THREE.Box3().setFromObject(obj)
         const dims = bbox.getSize(new THREE.Vector3())
         const target = Math.max(fw, fh, fH3)
-        const scale = target / Math.max(dims.x, dims.y, dims.z, 1e-6)
+        const scale =
+          (target / Math.max(dims.x, dims.y, dims.z, 1e-6)) * (f.model3dScale ?? 1)
         obj.scale.setScalar(scale)
         const center = bbox.getCenter(new THREE.Vector3())
         const holder = new THREE.Group()

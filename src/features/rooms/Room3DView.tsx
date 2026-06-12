@@ -64,6 +64,21 @@ export function Room3DView({ room, fixtures, boxes, onMarkerTap }: Room3DViewPro
     [modelIconUrls],
   )
 
+  // Scanned-furniture cutouts: the real photo stands on the extruded block.
+  const fixtureIconUrls = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const f of fixtures) {
+      if (f.icon) map.set(f.id, URL.createObjectURL(f.icon))
+    }
+    return map
+  }, [fixtures])
+  useEffect(
+    () => () => {
+      for (const url of fixtureIconUrls.values()) URL.revokeObjectURL(url)
+    },
+    [fixtureIconUrls],
+  )
+
   const model = useMemo(() => {
     const iso = (x: number, y: number, z: number) => ({
       px: (x - y) * ISO_COS,
@@ -103,6 +118,8 @@ export function Room3DView({ room, fixtures, boxes, onMarkerTap }: Room3DViewPro
       emojiSize?: number
       /** 3D-scan cutout billboard standing on top of the cube. */
       imageUrl?: string
+      /** CSS filter for the billboard (user brightness/contrast tuning). */
+      imageFilter?: string
       onTap?: () => void
     }
 
@@ -141,6 +158,7 @@ export function Room3DView({ room, fixtures, boxes, onMarkerTap }: Room3DViewPro
       emoji: string,
       onTap?: () => void,
       imageUrl?: string,
+      imageFilter?: string,
     ) => {
       const rad = (rotation * Math.PI) / 180
       const cos = Math.cos(rad)
@@ -188,6 +206,7 @@ export function Room3DView({ room, fixtures, boxes, onMarkerTap }: Room3DViewPro
         emojiAt: { x: topCenter.px, y: topCenter.py },
         emojiSize: Math.min(w, h) * 0.55 + 18,
         imageUrl,
+        imageFilter,
         onTap,
       })
     }
@@ -203,6 +222,9 @@ export function Room3DView({ room, fixtures, boxes, onMarkerTap }: Room3DViewPro
         wallH * (KIND_HEIGHT[f.kind] ?? 0.35),
         spec.color,
         spec.emoji,
+        undefined,
+        fixtureIconUrls.get(f.id),
+        `brightness(${f.model3dBright ?? 1}) contrast(${f.model3dContrast ?? 1})`,
       )
     }
 
@@ -241,7 +263,7 @@ export function Room3DView({ room, fixtures, boxes, onMarkerTap }: Room3DViewPro
       drawables,
       viewBox: `${minX - pad} ${minY - pad} ${maxX - minX + pad * 2} ${maxY - minY + pad * 2}`,
     }
-  }, [room.shape, W, H, wallH, fixtures, boxes, onMarkerTap, modelIconUrls])
+  }, [room.shape, W, H, wallH, fixtures, boxes, onMarkerTap, modelIconUrls, fixtureIconUrls])
 
   return (
     <div className="overflow-hidden rounded-2xl border border-border bg-gradient-to-b from-slate-100 to-slate-200 shadow-inner">
@@ -280,7 +302,7 @@ export function Room3DView({ room, fixtures, boxes, onMarkerTap }: Room3DViewPro
                   width={d.emojiSize! * 1.9}
                   height={d.emojiSize! * 1.9}
                   preserveAspectRatio="xMidYMid meet"
-                  style={{ pointerEvents: 'none' }}
+                  style={{ pointerEvents: 'none', filter: d.imageFilter }}
                 />
               ) : (
                 <text

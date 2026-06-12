@@ -32,8 +32,11 @@ type SerializedContainer = Omit<
   modelIcon?: string
 }
 
-/** Fixture blobs (furniture 3D scans) as base64 data URLs. */
-type SerializedFixture = Omit<Fixture, 'model3d'> & { model3d?: string }
+/** Fixture blobs (furniture 3D scans + cutout icon) as base64 data URLs. */
+type SerializedFixture = Omit<Fixture, 'model3d' | 'icon'> & {
+  model3d?: string
+  icon?: string
+}
 
 interface BackupFile {
   app: string
@@ -119,9 +122,10 @@ export async function createBackup(): Promise<Blob> {
   )
 
   const serializedFixtures: SerializedFixture[] = await Promise.all(
-    fixtures.map(async ({ model3d, ...rest }) => ({
+    fixtures.map(async ({ model3d, icon, ...rest }) => ({
       ...rest,
       model3d: model3d ? await blobToDataUrl(model3d) : undefined,
+      icon: icon ? await blobToDataUrl(icon) : undefined,
     })),
   )
 
@@ -189,10 +193,11 @@ export async function restoreBackup(file: File): Promise<RestoreResult> {
   ).map(normalizeContainer)
   const fixtures: Fixture[] = await Promise.all(
     ((parsed.fixtures ?? []) as SerializedFixture[]).map(
-      async ({ model3d, ...rest }) => ({
+      async ({ model3d, icon, ...rest }) => ({
         ...rest,
         model3d:
           typeof model3d === 'string' ? await dataUrlToBlob(model3d) : undefined,
+        icon: typeof icon === 'string' ? await dataUrlToBlob(icon) : undefined,
       }),
     ),
   )

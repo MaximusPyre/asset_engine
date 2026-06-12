@@ -18,6 +18,13 @@ interface SpinCaptureModalProps {
   open: boolean
   onClose: () => void
   onComplete: (frames: Blob[], icon: Blob | null) => void | Promise<void>
+  /**
+   * What's being scanned — drives the angle guidance. Field-tested:
+   * small items reconstruct best from LEVEL side views; furniture (big,
+   * floor-standing) reconstructs best from ~45° DOWN, which captures the
+   * top surfaces the AI otherwise has to invent.
+   */
+  subject?: 'item' | 'furniture'
 }
 
 type Phase = 'starting' | 'ready' | 'capturing' | 'processing' | 'error'
@@ -25,13 +32,16 @@ type Mode = 'auto' | 'manual'
 
 /** Minimum angles for a usable manual capture (enough for an AI mesh). */
 const MIN_MANUAL_FRAMES = 4
-/** Camera pitch (° off level) considered fine for AI reconstruction. */
-const LEVEL_TOLERANCE_DEG = 12
+
+/** Per-subject camera-pitch sweet spot (° relative to level; down = negative). */
+const PITCH_TARGETS = {
+  item: { center: 0, tolerance: 12, label: 'level — aim straight at it' },
+  furniture: { center: -45, tolerance: 18, label: '45° down — like photographing a table' },
+} as const
 
 /**
  * Live camera pitch from device orientation. 0 = camera pointing straight
- * ahead (level with the object); negative = tilted down. The AI mesh models
- * assume straight-on side views, so shooting 45° down warps the result.
+ * ahead (level with the object); negative = tilted down.
  */
 function useCameraPitch(active: boolean): number | null {
   const [pitch, setPitch] = useState<number | null>(null)
@@ -47,7 +57,12 @@ function useCameraPitch(active: boolean): number | null {
   return pitch
 }
 
-export function SpinCaptureModal({ open, onClose, onComplete }: SpinCaptureModalProps) {
+export function SpinCaptureModal({
+  open,
+  onClose,
+  onComplete,
+  subject = 'item',
+}: SpinCaptureModalProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const framesRef = useRef<Blob[]>([])
@@ -57,7 +72,8 @@ export function SpinCaptureModal({ open, onClose, onComplete }: SpinCaptureModal
   const [count, setCount] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const pitch = useCameraPitch(open && (phase === 'ready' || phase === 'capturing'))
-  const offLevel = pitch != null && Math.abs(pitch) > LEVEL_TOLERANCE_DEG
+  const target = PITCH_TARGETS[subject]
+  const offTarget = pitch != null && Math.abs(pitch - target.center) > target.tolerance
 
   const stopStream = useCallback(() => {
     if (timerRef.current != null) {
@@ -200,21 +216,21 @@ export function SpinCaptureModal({ open, onClose, onComplete }: SpinCaptureModal
               Starting camera…
             </p>
           )}
-          {/* Live level meter — straight-on shots make dramatically better models. */}
+          {/* Live angle meter — the sweet spot depends on what's being scanned. */}
           {(phase === 'ready' || phase === 'capturing') && pitch != null && (
             <div className="absolute inset-x-0 bottom-8 flex justify-center">
               <span
                 className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition-colors ${
-                  offLevel
+                  offTarget
                     ? 'bg-amber-500/95 text-white'
                     : 'bg-emerald-500/90 text-white'
                 }`}
               >
-                {offLevel
-                  ? pitch < 0
-                    ? '📐 Tilt phone UP — aim straight at the object'
-                    : '📐 Tilt phone DOWN — aim straight at the object'
-                  : '✅ Level — perfect angle'}
+                {offTarget
+                  ? pitch < target.center
+                    ? `📐 Tilt UP a bit — aim ${target.label}`
+                    : `📐 Tilt DOWN a bit — aim ${target.label}`
+                  : `✅ Perfect angle (${target.label.split(' — ')[0]})`}
               </span>
             </div>
           )}
@@ -224,20 +240,28 @@ export function SpinCaptureModal({ open, onClose, onComplete }: SpinCaptureModal
           <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
         ) : mode === 'auto' ? (
           <p className="text-xs leading-relaxed text-slate-500">
-            <strong>Get level with the object</strong> — camera pointing
-            straight at it, not down at it (the meter on screen keeps you
-            honest). Clear background, object filling most of the frame. Tap
-            start, then <strong>walk slowly around it</strong> staying at the
-            same height — one full circle in about{' '}
+            <strong>
+              {subject === 'furniture'
+                ? 'Aim about 45° down at it'
+                : 'Get level with the object'}
+            </strong>{' '}
+            (the meter on screen keeps you honest). Clear background, object
+            filling most of the frame. Tap start, then{' '}
+            <strong>walk slowly around it</strong> keeping the same height and
+            angle — one full circle in about{' '}
             {Math.round((SPIN_FRAME_COUNT * CAPTURE_INTERVAL_MS) / 1000)} seconds.
           </p>
         ) : (
           <p className="text-xs leading-relaxed text-slate-500">
-            <strong>Your pace, your shots.</strong> Keep the camera{' '}
-            <strong>level with the object</strong> (watch the meter — straight
-            on, not angled down) and at the same height for every shot. Tap the
-            shutter at each angle — at least {MIN_MANUAL_FRAMES}, up to{' '}
-            {SPIN_FRAME_COUNT}.
+            <strong>Cramped space? This mode is for you.</strong> Keep the
+            camera{' '}
+            <strong>
+              {subject === 'furniture' ? 'about 45° down' : 'level with the object'}
+            </strong>{' '}
+            (watch the meter) and tap the shutter from every side you can
+            reach — even {MIN_MANUAL_FRAMES} angles makes a usable model; more
+            sides, better model. Can't get behind it? Shots from the front
+            corners beat nothing.
           </p>
         )}
 
