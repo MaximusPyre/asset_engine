@@ -13,6 +13,7 @@ import {
 } from '@/features/pro/config'
 import { getBillingState, purchaseDiamondPack } from '@/features/pro/billing'
 import { showRewardedAd } from '@/features/ads/ads'
+import { confirmDiamondSpend } from './diamondConfirm'
 import { DIAMOND_PACKS, MESH3D_COST_BASE, MESH3D_COST_PRO } from './economy'
 import { useGame } from './useGame'
 import {
@@ -277,12 +278,13 @@ function BoostCard({
     def.costDiamonds > 0 ? diamonds >= def.costDiamonds : coins >= def.costCoins
   const price = def.costDiamonds > 0 ? `${def.costDiamonds} 💎` : `${def.costCoins} 🪙`
 
-  const buy = () => {
-    const ok =
-      def.costDiamonds > 0
-        ? spendDiamonds(def.costDiamonds)
-        : spendCoins(def.costCoins, coins)
-    if (!ok) return
+  const buy = async () => {
+    if (def.costDiamonds > 0) {
+      if (!(await confirmDiamondSpend(def.costDiamonds, `Activate ${def.name} (${def.durationMin} min)`))) return
+      if (!spendDiamonds(def.costDiamonds)) return
+    } else if (!spendCoins(def.costCoins, coins)) {
+      return
+    }
     activateBoost(def.kind, def.durationMin * 60_000)
   }
 
@@ -305,7 +307,7 @@ function BoostCard({
             ⚡ Active · {boostTimeLeft(running.until)}
           </div>
         ) : (
-          <Button size="sm" block disabled={!affordable} onClick={buy}>
+          <Button size="sm" block disabled={!affordable} onClick={() => void buy()}>
             {affordable ? `Activate · ${price}` : price}
           </Button>
         )}
@@ -338,12 +340,13 @@ function StoreItemCard({
       ? game.diamonds >= item.costDiamonds
       : game.coins >= item.costCoins
 
-  const buy = () => {
-    const ok =
-      item.costDiamonds > 0
-        ? spendDiamonds(item.costDiamonds)
-        : spendCoins(item.costCoins, game.coins)
-    if (!ok) return
+  const buy = async () => {
+    if (item.costDiamonds > 0) {
+      if (!(await confirmDiamondSpend(item.costDiamonds, `Buy ${item.name}`))) return
+      if (!spendDiamonds(item.costDiamonds)) return
+    } else if (!spendCoins(item.costCoins, game.coins)) {
+      return
+    }
     ownCosmetic(item.id)
     if (slot) equipCosmetic(slot, item.id)
   }
@@ -383,7 +386,7 @@ function StoreItemCard({
             🔒 Unlocks at level {item.minLevel}
           </div>
         ) : !owned ? (
-          <Button size="sm" block disabled={!affordable} onClick={buy}>
+          <Button size="sm" block disabled={!affordable} onClick={() => void buy()}>
             {affordable ? `Buy · ${price}` : price}
           </Button>
         ) : slot ? (

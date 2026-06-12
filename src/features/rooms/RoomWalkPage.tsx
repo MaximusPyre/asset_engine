@@ -124,6 +124,8 @@ export interface WalkSceneProps {
   onMoveFixture?: (fixtureId: string, x: number, y: number) => void | Promise<void>
   /** Reposition a container (normalized 0-1 coords). */
   onMoveBox?: (boxId: string, x: number, y: number) => void | Promise<void>
+  /** Scale a fixture's footprint by a factor (live resize from inside the walkthrough). */
+  onResizeFixture?: (fixtureId: string, factor: number) => void | Promise<void>
 }
 
 /** The walkthrough engine: renders any room data, local or visited. */
@@ -139,6 +141,7 @@ export function WalkScene({
   onMoveItem,
   onMoveFixture,
   onMoveBox,
+  onResizeFixture,
 }: WalkSceneProps) {
   const hostRef = useRef<HTMLDivElement>(null)
   const joyRef = useRef<HTMLDivElement>(null)
@@ -611,6 +614,24 @@ export function WalkScene({
               </button>
             )}
 
+            {selected.kind === 'fixture' && onResizeFixture && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void onResizeFixture(selected.id, 1 / 1.15)}
+                  className="rounded-full bg-white/15 px-2.5 py-1 text-xs font-bold"
+                >
+                  ➖
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void onResizeFixture(selected.id, 1.15)}
+                  className="rounded-full bg-white/15 px-2.5 py-1 text-xs font-bold"
+                >
+                  ➕
+                </button>
+              </>
+            )}
             {selected.kind === 'fixture' && onMoveFixture && (
               <button
                 type="button"
@@ -693,6 +714,12 @@ export function RoomWalkPage() {
       }}
       onMoveFixture={async (fixtureId, x, y) => {
         await fixturesRepo.update(fixtureId, { x, y })
+      }}
+      onResizeFixture={async (fixtureId, factor) => {
+        const f = fixtures?.find((fx) => fx.id === fixtureId)
+        if (!f) return
+        const clampDim = (v: number) => Math.min(0.95, Math.max(0.03, v * factor))
+        await fixturesRepo.update(fixtureId, { w: clampDim(f.w), h: clampDim(f.h) })
       }}
       onMoveBox={async (boxId, x, y) => {
         await containersRepo.update(boxId, { x, y })
@@ -867,6 +894,48 @@ function buildScene(
   // emoji billboards. Linked stairs/doors become tappable portals; everything
   // is tappable for grab-and-move.
   const loader = new GLTFLoader()
+
+  /**
+   * Bake brightness/contrast into a loaded model's textures (one-time canvas
+   * pass per texture). AI reconstructions often come out dark — this lets the
+   * user fix the look without re-scanning.
+   */
+  const bakeModelLook = (root: THREE.Object3D, bright: number, contrast: number) => {
+    if (bright === 1 && contrast === 1) return
+    const baked = new Map<THREE.Texture, THREE.Texture>()
+    root.traverse((node) => {
+      const mesh = node as THREE.Mesh
+      if (!mesh.isMesh) return
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+      for (const mat of mats as THREE.MeshStandardMaterial[]) {
+        if (mat.map?.image) {
+          if (!baked.has(mat.map)) {
+            const img = mat.map.image as CanvasImageSource & { width: number; height: number }
+            if (!img.width || !img.height) continue
+            const canvas = document.createElement('canvas')
+            canvas.width = img.width
+            canvas.height = img.height
+            const ctx = canvas.getContext('2d')!
+            ctx.filter = `brightness(${bright}) contrast(${contrast})`
+            ctx.drawImage(img, 0, 0)
+            const tex = new THREE.CanvasTexture(canvas)
+            tex.colorSpace = mat.map.colorSpace
+            tex.flipY = mat.map.flipY
+            tex.wrapS = mat.map.wrapS
+            tex.wrapT = mat.map.wrapT
+            baked.set(mat.map, tex)
+          }
+          const tex = baked.get(mat.map)
+          if (tex) {
+            mat.map = tex
+            mat.needsUpdate = true
+          }
+        } else if (mat.color) {
+          mat.color.multiplyScalar(bright)
+        }
+      }
+    })
+  }
   for (const f of fixtures) {
     const spec = fixtureSpec(f.kind)
     const fw = f.w * W
@@ -894,10 +963,12 @@ function buildScene(
       track(fixtureObjs, f.id, holder)
       loader.load(url, (gltf) => {
         const obj = gltf.scene
+        bakeModelLook(obj, f.model3dBright ?? 1, f.model3dContrast ?? 1)
         const bbox = new THREE.Box3().setFromObject(obj)
         const dims = bbox.getSize(new THREE.Vector3())
         const target = Math.max(fw, fh, fH3)
-        const scale = target / Math.max(dims.x, dims.y, dims.z, 1e-6)
+        const scale =
+          (target / Math.max(dims.x, dims.y, dims.z, 1e-6)) * (f.model3dScale ?? 1)
         obj.scale.setScalar(scale)
         const center = bbox.getCenter(new THREE.Vector3())
         obj.position.set(-center.x * scale, -bbox.min.y * scale, -center.z * scale)

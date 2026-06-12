@@ -1,6 +1,7 @@
 import { CapacitorHttp } from '@capacitor/core'
 import { isNativePlatform } from '@/lib/platform'
 import { diamondBalance, spendDiamonds } from '@/features/game/wallet'
+import { confirmDiamondSpend } from '@/features/game/diamondConfirm'
 import {
   MESH3D_COST_BASE,
   MESH3D_COST_PRO,
@@ -466,6 +467,9 @@ export async function createMesh3DTask(frames: Blob[]): Promise<string> {
       throw new Mesh3DError(
         `You need ${cost} 💎 for a cloud build — grab a pack in the Coin Store, win some on the Lucky Spin, or go Pro for the discount + monthly drop.`,
       )
+    }
+    if (!(await confirmDiamondSpend(cost, 'Build an AI 3D model from this scan'))) {
+      throw new Mesh3DError('Cancelled — no diamonds were spent.')
     }
     const id = await manticoreCreate(frames)
     spendDiamonds(cost)

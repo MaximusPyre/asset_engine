@@ -90,6 +90,21 @@ export function FloorPlanEditor({
     [modelIconUrls],
   )
 
+  // Scanned-furniture cutouts: the real photo replaces the kind emoji.
+  const fixtureIconUrls = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const f of fixtures) {
+      if (f.icon) map.set(f.id, URL.createObjectURL(f.icon))
+    }
+    return map
+  }, [fixtures])
+  useEffect(
+    () => () => {
+      for (const url of fixtureIconUrls.values()) URL.revokeObjectURL(url)
+    },
+    [fixtureIconUrls],
+  )
+
   // Gesture bookkeeping kept in refs so handlers stay stable across renders.
   const pointers = useRef(new Map<number, { x: number; y: number }>())
   const gesture = useRef<{ dist: number; mid: { x: number; y: number } } | null>(
@@ -535,16 +550,31 @@ export function FloorPlanEditor({
             strokeDasharray={selected ? '14 8' : undefined}
             filter={`url(#${shadowId})`}
           />
-          {/* Counter-rotate so the emoji stays upright. */}
+          {/* Counter-rotate so the emoji/cutout stays upright. */}
           <g transform={`rotate(${-fixture.rotation})`}>
-            <text
-              textAnchor="middle"
-              dominantBaseline="central"
-              fontSize={emojiSize}
-              style={{ userSelect: 'none' }}
-            >
-              {spec.emoji}
-            </text>
+            {fixtureIconUrls.has(fixture.id) ? (
+              <image
+                href={fixtureIconUrls.get(fixture.id)}
+                x={-Math.min(fw, fh) * 0.46}
+                y={-Math.min(fw, fh) * 0.46}
+                width={Math.min(fw, fh) * 0.92}
+                height={Math.min(fw, fh) * 0.92}
+                preserveAspectRatio="xMidYMid meet"
+                style={{
+                  filter: `brightness(${fixture.model3dBright ?? 1}) contrast(${fixture.model3dContrast ?? 1})`,
+                  pointerEvents: 'none',
+                }}
+              />
+            ) : (
+              <text
+                textAnchor="middle"
+                dominantBaseline="central"
+                fontSize={emojiSize}
+                style={{ userSelect: 'none' }}
+              >
+                {spec.emoji}
+              </text>
+            )}
           </g>
         </g>
 

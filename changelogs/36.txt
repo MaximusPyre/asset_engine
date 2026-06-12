@@ -1,0 +1,10 @@
+v2.17.0 (code 39)
+
+SPEND GUARD & MODEL POLISH 🎛️
+
+• Diamonds now ALWAYS ask before spending — exact cost and balance shown, every single time.
+• 3D scan guidance tuned per subject: furniture scans best at 45° down; items level. The live meter guides you.
+• Cramped space? Manual mode builds a model from as few as 4 angles.
+• Scanned furniture shows its real photo on the 2D & 3D maps.
+• New Size / Brightness / Contrast sliders for furniture 3D models — fix dark scans without rescanning.
+• Resize furniture from inside the walkthrough with ➖/➕.

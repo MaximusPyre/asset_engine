@@ -8,6 +8,7 @@ import { useGame } from './useGame'
 import type { AchievementState } from './useGame'
 import { collectionStates, type CollectionState } from './collections'
 import { claimSetReward, rerollQuests, spendDiamonds } from './wallet'
+import { confirmDiamondSpend } from './diamondConfirm'
 
 /**
  * The Progress hub: level + prestige, daily quests, streak, wealth tier,
@@ -114,7 +115,10 @@ export function AchievementsPage() {
               type="button"
               disabled={game.diamonds < 1}
               onClick={() => {
-                if (spendDiamonds(1)) rerollQuests()
+                void (async () => {
+                  if (!(await confirmDiamondSpend(1, 'Reroll today’s quest board'))) return
+                  if (spendDiamonds(1)) rerollQuests()
+                })()
               }}
               className={cn(
                 'rounded-full border px-2.5 py-1 text-[11px] font-bold',

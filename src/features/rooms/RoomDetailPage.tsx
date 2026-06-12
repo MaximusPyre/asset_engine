@@ -491,6 +491,44 @@ export function RoomDetailPage() {
                   </p>
                 )}
 
+                {/* 3D model look — AI scans often come out dark or mis-sized. */}
+                {selectedFixture.model3d && (
+                  <div className="flex flex-col gap-2 rounded-xl bg-surface-muted p-3">
+                    <p className="text-xs font-bold text-slate-600">🎛️ 3D model look</p>
+                    {(
+                      [
+                        ['model3dScale', 'Size', 0.4, 2.5, selectedFixture.model3dScale ?? 1],
+                        ['model3dBright', 'Brightness', 0.4, 2.2, selectedFixture.model3dBright ?? 1],
+                        ['model3dContrast', 'Contrast', 0.5, 2, selectedFixture.model3dContrast ?? 1],
+                      ] as const
+                    ).map(([field, label, min, max, value]) => (
+                      <label key={field} className="flex items-center gap-2 text-[11px] font-semibold text-slate-500">
+                        <span className="w-16">{label}</span>
+                        <input
+                          type="range"
+                          min={min}
+                          max={max}
+                          step={0.05}
+                          value={value}
+                          onChange={(e) =>
+                            void fixturesRepo.update(selectedFixture.id, {
+                              [field]: Number(e.target.value),
+                            })
+                          }
+                          className="flex-1 accent-violet-500"
+                        />
+                        <span className="w-9 text-right tabular-nums">
+                          {Math.round(value * 100)}%
+                        </span>
+                      </label>
+                    ))}
+                    <p className="text-[10px] text-slate-400">
+                      Applies in the walkthrough & dollhouse. Size also follows the
+                      footprint you drag on the map.
+                    </p>
+                  </div>
+                )}
+
                 {/* Stairs / doors can lead to another room. */}
                 {(selectedFixture.kind === 'stairs' || selectedFixture.kind === 'door') && (
                   <div className="flex flex-col gap-1">
@@ -708,13 +746,18 @@ export function RoomDetailPage() {
       {/* Furniture 3D scan: orbit capture → AI mesh task on the fixture. */}
       <SpinCaptureModal
         open={scanFixtureId != null}
+        subject="furniture"
         onClose={() => setScanFixtureId(null)}
-        onComplete={async (frames) => {
+        onComplete={async (frames, icon) => {
           const fixtureId = scanFixtureId
           if (!fixtureId) return
           try {
             const taskId = await createMesh3DTask(frames)
-            await fixturesRepo.update(fixtureId, { model3dTaskId: taskId })
+            await fixturesRepo.update(fixtureId, {
+              model3dTaskId: taskId,
+              // Cutout from the first frame: the fixture's face on 2D/3D maps.
+              icon: icon ?? undefined,
+            })
           } catch (err) {
             setFixtureScanMsg(
               err instanceof Mesh3DError

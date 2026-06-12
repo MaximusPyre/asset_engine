@@ -6,6 +6,7 @@ import { usePro } from '@/features/pro/ProContext'
 import { showRewardedAd } from '@/features/ads/ads'
 import { useGame } from './useGame'
 import { pickSegment, applyPrize, WHEEL_SEGMENTS } from './spin'
+import { confirmDiamondSpend } from './diamondConfirm'
 import {
   addSpins,
   claimFreeSpin,
@@ -90,7 +91,8 @@ export function SpinWheelPage() {
       setMsg('🎟️ +1 spin bought!')
     }
   }
-  const buyWithDiamonds = () => {
+  const buyWithDiamonds = async () => {
+    if (!(await confirmDiamondSpend(SPIN_COST_DIAMONDS, 'Buy 1 Lucky Spin'))) return
     if (spendDiamonds(SPIN_COST_DIAMONDS)) {
       addSpins(1)
       setMsg('🎟️ +1 spin bought!')
@@ -180,7 +182,7 @@ export function SpinWheelPage() {
             <Button
               variant="secondary"
               disabled={spinning || game.diamonds < SPIN_COST_DIAMONDS}
-              onClick={buyWithDiamonds}
+              onClick={() => void buyWithDiamonds()}
             >
               {SPIN_COST_DIAMONDS} 💎 → 1 spin
             </Button>

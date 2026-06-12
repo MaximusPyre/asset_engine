@@ -172,6 +172,12 @@ export interface Fixture {
   model3d?: Blob
   /** Pending mesh-generation task id; lets scans resume across restarts. */
   model3dTaskId?: string
+  /** Background-removed cutout from the scan — shown on the 2D/3D maps. */
+  icon?: Blob
+  /** 3D model display tuning (walkthrough + dollhouse). Defaults: 1. */
+  model3dScale?: number
+  model3dBright?: number
+  model3dContrast?: number
   /** Stairs/door link: walking "through" this fixture leads to that room. */
   linkRoomId?: Id
   createdAt: Timestamp
