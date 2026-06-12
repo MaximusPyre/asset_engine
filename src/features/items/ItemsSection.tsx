@@ -14,6 +14,9 @@ import { captureItemPhoto, removeImageBackground } from '@/lib/photo'
 import { openExternal } from '@/lib/openExternal'
 import { usePro } from '@/features/pro/ProContext'
 import { isOverdue, lendItem, returnItem } from '@/features/lending/lending'
+import { captureReceipt, isReceiptScanSupported } from './receiptOcr'
+import { STATUS_BADGE, isOwned, markItemStatus, netGain } from './provenance'
+import type { ItemStatus } from '@/types'
 
 interface ItemsSectionProps {
   boxId: string
@@ -32,7 +35,10 @@ export function ItemsSection({ boxId, autoAddItem }: ItemsSectionProps) {
   const total = useMemo(
     () =>
       (items ?? []).reduce(
-        (sum, i) => sum + (i.value ?? 0) * (i.quantity ?? 1),
+        (sum, i) =>
+          i.status != null && i.status !== 'owned'
+            ? sum
+            : sum + (i.value ?? 0) * (i.quantity ?? 1),
         0,
       ),
     [items],
@@ -110,6 +116,11 @@ function ItemTile({ item, onClick }: { item: Item; onClick: () => void }) {
             📤 lent
           </span>
         )}
+        {item.status && item.status !== 'owned' && (
+          <span className="absolute inset-x-0 bottom-0 bg-slate-900/75 py-1 text-center text-[10px] font-bold tracking-wide text-white uppercase">
+            {STATUS_BADGE[item.status]}
+          </span>
+        )}
       </div>
       <div className="px-0.5">
         <p className="truncate text-sm font-medium text-slate-800">{item.name}</p>
@@ -152,13 +163,24 @@ function ItemForm({ boxId, item, onDone }: ItemFormProps) {
   const [value, setValue] = useState(item?.value != null ? String(item.value) : '')
   const [notes, setNotes] = useState(item?.notes ?? '')
   const [photo, setPhoto] = useState<Blob | null>(item?.photo ?? null)
-  const [busy, setBusy] = useState<null | 'photo' | 'bg' | 'save'>(null)
+  const [busy, setBusy] = useState<null | 'photo' | 'bg' | 'receipt' | 'save'>(null)
   const [error, setError] = useState<string>()
   const [lendOpen, setLendOpen] = useState(false)
   const [lendTo, setLendTo] = useState('')
   const [lendDue, setLendDue] = useState('')
+  // Provenance: the paper trail that makes the insurance ledger real.
+  const [purchaseDate, setPurchaseDate] = useState(item?.purchaseDate ?? '')
+  const [purchaseCost, setPurchaseCost] = useState(
+    item?.purchaseCost != null ? String(item.purchaseCost) : '',
+  )
+  const [receipt, setReceipt] = useState<Blob | null>(item?.receipt ?? null)
+  const [receiptMsg, setReceiptMsg] = useState<string>()
+  const [sellOpen, setSellOpen] = useState(false)
+  const [sellPrice, setSellPrice] = useState('')
+  const [sellFees, setSellFees] = useState('')
 
   const photoUrl = useObjectUrl(photo)
+  const receiptUrl = useObjectUrl(receipt)
 
   const choosePhoto = async () => {
     setBusy('photo')
@@ -188,6 +210,35 @@ function ItemForm({ boxId, item, onDone }: ItemFormProps) {
     }
   }
 
+  const scanReceipt = async () => {
+    setBusy('receipt')
+    setError(undefined)
+    setReceiptMsg(undefined)
+    try {
+      const scan = await captureReceipt()
+      if (!scan) return
+      setReceipt(scan.receipt)
+      const found: string[] = []
+      if (scan.purchaseDate) {
+        setPurchaseDate(scan.purchaseDate)
+        found.push(`date ${scan.purchaseDate}`)
+      }
+      if (scan.purchaseCost != null) {
+        setPurchaseCost(String(scan.purchaseCost))
+        found.push(`total ${formatCurrency(scan.purchaseCost)}`)
+      }
+      setReceiptMsg(
+        found.length > 0
+          ? `🧾 Receipt saved — auto-filled ${found.join(' and ')}. Double-check before saving.`
+          : '🧾 Receipt saved. Couldn\u2019t auto-read the date/total — fill them in below.',
+      )
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Receipt scan failed.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const save = async () => {
     if (!name.trim()) {
       setError('Please enter an item name.')
@@ -196,6 +247,7 @@ function ItemForm({ boxId, item, onDone }: ItemFormProps) {
     setBusy('save')
     const qty = Math.max(1, Number.parseInt(quantity, 10) || 1)
     const parsedValue = value.trim() === '' ? undefined : Number(value)
+    const parsedCost = purchaseCost.trim() === '' ? undefined : Number(purchaseCost)
     const payload = {
       name: name.trim(),
       quantity: qty,
@@ -205,6 +257,12 @@ function ItemForm({ boxId, item, onDone }: ItemFormProps) {
           : undefined,
       notes: notes.trim() || undefined,
       photo: photo ?? undefined,
+      purchaseDate: purchaseDate || undefined,
+      purchaseCost:
+        parsedCost != null && Number.isFinite(parsedCost) && parsedCost >= 0
+          ? parsedCost
+          : undefined,
+      receipt: receipt ?? undefined,
     }
     if (item) {
       await itemsRepo.update(item.id, payload)
@@ -320,6 +378,71 @@ function ItemForm({ boxId, item, onDone }: ItemFormProps) {
       >
         Search in browser
       </Button>
+
+      {/* Provenance: receipt + purchase record. This is the insurance ledger. */}
+      <div className="flex flex-col gap-2.5 rounded-xl border border-border bg-surface-muted p-3">
+        <div className="flex items-center justify-between">
+          <p className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+            🧾 Proof of purchase
+          </p>
+          {receipt && (
+            <button
+              type="button"
+              className="text-xs font-medium text-red-600"
+              onClick={() => setReceipt(null)}
+            >
+              Remove
+            </button>
+          )}
+        </div>
+        <div className="flex items-center gap-3">
+          {receiptUrl && (
+            <img
+              src={receiptUrl}
+              alt="Receipt"
+              className="h-14 w-14 shrink-0 rounded-lg border border-border object-cover"
+            />
+          )}
+          {isReceiptScanSupported() && (
+            <Button
+              size="sm"
+              variant="secondary"
+              block
+              disabled={busy !== null}
+              onClick={scanReceipt}
+            >
+              {busy === 'receipt' ? (
+                <span className="flex items-center gap-1.5">
+                  <Spinner className="h-4 w-4" /> Reading…
+                </span>
+              ) : receipt ? (
+                'Replace receipt'
+              ) : (
+                'Add receipt — auto-fills date & cost'
+              )}
+            </Button>
+          )}
+        </div>
+        {receiptMsg && <p className="text-xs text-emerald-700">{receiptMsg}</p>}
+        <div className="grid grid-cols-2 gap-3">
+          <TextField
+            label="Purchased on"
+            type="date"
+            value={purchaseDate}
+            onChange={(e) => setPurchaseDate(e.target.value)}
+          />
+          <TextField
+            label="Paid (each)"
+            type="number"
+            inputMode="decimal"
+            min={0}
+            step="0.01"
+            placeholder="0.00"
+            value={purchaseCost}
+            onChange={(e) => setPurchaseCost(e.target.value)}
+          />
+        </div>
+      </div>
       <TextAreaField
         label="Notes"
         hint="Optional"
@@ -400,6 +523,126 @@ function ItemForm({ boxId, item, onDone }: ItemFormProps) {
             📤 Lend out…
           </span>
         </Button>
+      ) : null}
+
+      {/* Lifecycle: sold/lost/stolen/donated — items never leave the ledger. */}
+      {item && !isOwned(item) ? (
+        <div className="flex flex-col gap-2 rounded-xl border border-slate-300 bg-slate-100 p-3">
+          <p className="text-sm font-semibold text-slate-700">
+            {STATUS_BADGE[item.status as Exclude<ItemStatus, 'owned'>]}
+            {item.status === 'sold' && item.soldAt ? ` · ${formatDate(item.soldAt)}` : ''}
+          </p>
+          {item.status === 'sold' && item.soldPrice != null && (
+            <p className="text-xs text-slate-500">
+              Sold for {formatCurrency(item.soldPrice)}
+              {item.soldFees ? ` − ${formatCurrency(item.soldFees)} fees` : ''}
+              {netGain(item) != null && (
+                <span className={netGain(item)! >= 0 ? 'font-semibold text-emerald-600' : 'font-semibold text-red-600'}>
+                  {' '}· net {netGain(item)! >= 0 ? '+' : ''}{formatCurrency(netGain(item)!)}
+                </span>
+              )}
+            </p>
+          )}
+          <p className="text-[11px] text-slate-400">
+            Kept in your ledger for provenance & insurance history.
+          </p>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={async () => {
+              await markItemStatus(item, 'owned')
+              onDone()
+            }}
+          >
+            ↩ I own this again
+          </Button>
+        </div>
+      ) : item && sellOpen ? (
+        <div className="flex flex-col gap-2 rounded-xl border border-border bg-surface-muted p-3">
+          <p className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+            💰 Record sale
+          </p>
+          <div className="grid grid-cols-2 gap-3">
+            <TextField
+              label="Sold for (each)"
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="0.01"
+              placeholder="0.00"
+              value={sellPrice}
+              onChange={(e) => setSellPrice(e.target.value)}
+            />
+            <TextField
+              label="Fees (each)"
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="0.01"
+              placeholder="0.00"
+              value={sellFees}
+              onChange={(e) => setSellFees(e.target.value)}
+            />
+          </div>
+          {item.purchaseCost != null && sellPrice.trim() !== '' && (
+            <p className="text-xs text-slate-500">
+              Net gain after fees:{' '}
+              <span className="font-semibold">
+                {formatCurrency(
+                  (Number(sellPrice) - (Number(sellFees) || 0) - item.purchaseCost) *
+                    (item.quantity ?? 1),
+                )}
+              </span>
+            </p>
+          )}
+          <div className="flex gap-2">
+            <Button size="sm" variant="ghost" onClick={() => setSellOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              block
+              disabled={sellPrice.trim() === '' || !Number.isFinite(Number(sellPrice))}
+              onClick={async () => {
+                await markItemStatus(item, 'sold', {
+                  soldPrice: Number(sellPrice),
+                  soldFees: sellFees.trim() === '' ? undefined : Number(sellFees),
+                })
+                onDone()
+              }}
+            >
+              💰 Mark sold
+            </Button>
+          </div>
+        </div>
+      ) : item ? (
+        <div className="flex gap-2">
+          <Button size="sm" variant="ghost" block onClick={() => setSellOpen(true)}>
+            💰 Sold…
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            block
+            onClick={async () => {
+              await markItemStatus(item, 'lost')
+              onDone()
+            }}
+          >
+            ❓ Lost
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            block
+            onClick={async () => {
+              await markItemStatus(item, 'stolen')
+              onDone()
+            }}
+          >
+            🚨 Stolen
+          </Button>
+        </div>
       ) : null}
 
       {error && <p className="text-xs text-red-600">{error}</p>}

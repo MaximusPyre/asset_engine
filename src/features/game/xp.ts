@@ -17,6 +17,12 @@ export interface GameStats {
   itemsWithValue: number
   totalValue: number
   fullyMappedRooms: number
+  /** Provenance: items with a receipt attached (the paper trail). */
+  itemsWithReceipt: number
+  /** Items with photo + value + purchase record — insurance-grade docs. */
+  fullyDocumentedItems: number
+  /** Realized net gains from sold items (after fees & cost basis). */
+  realizedGain: number
   /** Distinct container types in use (collection sets). */
   containerTypesUsed: string[]
   /** Distinct fixture kinds placed (collection sets). */
@@ -38,6 +44,9 @@ export const EMPTY_STATS: GameStats = {
   itemsWithValue: 0,
   totalValue: 0,
   fullyMappedRooms: 0,
+  itemsWithReceipt: 0,
+  fullyDocumentedItems: 0,
+  realizedGain: 0,
   containerTypesUsed: [],
   fixtureKindsUsed: [],
   floorStylesUsed: [],
@@ -47,7 +56,12 @@ export const EMPTY_STATS: GameStats = {
 const XP_WEIGHTS: Record<
   keyof Omit<
     GameStats,
-    'totalQuantity' | 'totalValue' | 'containerTypesUsed' | 'fixtureKindsUsed' | 'floorStylesUsed'
+    | 'totalQuantity'
+    | 'totalValue'
+    | 'realizedGain'
+    | 'containerTypesUsed'
+    | 'fixtureKindsUsed'
+    | 'floorStylesUsed'
   >,
   number
 > = {
@@ -61,6 +75,9 @@ const XP_WEIGHTS: Record<
   itemsWithPhoto: 2,
   itemsWithValue: 2,
   fullyMappedRooms: 50,
+  // Provenance pays: receipts and fully documented items are the real work.
+  itemsWithReceipt: 4,
+  fullyDocumentedItems: 6,
 }
 
 export function computeXp(stats: GameStats): number {

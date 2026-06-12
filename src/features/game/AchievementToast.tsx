@@ -6,6 +6,7 @@ import { useGame } from './useGame'
 import { applyTheme } from './cosmetics'
 import { grantLevelDiamonds, grantMonthlyDiamonds, useWallet } from './wallet'
 import { installActivityTracking } from './activity'
+import { installProvenanceTracking } from '@/features/items/provenance'
 
 const TOAST_MS = 4500
 
@@ -24,6 +25,7 @@ export function AchievementToast() {
   // Streak fuel: watch all cataloguing writes.
   useEffect(() => {
     installActivityTracking()
+    installProvenanceTracking()
   }, [])
 
   // Live theme: applies on boot and the instant a theme is equipped.

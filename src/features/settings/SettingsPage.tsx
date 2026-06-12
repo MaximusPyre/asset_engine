@@ -24,6 +24,7 @@ import {
 import { formatCurrency } from '@/lib/format'
 import { useValuation } from '@/features/valuation/useValuation'
 import { generateInventoryReport } from '@/features/reports/inventoryReport'
+import { exportInsurancePackage } from '@/features/insurance/exportPackage'
 import { shareOrDownload } from '@/lib/labelRender'
 import { createBackup, exportCsv, restoreBackup } from '@/features/backup/backup'
 import { usePro } from '@/features/pro/ProContext'
@@ -45,6 +46,8 @@ export function SettingsPage() {
   const [includePhotos, setIncludePhotos] = useState(true)
   const [reporting, setReporting] = useState(false)
   const [reportMsg, setReportMsg] = useState<string | null>(null)
+  const [insuring, setInsuring] = useState(false)
+  const [insuranceMsg, setInsuranceMsg] = useState<string | null>(null)
   const [busy, setBusy] = useState<null | 'backup' | 'csv' | 'restore'>(null)
   const [pendingFile, setPendingFile] = useState<File | null>(null)
   const [restoreMsg, setRestoreMsg] = useState<string>()
@@ -141,6 +144,26 @@ export function SettingsPage() {
       }
     } finally {
       setReporting(false)
+    }
+  }
+
+  const handleInsurance = async () => {
+    if (!isPro) return openPaywall('insurance')
+    setInsuring(true)
+    setInsuranceMsg(null)
+    try {
+      const result = await exportInsurancePackage()
+      setInsuranceMsg(
+        `✅ Package exported: ${result.items} items, ${result.receipts} receipts, ` +
+          `${result.savedFiles.length} files in Documents/Manticore.`,
+      )
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      if (!/cancel/i.test(msg)) setInsuranceMsg(`Export failed: ${msg}`)
+      else
+        setInsuranceMsg('✅ Package saved to Documents/Manticore (share sheet dismissed).')
+    } finally {
+      setInsuring(false)
     }
   }
 
@@ -354,6 +377,40 @@ export function SettingsPage() {
           <h2 className="px-1 text-sm font-semibold tracking-wide text-slate-500 uppercase">
             Reports
           </h2>
+          <Card className="flex flex-col gap-3 border-2 border-brand-200 p-4">
+            <div className="flex items-start gap-3">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-xl text-white">
+                🛡️
+              </span>
+              <div>
+                <p className="font-semibold text-slate-900">Insurance Package</p>
+                <p className="text-sm text-slate-500">
+                  The whole vault in one export: room-by-room dossier with photos
+                  &amp; receipts, every item&apos;s provenance log, lending history,
+                  your house&apos;s digital twin, and a machine-readable evidence
+                  file. House burns down? Send them this.
+                </p>
+              </div>
+            </div>
+            <Button
+              block
+              disabled={insuring}
+              leftIcon={!isPro ? <LockIcon width={16} height={16} /> : undefined}
+              onClick={handleInsurance}
+            >
+              {insuring ? 'Assembling package…' : '🛡️ Export Insurance Package'}
+            </Button>
+            {insuranceMsg && (
+              <p
+                className={cn(
+                  'text-xs font-medium',
+                  insuranceMsg.startsWith('✅') ? 'text-emerald-700' : 'text-red-600',
+                )}
+              >
+                {insuranceMsg}
+              </p>
+            )}
+          </Card>
           <Card className="flex flex-col gap-4 p-4">
             <div className="flex items-start gap-3">
               <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600">

@@ -121,12 +121,26 @@ function useGameStats(): GameStats | undefined {
     let itemsWithPhoto = 0
     let itemsWithValue = 0
     let totalValue = 0
+    let itemsWithReceipt = 0
+    let fullyDocumentedItems = 0
+    let realizedGain = 0
     for (const it of items) {
+      const owned = it.status == null || it.status === 'owned'
       totalQuantity += it.quantity ?? 1
       if (it.photo) itemsWithPhoto++
       if (it.value != null && it.value > 0) {
         itemsWithValue++
-        totalValue += it.value * (it.quantity ?? 1)
+        // Net worth only counts what you still own; sold/lost items stay in
+        // the ledger but not in the balance.
+        if (owned) totalValue += it.value * (it.quantity ?? 1)
+      }
+      if (it.receipt) itemsWithReceipt++
+      if (it.photo && it.value != null && (it.purchaseDate || it.receipt)) {
+        fullyDocumentedItems++
+      }
+      if (it.status === 'sold' && it.soldPrice != null) {
+        realizedGain +=
+          (it.soldPrice - (it.soldFees ?? 0) - (it.purchaseCost ?? 0)) * (it.quantity ?? 1)
       }
     }
 
@@ -143,6 +157,9 @@ function useGameStats(): GameStats | undefined {
       itemsWithValue,
       totalValue,
       fullyMappedRooms,
+      itemsWithReceipt,
+      fullyDocumentedItems,
+      realizedGain,
       containerTypesUsed: [...containerTypes],
       fixtureKindsUsed: [...fixtureKinds],
       floorStylesUsed: [...floorStyles],

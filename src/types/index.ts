@@ -327,6 +327,33 @@ export interface Tag {
   updatedAt: Timestamp
 }
 
+/**
+ * Lifecycle status of an item. Disposed items stay in the database forever —
+ * the historical ledger (provenance) is the product. Only 'owned' items
+ * count toward net worth.
+ */
+export type ItemStatus = 'owned' | 'sold' | 'lost' | 'stolen' | 'donated'
+
+/** One entry in an item's append-only provenance log. */
+export interface ItemEvent {
+  /** ISO timestamp of the event. */
+  at: Timestamp
+  type:
+    | 'acquired'
+    | 'moved'
+    | 'lent'
+    | 'returned'
+    | 'sold'
+    | 'lost'
+    | 'stolen'
+    | 'donated'
+    | 'restored'
+  /** Human detail: who it was lent to, what container it moved to, etc. */
+  note?: string
+  /** Optional entity reference (e.g. destination container id for 'moved'). */
+  ref?: Id
+}
+
 /** An inventory entry stored inside a box. */
 export interface Item {
   id: Id
@@ -344,6 +371,21 @@ export interface Item {
   lentAt?: Timestamp
   /** When the item is due back; drives the reminder notification. */
   lentDueAt?: Timestamp
+  /* ----- Provenance (the insurance ledger) ----- */
+  /** Lifecycle status; undefined means 'owned'. */
+  status?: ItemStatus
+  /** When the item was purchased/acquired (ISO date). */
+  purchaseDate?: string
+  /** What was paid per unit (cost basis for gain analytics). */
+  purchaseCost?: number
+  /** Receipt photo — the paper trail insurers love. */
+  receipt?: Blob
+  /** Sale record (when status === 'sold'). */
+  soldAt?: string
+  soldPrice?: number
+  soldFees?: number
+  /** Append-only lifecycle log: acquired, moved, lent, returned, sold… */
+  history?: ItemEvent[]
   createdAt: Timestamp
   updatedAt: Timestamp
 }
