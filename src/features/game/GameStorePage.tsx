@@ -6,8 +6,13 @@ import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/cn'
 import { isNativePlatform } from '@/lib/platform'
 import { usePro } from '@/features/pro/ProContext'
-import { PRO_MONTHLY_DIAMONDS } from '@/features/pro/config'
+import {
+  PRO_MONTHLY_DIAMONDS,
+  REWARDED_AD_DAILY_CAP,
+  REWARDED_AD_DIAMONDS,
+} from '@/features/pro/config'
 import { getBillingState, purchaseDiamondPack } from '@/features/pro/billing'
+import { showRewardedAd } from '@/features/ads/ads'
 import { DIAMOND_PACKS, MESH3D_COST_BASE, MESH3D_COST_PRO } from './economy'
 import { useGame } from './useGame'
 import {
@@ -20,8 +25,11 @@ import { BOOSTS, boostTimeLeft, type BoostDef } from './boosts'
 import {
   activateBoost,
   activeBoost,
+  adGrantsLeft,
   equipCosmetic,
+  emitLoot,
   freeSpinAvailable,
+  grantAdDiamonds,
   ownCosmetic,
   spendCoins,
   spendDiamonds,
@@ -35,9 +43,12 @@ import {
  */
 function DiamondShop() {
   const { isPro, openPaywall } = usePro()
+  const wallet = useWallet()
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [adMsg, setAdMsg] = useState<string | null>(null)
   const packPrices = getBillingState().packPrices
+  const adsLeft = adGrantsLeft(REWARDED_AD_DAILY_CAP, wallet)
 
   const buy = async (packId: string) => {
     setBusy(packId)
@@ -46,6 +57,26 @@ function DiamondShop() {
       await purchaseDiamondPack(packId)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Purchase failed — try again.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const watchAdForDiamond = async () => {
+    setBusy('ad')
+    setAdMsg(null)
+    try {
+      const rewarded = await showRewardedAd()
+      if (!rewarded) {
+        setAdMsg('No ad available right now — try again in a minute.')
+        return
+      }
+      const granted = grantAdDiamonds(REWARDED_AD_DIAMONDS, REWARDED_AD_DAILY_CAP)
+      if (granted > 0) {
+        emitLoot(`💎 +${granted} diamond${granted === 1 ? '' : 's'} — thanks for watching!`)
+      } else {
+        setAdMsg('Daily ad-diamond limit reached. Back tomorrow!')
+      }
     } finally {
       setBusy(null)
     }
@@ -81,6 +112,22 @@ function DiamondShop() {
           </button>
         ))}
       </div>
+      {!isPro && (
+        <Button
+          block
+          size="sm"
+          variant="secondary"
+          disabled={busy != null || adsLeft <= 0}
+          onClick={() => void watchAdForDiamond()}
+        >
+          {busy === 'ad'
+            ? 'Loading ad…'
+            : adsLeft <= 0
+              ? '🎬 Daily ad limit reached — back tomorrow'
+              : `🎬 Watch ad → +${REWARDED_AD_DIAMONDS} 💎 (${adsLeft} left today)`}
+        </Button>
+      )}
+      {adMsg && <p className="px-1 text-[11px] text-slate-500">{adMsg}</p>}
       <p className="px-1 text-[11px] text-slate-400">
         3D model builds: {MESH3D_COST_BASE} 💎{' '}
         {!isPro ? (
@@ -151,7 +198,7 @@ export function GameStorePage() {
             <div className="min-w-0 flex-1">
               <p className="text-base font-extrabold text-amber-900">Lucky Spin</p>
               <p className="text-xs text-amber-700">
-                Win coins, diamonds, boosts & mystery cosmetics.
+                Win coins, boosts & mystery cosmetics.
                 {freeSpinAvailable(game.wallet) && (
                   <span className="font-bold"> Free spin ready!</span>
                 )}

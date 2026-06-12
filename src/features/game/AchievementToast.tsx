@@ -4,7 +4,7 @@ import { usePro } from '@/features/pro/ProContext'
 import { PRO_MONTHLY_DIAMONDS } from '@/features/pro/config'
 import { useGame } from './useGame'
 import { applyTheme } from './cosmetics'
-import { grantLevelDiamonds, grantMonthlyDiamonds, useWallet } from './wallet'
+import { grantLevelCoins, grantMonthlyDiamonds, useWallet } from './wallet'
 import { installActivityTracking } from './activity'
 import { installProvenanceTracking } from '@/features/items/provenance'
 
@@ -33,10 +33,11 @@ export function AchievementToast() {
     applyTheme(wallet.equipped.theme)
   }, [wallet.equipped.theme])
 
-  // Diamond payouts: +2 per level gained, plus the Pro monthly allowance.
+  // Level-ups pay COINS (levels are grindable via data entry — never
+  // diamonds); the Pro monthly diamond allowance is the only grant here.
   useEffect(() => {
     if (!ready) return
-    grantLevelDiamonds(level.level)
+    grantLevelCoins(level.level)
     if (isPro) grantMonthlyDiamonds(PRO_MONTHLY_DIAMONDS)
   }, [ready, level.level, isPro])
 

@@ -1,11 +1,16 @@
 import { COSMETICS } from './cosmetics'
-import { activateBoost, addBonusCoins, addDiamonds, getWallet, ownCosmetic } from './wallet'
+import { activateBoost, addBonusCoins, addSpins, getWallet, ownCosmetic } from './wallet'
 import { boostDef } from './boosts'
 
 /**
  * Lucky Spin prize wheel: weighted segments, picked *before* the wheel
  * animates so the animation can land exactly on the prize. Spins come from
  * the daily free spin, rewarded ads, coin/diamond purchases, and quests.
+ *
+ * SECURITY: the wheel NEVER pays diamonds. Spins are purchasable with coins,
+ * and coins are farmable by junk data entry — a diamond segment here would
+ * be an infinite money printer (diamonds buy real cloud AI requests).
+ * Diamonds come only from rewarded ads, the Pro monthly grant, and IAP.
  */
 
 export interface WheelSegment {
@@ -15,18 +20,18 @@ export interface WheelSegment {
   /** Wheel slice fill. */
   color: string
   weight: number
-  kind: 'coins' | 'diamonds' | 'boost' | 'cosmetic'
+  kind: 'coins' | 'spin' | 'boost' | 'cosmetic'
   amount?: number
   boostKind?: 'coin-rush' | 'treasure-fever'
 }
 
 export const WHEEL_SEGMENTS: WheelSegment[] = [
   { id: 'c30', label: '30', emoji: '🪙', color: '#fbbf24', weight: 24, kind: 'coins', amount: 30 },
-  { id: 'd1', label: '1', emoji: '💎', color: '#38bdf8', weight: 15, kind: 'diamonds', amount: 1 },
+  { id: 'c50', label: '50', emoji: '🪙', color: '#38bdf8', weight: 15, kind: 'coins', amount: 50 },
   { id: 'c75', label: '75', emoji: '🪙', color: '#f59e0b', weight: 17, kind: 'coins', amount: 75 },
   { id: 'rush', label: 'Rush', emoji: '⚡', color: '#a78bfa', weight: 10, kind: 'boost', boostKind: 'coin-rush' },
   { id: 'c200', label: '200', emoji: '🪙', color: '#fb923c', weight: 8, kind: 'coins', amount: 200 },
-  { id: 'd3', label: '3', emoji: '💎', color: '#0ea5e9', weight: 6, kind: 'diamonds', amount: 3 },
+  { id: 'again', label: '+1', emoji: '🎟️', color: '#0ea5e9', weight: 6, kind: 'spin', amount: 1 },
   { id: 'fever', label: 'Fever', emoji: '🔥', color: '#f472b6', weight: 9, kind: 'boost', boostKind: 'treasure-fever' },
   { id: 'mystery', label: '???', emoji: '🎁', color: '#34d399', weight: 4, kind: 'cosmetic' },
 ]
@@ -48,9 +53,9 @@ export function applyPrize(segment: WheelSegment): string {
     case 'coins':
       addBonusCoins(segment.amount!)
       return `+${segment.amount} 🪙 coins!`
-    case 'diamonds':
-      addDiamonds(segment.amount!)
-      return `+${segment.amount} 💎 diamond${segment.amount === 1 ? '' : 's'}!`
+    case 'spin':
+      addSpins(segment.amount!)
+      return `🎟️ Bonus spin — go again!`
     case 'boost': {
       const def = boostDef(segment.boostKind!)
       activateBoost(def.kind, def.durationMin * 60_000)

@@ -1,5 +1,5 @@
 import { isNativePlatform } from '@/lib/platform'
-import { PRO_PRODUCT_ID, PRO_SUBSCRIPTION_ID } from './config'
+import { PRO_BASE_PLAN_ID, PRO_PRODUCT_ID, PRO_SUBSCRIPTION_ID } from './config'
 import { DIAMOND_PACKS } from '@/features/game/economy'
 import { addDiamonds, emitLoot } from '@/features/game/wallet'
 
@@ -142,7 +142,10 @@ export async function purchasePro(): Promise<void> {
   const { store, Platform } = storeMod
   const sub = store.get(PRO_SUBSCRIPTION_ID, Platform.GOOGLE_PLAY)
   const legacy = store.get(PRO_PRODUCT_ID, Platform.GOOGLE_PLAY)
-  const offer = sub?.getOffer() ?? legacy?.getOffer()
+  // Prefer the configured base plan (Play offer ids embed the base plan id);
+  // fall back to the product's default offer if the lookup misses.
+  const planOffer = sub?.offers?.find((o) => o.id.includes(PRO_BASE_PLAN_ID))
+  const offer = planOffer ?? sub?.getOffer() ?? legacy?.getOffer()
   if (!offer) throw new Error('Pro is not available right now. Try again later.')
   await store.order(offer)
 }

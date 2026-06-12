@@ -2,9 +2,9 @@ import type { BoostKind } from './wallet'
 
 /**
  * Time-limited gameplay boosts — the coin/diamond sinks that feed back into
- * the core loop. Coin Rush is bought with diamonds and pays coins; Treasure
- * Fever is bought with coins and pays diamonds. The economy eats itself, on
- * purpose: cataloguing is always the engine.
+ * the core loop. Both boosts pay COINS only: item creation is free and
+ * scriptable (add/delete loops), so a boost that dropped diamonds on item
+ * creation would be an infinite faucet for currency that buys real cloud AI.
  */
 
 export interface BoostDef {
@@ -19,6 +19,7 @@ export interface BoostDef {
 
 export const COIN_RUSH_COINS_PER_ITEM = 5
 export const TREASURE_FEVER_CHANCE = 0.15
+export const TREASURE_FEVER_COINS = 25
 
 export const BOOSTS: BoostDef[] = [
   {
@@ -33,8 +34,8 @@ export const BOOSTS: BoostDef[] = [
   {
     kind: 'treasure-fever',
     name: 'Treasure Fever',
-    emoji: '💎',
-    description: `Each new item has a ${Math.round(TREASURE_FEVER_CHANCE * 100)}% chance to drop a diamond.`,
+    emoji: '💰',
+    description: `Each new item has a ${Math.round(TREASURE_FEVER_CHANCE * 100)}% chance to drop a +${TREASURE_FEVER_COINS} 🪙 treasure.`,
     durationMin: 30,
     costCoins: 250,
     costDiamonds: 0,

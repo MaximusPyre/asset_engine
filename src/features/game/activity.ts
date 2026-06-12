@@ -2,11 +2,14 @@ import { db } from '@/db/database'
 import {
   activeBoost,
   addBonusCoins,
-  addDiamonds,
   emitLoot,
   markActiveToday,
 } from './wallet'
-import { COIN_RUSH_COINS_PER_ITEM, TREASURE_FEVER_CHANCE } from './boosts'
+import {
+  COIN_RUSH_COINS_PER_ITEM,
+  TREASURE_FEVER_CHANCE,
+  TREASURE_FEVER_COINS,
+} from './boosts'
 
 let installed = false
 
@@ -33,9 +36,10 @@ export function installActivityTracking() {
       addBonusCoins(COIN_RUSH_COINS_PER_ITEM)
       emitLoot(`⚡ Coin Rush +${COIN_RUSH_COINS_PER_ITEM} 🪙`)
     }
+    // Coins only — item creation is farmable, so it must never mint diamonds.
     if (activeBoost('treasure-fever') && Math.random() < TREASURE_FEVER_CHANCE) {
-      addDiamonds(1)
-      emitLoot('💎 Treasure Fever — diamond drop!')
+      addBonusCoins(TREASURE_FEVER_COINS)
+      emitLoot(`💰 Treasure Fever +${TREASURE_FEVER_COINS} 🪙`)
     }
   })
 }

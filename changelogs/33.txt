@@ -1,0 +1,12 @@
+v2.15.0 (code 36)
+
+FORT KNOX 🔒
+
+Economy security audit & lockdown:
+• Diamonds now come only from watching ads (+1 💎, max 20/day — new Coin Store button), the Pro monthly grant, and diamond packs.
+• Treasure Fever now drops +25 coin treasures (was diamonds — farmable).
+• Lucky Spin pays coins, boosts, cosmetics & bonus spins (no more diamond segments).
+• Quests and level-ups pay coins (level-ups now +40 coins per level).
+• Wallet tamper detection: hand-edited wallets reset their balances.
+• Cloud AI proxy gains per-IP daily rate caps.
+• Google Play subscription wired to the live product (manticore_asset_engine / manticore-asset-engine-pro-monthly).
