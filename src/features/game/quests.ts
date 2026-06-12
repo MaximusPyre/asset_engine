@@ -26,6 +26,8 @@ export const QUEST_POOL: QuestDef[] = [
   { id: 'fixtures2', title: 'Add 2 furnishings to a room', emoji: '🛋️', statKey: 'fixtures', amount: 2, coins: 35, diamonds: 0 },
   { id: 'containers2', title: 'Create 2 containers', emoji: '📦', statKey: 'containers', amount: 2, coins: 45, diamonds: 0 },
   { id: 'tag1', title: 'Claim a tag', emoji: '🏷️', statKey: 'tags', amount: 1, coins: 60, diamonds: 0 },
+  { id: 'receipt1', title: 'Scan a receipt', emoji: '🧾', statKey: 'itemsWithReceipt', amount: 1, coins: 60, diamonds: 1 },
+  { id: 'document2', title: 'Fully document 2 items', emoji: '🛡️', statKey: 'fullyDocumentedItems', amount: 2, coins: 70, diamonds: 0 },
   { id: 'room1', title: 'Add a room', emoji: '🚪', statKey: 'rooms', amount: 1, coins: 50, diamonds: 1 },
 ]
 

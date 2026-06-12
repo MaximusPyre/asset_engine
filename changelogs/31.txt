@@ -1,0 +1,9 @@
+v2.13.0 (code 34)
+
+THE PROVENANCE LEDGER 🛡️
+• Export Insurance Package: room-by-room dossier with photos, receipts, values, lending history + your home's digital twin
+• Add receipt with OCR — auto-fills purchase date & amount, stores the proof
+• Every item now keeps a provenance log: acquired, moved, lent, returned (late!), sold, lost, stolen
+• Mark items Sold / Lost / Stolen — they leave your net worth, never your ledger
+• Sale records track net gain after fees vs what you paid
+• Insurance readiness meter on the dashboard + new achievements & quests

@@ -162,6 +162,47 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     coins: 150,
     progress: count('itemsWithPhoto', 25),
   },
+  // ---- Provenance: the insurance ledger is the real endgame. ----
+  {
+    id: 'first_receipt',
+    title: 'Paper Trail',
+    description: 'Attach your first receipt — proof of purchase is insurance gold',
+    emoji: '🧾',
+    coins: 75,
+    progress: count('itemsWithReceipt', 1),
+  },
+  {
+    id: 'receipts_10',
+    title: 'The Auditor',
+    description: 'Keep 10 receipts on file',
+    emoji: '🗂️',
+    coins: 200,
+    progress: count('itemsWithReceipt', 10),
+  },
+  {
+    id: 'receipts_50',
+    title: 'Forensic Accountant',
+    description: 'Keep 50 receipts on file',
+    emoji: '🕵️',
+    coins: 500,
+    progress: count('itemsWithReceipt', 50),
+  },
+  {
+    id: 'documented_5',
+    title: 'Claim-Proof',
+    description: 'Fully document 5 items (photo + value + purchase record)',
+    emoji: '🛡️',
+    coins: 150,
+    progress: count('fullyDocumentedItems', 5),
+  },
+  {
+    id: 'documented_50',
+    title: 'Adjuster\u2019s Nightmare',
+    description: 'Fully document 50 items — your claim files itself',
+    emoji: '⚖️',
+    coins: 600,
+    progress: count('fullyDocumentedItems', 50),
+  },
 ]
 
 export function isUnlocked(def: AchievementDef, stats: GameStats): boolean {

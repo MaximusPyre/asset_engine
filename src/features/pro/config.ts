@@ -53,6 +53,7 @@ export type ProFeature =
   | 'guided-find'
   | 'lending'
   | 'ai-value'
+  | 'insurance'
 
 export const PRO_FEATURE_LABELS: Record<ProFeature, string> = {
   report: 'PDF inventory reports',
@@ -66,6 +67,7 @@ export const PRO_FEATURE_LABELS: Record<ProFeature, string> = {
   'guided-find': 'Guided find with origin points',
   'lending': 'Lending Ledger (track lent-out items)',
   'ai-value': 'AI Appraiser (auto-value your whole inventory)',
+  insurance: 'Insurance Package export (full provenance dossier)',
 }
 
 /** Marketing bullet list shown on the paywall. */
@@ -79,6 +81,7 @@ export const PRO_BENEFITS: string[] = [
   'Guided find — scan an origin point, get walked to the box',
   'Lending Ledger — track who borrowed what, with due reminders',
   'AI Appraiser — value your entire inventory automatically',
+  'Insurance Package — one-tap dossier: digital twin, receipts, ledger',
   'PDF inventory reports (insurance-ready)',
   'Label printing & custom label designer',
   'One-tap photo background removal',

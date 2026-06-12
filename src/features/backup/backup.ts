@@ -12,10 +12,14 @@ import {
  * entire app exactly. This is the safety net before trusting a local-only app
  * with insurance-grade records.
  */
-const BACKUP_VERSION = 4
+const BACKUP_VERSION = 5
 const APP_TAG = 'manticore-asset-engine'
 
-type SerializedItem = Omit<Item, 'photo'> & { photo?: string }
+/** Item blobs (photo + receipt) as base64 data URLs. */
+type SerializedItem = Omit<Item, 'photo' | 'receipt'> & {
+  photo?: string
+  receipt?: string
+}
 
 /** Container blobs (photo, 3D-scan frames, cutout icon) as base64 data URLs. */
 type SerializedContainer = Omit<
@@ -95,9 +99,10 @@ export async function createBackup(): Promise<Blob> {
   ])
 
   const serializedItems: SerializedItem[] = await Promise.all(
-    items.map(async ({ photo, ...rest }) => ({
+    items.map(async ({ photo, receipt, ...rest }) => ({
       ...rest,
       photo: photo ? await blobToDataUrl(photo) : undefined,
+      receipt: receipt ? await blobToDataUrl(receipt) : undefined,
     })),
   )
 
@@ -192,9 +197,10 @@ export async function restoreBackup(file: File): Promise<RestoreResult> {
     ),
   )
   const items: Item[] = await Promise.all(
-    (parsed.items as SerializedItem[]).map(async ({ photo, ...rest }) => ({
+    (parsed.items as SerializedItem[]).map(async ({ photo, receipt, ...rest }) => ({
       ...rest,
       photo: photo ? await dataUrlToBlob(photo) : undefined,
+      receipt: typeof receipt === 'string' ? await dataUrlToBlob(receipt) : undefined,
     })),
   )
 
@@ -251,6 +257,14 @@ export async function exportCsv(): Promise<Blob> {
     'Quantity',
     'Unit value',
     'Line value',
+    'Status',
+    'Purchase date',
+    'Purchase cost',
+    'Has receipt',
+    'Sold date',
+    'Sold price',
+    'Sold fees',
+    'Net gain',
     'Notes',
   ]
 
@@ -261,6 +275,10 @@ export async function exportCsv(): Promise<Blob> {
     const path = box ? formatLocationPath(resolveContainerChain(box.id, maps), ' > ') : ''
     const qty = item.quantity ?? 1
     const unit = item.value ?? 0
+    const gain =
+      item.status === 'sold' && item.soldPrice != null
+        ? (item.soldPrice - (item.soldFees ?? 0) - (item.purchaseCost ?? 0)) * qty
+        : null
     return [
       building ?? '',
       room?.name ?? '',
@@ -271,6 +289,14 @@ export async function exportCsv(): Promise<Blob> {
       String(qty),
       unit ? unit.toFixed(2) : '',
       unit ? (unit * qty).toFixed(2) : '',
+      item.status ?? 'owned',
+      item.purchaseDate ?? '',
+      item.purchaseCost != null ? item.purchaseCost.toFixed(2) : '',
+      item.receipt ? 'yes' : '',
+      item.soldAt ?? '',
+      item.soldPrice != null ? item.soldPrice.toFixed(2) : '',
+      item.soldFees != null ? item.soldFees.toFixed(2) : '',
+      gain != null ? gain.toFixed(2) : '',
       item.notes ?? '',
     ]
   })

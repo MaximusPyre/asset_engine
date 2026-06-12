@@ -35,6 +35,9 @@ export function useValuation(): Valuation | undefined {
     const byContainer: Record<string, number> = {}
     let pricedItems = 0
     for (const item of items) {
+      // Sold/lost/stolen items stay in the provenance ledger but no longer
+      // count toward net worth.
+      if (item.status != null && item.status !== 'owned') continue
       const line = (item.value ?? 0) * (item.quantity ?? 1)
       if (item.value != null && item.value > 0) pricedItems++
       byContainer[item.boxId] = (byContainer[item.boxId] ?? 0) + line

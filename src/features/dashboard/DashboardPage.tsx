@@ -51,7 +51,7 @@ import {
   resolveContainerChain,
   resolveCurrentPlace,
 } from '@/features/containers/location'
-import type { Container } from '@/types'
+import type { Container, Item } from '@/types'
 
 const STALE_DAYS = 90
 const STALE_MS = STALE_DAYS * 24 * 60 * 60 * 1000
@@ -81,7 +81,9 @@ export function DashboardPage() {
     const values: Record<string, number> = {}
     for (const it of items ?? []) {
       counts[it.boxId] = (counts[it.boxId] ?? 0) + 1
-      values[it.boxId] = (values[it.boxId] ?? 0) + (it.value ?? 0) * (it.quantity ?? 1)
+      if (it.status == null || it.status === 'owned') {
+        values[it.boxId] = (values[it.boxId] ?? 0) + (it.value ?? 0) * (it.quantity ?? 1)
+      }
     }
     return { counts, values }
   }, [items])
@@ -270,6 +272,8 @@ export function DashboardPage() {
         </button>
       )}
 
+      {!isEmpty && <InsuranceReadinessCard items={items} onOpen={() => navigate('/settings')} />}
+
       {isEmpty ? (
         <GettingStarted
           onAddLocation={() => navigate('/buildings/new')}
@@ -361,6 +365,60 @@ function StatusHeader({
         </Link>
       </div>
     </Card>
+  )
+}
+
+/**
+ * The provenance nudge: a live "insurance readiness" meter. Fully documented
+ * = photo + value + purchase record. Non-intrusive, but it quietly teaches
+ * users that the ledger they're gamifying is a claim-ready asset dossier.
+ */
+function InsuranceReadinessCard({
+  items,
+  onOpen,
+}: {
+  items: Item[]
+  onOpen: () => void
+}) {
+  const owned = items.filter((it) => it.status == null || it.status === 'owned')
+  if (owned.length < 3) return null
+  const documented = owned.filter(
+    (it) => it.photo && it.value != null && (it.purchaseDate || it.receipt),
+  ).length
+  const pct = Math.round((documented / owned.length) * 100)
+  const tone =
+    pct >= 80 ? 'text-emerald-600' : pct >= 40 ? 'text-amber-600' : 'text-slate-500'
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="flex items-center gap-3 rounded-2xl border border-border bg-surface px-4 py-3 text-left shadow-sm transition-shadow active:shadow-none"
+    >
+      <span className="text-xl">🛡️</span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline justify-between gap-2">
+          <span className="text-sm font-semibold text-slate-800">
+            Insurance readiness
+          </span>
+          <span className={cn('text-sm font-bold', tone)}>{pct}%</span>
+        </span>
+        <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-surface-muted">
+          <span
+            className={cn(
+              'block h-full rounded-full transition-all',
+              pct >= 80 ? 'bg-emerald-500' : pct >= 40 ? 'bg-amber-500' : 'bg-slate-400',
+            )}
+            style={{ width: `${Math.max(pct, 3)}%` }}
+          />
+        </span>
+        <span className="mt-1 block text-xs text-slate-400">
+          {pct >= 100
+            ? 'Claim-ready. Export your Insurance Package anytime.'
+            : `${documented} of ${owned.length} items fully documented (photo + value + receipt)`}
+        </span>
+      </span>
+      <ChevronRightIcon className="shrink-0 text-slate-300" width={18} height={18} />
+    </button>
   )
 }
 
