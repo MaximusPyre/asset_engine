@@ -29,6 +29,9 @@ import { FLOOR_STYLES } from '@/features/mapping/floorStyles'
 import { usePro } from '@/features/pro/ProContext'
 import { ManticoreARScan, arAvailable, isArCancel } from '@/features/ar/arScanPlugin'
 import { AnchorsSection, makeAnchor } from '@/features/locate/AnchorsSection'
+import { SpinCaptureModal } from '@/features/scan3d/SpinCaptureModal'
+import { createMesh3DTask, Mesh3DError } from '@/features/scan3d/mesh3d'
+import { useFixtureMeshTasks } from '@/features/scan3d/useFixtureMesh'
 import { RoomBuildMeter } from './RoomBuildMeter'
 import { Room3DView } from './Room3DView'
 import { formatCurrency } from '@/lib/format'
@@ -52,6 +55,8 @@ export function RoomDetailPage() {
   const [scanning, setScanning] = useState(false)
   const [scanMsg, setScanMsg] = useState<string | null>(null)
   const [placingAnchorName, setPlacingAnchorName] = useState<string | null>(null)
+  const [scanFixtureId, setScanFixtureId] = useState<string | null>(null)
+  const [fixtureScanMsg, setFixtureScanMsg] = useState<string | null>(null)
   const { isPro, openPaywall } = usePro()
 
   const valuation = useValuation()
@@ -68,6 +73,9 @@ export function RoomDetailPage() {
     [roomId],
   )
   const referencePhotoUrl = useObjectUrl(room?.referencePhoto ?? null)
+  const allRooms = useLiveQuery(() => roomsRepo.list(), [])
+  // Drives any in-flight furniture mesh generations for this room.
+  useFixtureMeshTasks(fixtures)
 
   if (room === undefined || boxes === undefined || fixtures === undefined) {
     return (
@@ -410,6 +418,65 @@ export function RoomDetailPage() {
                     Deselect
                   </Button>
                 </div>
+
+                {/* Furniture 3D scan (Pro): real mesh in the walkthrough. */}
+                {selectedFixture.model3dTaskId ? (
+                  <p className="rounded-xl bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-700">
+                    ✨ Building this furniture's 3D model… it lands in the
+                    walkthrough automatically (1–5 min).
+                  </p>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!isPro) return openPaywall('item-3d')
+                      setFixtureScanMsg(null)
+                      setScanFixtureId(selectedFixture.id)
+                    }}
+                    className="flex items-center justify-center gap-2 rounded-xl border border-violet-300 bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-700"
+                  >
+                    🧊 {selectedFixture.model3d ? 'Rescan in 3D' : '3D scan this furniture'}
+                    {selectedFixture.model3d && (
+                      <span className="text-emerald-600">· ✓ has model</span>
+                    )}
+                  </button>
+                )}
+                {fixtureScanMsg && (
+                  <p className="rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700">
+                    {fixtureScanMsg}
+                  </p>
+                )}
+
+                {/* Stairs / doors can lead to another room. */}
+                {(selectedFixture.kind === 'stairs' || selectedFixture.kind === 'door') && (
+                  <div className="flex flex-col gap-1">
+                    <label className="text-xs font-semibold text-slate-600">
+                      {selectedFixture.kind === 'stairs' ? '🪜 Stairs lead to…' : '🚪 Door leads to…'}
+                    </label>
+                    <select
+                      value={selectedFixture.linkRoomId ?? ''}
+                      onChange={(e) =>
+                        void fixturesRepo.update(selectedFixture.id, {
+                          linkRoomId: e.target.value || undefined,
+                        })
+                      }
+                      className="rounded-xl border border-border bg-white px-3 py-2 text-sm"
+                    >
+                      <option value="">Not linked</option>
+                      {(allRooms ?? [])
+                        .filter((r) => r.id !== room.id)
+                        .map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.name}
+                          </option>
+                        ))}
+                    </select>
+                    <p className="text-[11px] text-slate-400">
+                      Linked stairs become portals in the 3D walkthrough — tap
+                      them to travel between floors.
+                    </p>
+                  </div>
+                )}
               </Card>
             )}
             <FixturePalette onAdd={(spec) => void handleAddFixture(spec)} />
@@ -592,6 +659,26 @@ export function RoomDetailPage() {
         destructive
         onConfirm={handleDeleteRoom}
         onCancel={() => setConfirmDelete(false)}
+      />
+
+      {/* Furniture 3D scan: orbit capture → AI mesh task on the fixture. */}
+      <SpinCaptureModal
+        open={scanFixtureId != null}
+        onClose={() => setScanFixtureId(null)}
+        onComplete={async (frames) => {
+          const fixtureId = scanFixtureId
+          if (!fixtureId) return
+          try {
+            const taskId = await createMesh3DTask(frames)
+            await fixturesRepo.update(fixtureId, { model3dTaskId: taskId })
+          } catch (err) {
+            setFixtureScanMsg(
+              err instanceof Mesh3DError
+                ? err.message
+                : 'Could not start the 3D build. Set up a provider on any container first (⚙️ 3D provider settings).',
+            )
+          }
+        }}
       />
     </>
   )

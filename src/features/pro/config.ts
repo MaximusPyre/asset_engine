@@ -52,6 +52,7 @@ export type ProFeature =
   | 'item-3d'
   | 'guided-find'
   | 'lending'
+  | 'ai-value'
 
 export const PRO_FEATURE_LABELS: Record<ProFeature, string> = {
   report: 'PDF inventory reports',
@@ -64,6 +65,7 @@ export const PRO_FEATURE_LABELS: Record<ProFeature, string> = {
   'item-3d': '3D container scanning (spin models)',
   'guided-find': 'Guided find with origin points',
   'lending': 'Lending Ledger (track lent-out items)',
+  'ai-value': 'AI Appraiser (auto-value your whole inventory)',
 }
 
 /** Marketing bullet list shown on the paywall. */
@@ -75,6 +77,7 @@ export const PRO_BENEFITS: string[] = [
   '3D container scans — spin models on your maps',
   'Guided find — scan an origin point, get walked to the box',
   'Lending Ledger — track who borrowed what, with due reminders',
+  'AI Appraiser — value your entire inventory automatically',
   'PDF inventory reports (insurance-ready)',
   'Label printing & custom label designer',
   'One-tap photo background removal',

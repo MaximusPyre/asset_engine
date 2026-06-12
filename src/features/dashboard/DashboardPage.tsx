@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { db } from '@/db/database'
 import { tagsRepo } from '@/db/repositories'
 import { Card } from '@/components/ui/Card'
@@ -346,6 +346,12 @@ function StatusHeader({
           mobile container{withYouCount === 1 ? '' : 's'} with you
         </span>
       </div>
+      <Link
+        to="/appraise"
+        className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold text-white backdrop-blur transition-colors active:bg-white/25"
+      >
+        🤖 AI Appraiser — value everything
+      </Link>
     </Card>
   )
 }

@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { db } from '@/db/database'
 import { buildingsRepo, roomsRepo } from '@/db/repositories'
+import { floorLabel } from './floors'
 import type { Rect } from '@/types'
 import { TopBar } from '@/components/layout/TopBar'
 import { Button } from '@/components/ui/Button'
@@ -158,28 +159,42 @@ export function BuildingDetailPage() {
           </Button>
         </div>
 
-        {sortedRooms.map((room) => (
-          <Link key={room.id} to={`/rooms/${room.id}`}>
-            <Card className="flex items-center gap-4 p-4 transition-colors active:bg-surface-muted">
-              <span
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white"
-                style={{ backgroundColor: room.color }}
-              >
-                <RoomsIcon width={20} height={20} />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-medium text-slate-900">{room.name}</p>
-                <p className="truncate text-sm text-slate-500">
-                  {(() => {
-                    const n = boxes?.filter((b) => b.roomId === room.id).length ?? 0
-                    return `${n} container${n === 1 ? '' : 's'}`
-                  })()}
-                </p>
-              </div>
-              <ChevronRightIcon className="shrink-0 text-slate-300" />
-            </Card>
-          </Link>
-        ))}
+        {/* Rooms grouped by floor, top floor first. */}
+        {[...new Set(sortedRooms.map((r) => r.floor ?? 0))]
+          .sort((a, b) => b - a)
+          .map((floor) => (
+            <section key={floor} className="flex flex-col gap-2">
+              {sortedRooms.some((r) => (r.floor ?? 0) !== 0) && (
+                <h3 className="text-xs font-bold tracking-wide text-slate-400 uppercase">
+                  {floor < 0 ? '⬇' : floor > 0 ? '⬆' : '🏠'} {floorLabel(floor)}
+                </h3>
+              )}
+              {sortedRooms
+                .filter((r) => (r.floor ?? 0) === floor)
+                .map((room) => (
+                  <Link key={room.id} to={`/rooms/${room.id}`}>
+                    <Card className="flex items-center gap-4 p-4 transition-colors active:bg-surface-muted">
+                      <span
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white"
+                        style={{ backgroundColor: room.color }}
+                      >
+                        <RoomsIcon width={20} height={20} />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-medium text-slate-900">{room.name}</p>
+                        <p className="truncate text-sm text-slate-500">
+                          {(() => {
+                            const n = boxes?.filter((b) => b.roomId === room.id).length ?? 0
+                            return `${n} container${n === 1 ? '' : 's'}`
+                          })()}
+                        </p>
+                      </div>
+                      <ChevronRightIcon className="shrink-0 text-slate-300" />
+                    </Card>
+                  </Link>
+                ))}
+            </section>
+          ))}
 
         {directContainers.length > 0 && (
           <section className="flex flex-col gap-3">
