@@ -159,123 +159,106 @@ export function RoomWalkPage() {
     }
   }, [room, fixtures, boxes, isPro])
 
-  // Look-around + tap handling on the canvas.
-  useEffect(() => {
+  // Look-around + tap handling. React props (not effects) so the listeners
+  // exist whenever the canvas does — the page initially renders a loader,
+  // so a mount-once effect would grab a null ref and never re-attach.
+  const lookRef = useRef({ id: null as number | null, lastX: 0, lastY: 0, downX: 0, downY: 0, moved: false })
+
+  const onHostDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const l = lookRef.current
+    l.id = e.pointerId
+    l.lastX = l.downX = e.clientX
+    l.lastY = l.downY = e.clientY
+    l.moved = false
+    // Capture in walk mode so the drag keeps reporting; orbit mode leaves
+    // capture to OrbitControls.
+    if (modeRef.current === 'walk') e.currentTarget.setPointerCapture(e.pointerId)
+  }
+  const onHostMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const l = lookRef.current
+    if (e.pointerId !== l.id) return
+    const dx = e.clientX - l.lastX
+    const dy = e.clientY - l.lastY
+    l.lastX = e.clientX
+    l.lastY = e.clientY
+    if (Math.abs(e.clientX - l.downX) + Math.abs(e.clientY - l.downY) > 8) l.moved = true
+    if (modeRef.current === 'walk') {
+      yawRef.current -= dx * 0.0045
+      pitchRef.current = Math.max(-1.2, Math.min(1.2, pitchRef.current - dy * 0.0045))
+    }
+  }
+  const onHostUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const l = lookRef.current
+    if (e.pointerId !== l.id) return
+    l.id = null
+    const s = sceneRef.current
     const host = hostRef.current
-    if (!host) return
-    let lookId: number | null = null
-    let lastX = 0
-    let lastY = 0
-    let downX = 0
-    let downY = 0
-    let moved = false
-
-    const onDown = (e: PointerEvent) => {
-      if (joyRef.current?.contains(e.target as Node)) return
-      lookId = e.pointerId
-      lastX = downX = e.clientX
-      lastY = downY = e.clientY
-      moved = false
-    }
-    const onMove = (e: PointerEvent) => {
-      if (e.pointerId !== lookId) return
-      const dx = e.clientX - lastX
-      const dy = e.clientY - lastY
-      lastX = e.clientX
-      lastY = e.clientY
-      if (Math.abs(e.clientX - downX) + Math.abs(e.clientY - downY) > 8) moved = true
-      if (modeRef.current === 'walk') {
-        yawRef.current -= dx * 0.0045
-        pitchRef.current = Math.max(-1.2, Math.min(1.2, pitchRef.current - dy * 0.0045))
-      }
-    }
-    const onUp = (e: PointerEvent) => {
-      if (e.pointerId !== lookId) return
-      lookId = null
-      const s = sceneRef.current
-      if (moved || !s) return
-      // Tap: raycast for a container.
-      const rect = host.getBoundingClientRect()
-      const ndc = new THREE.Vector2(
-        ((e.clientX - rect.left) / rect.width) * 2 - 1,
-        -((e.clientY - rect.top) / rect.height) * 2 + 1,
-      )
-      const ray = new THREE.Raycaster()
-      ray.setFromCamera(ndc, s.camera)
-      const hits = ray.intersectObjects(s.tappables, true)
-      let found: { id: string; label: string } | null = null
-      for (const hit of hits) {
-        let obj: THREE.Object3D | null = hit.object
-        while (obj) {
-          if (obj.userData.boxId) {
-            found = { id: obj.userData.boxId, label: obj.userData.label }
-            break
-          }
-          obj = obj.parent
+    if (l.moved || !s || !host) return
+    // Tap: raycast for a container.
+    const rect = host.getBoundingClientRect()
+    const ndc = new THREE.Vector2(
+      ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      -((e.clientY - rect.top) / rect.height) * 2 + 1,
+    )
+    const ray = new THREE.Raycaster()
+    ray.setFromCamera(ndc, s.camera)
+    const hits = ray.intersectObjects(s.tappables, true)
+    let found: { id: string; label: string } | null = null
+    for (const hit of hits) {
+      let obj: THREE.Object3D | null = hit.object
+      while (obj) {
+        if (obj.userData.boxId) {
+          found = { id: obj.userData.boxId, label: obj.userData.label }
+          break
         }
-        if (found) break
+        obj = obj.parent
       }
-      setSelected(found)
+      if (found) break
     }
+    setSelected(found)
+  }
 
-    host.addEventListener('pointerdown', onDown)
-    host.addEventListener('pointermove', onMove)
-    host.addEventListener('pointerup', onUp)
-    return () => {
-      host.removeEventListener('pointerdown', onDown)
-      host.removeEventListener('pointermove', onMove)
-      host.removeEventListener('pointerup', onUp)
+  // Virtual joystick (walk mode), also via props — it mounts conditionally.
+  const joyActiveRef = useRef<number | null>(null)
+
+  const setKnob = (x: number, y: number) => {
+    if (knobRef.current) {
+      knobRef.current.style.transform = `translate(${x * 28}px, ${y * 28}px)`
     }
-  }, [])
-
-  // Virtual joystick (walk mode).
-  useEffect(() => {
+  }
+  const joyApply = (e: React.PointerEvent<HTMLDivElement>) => {
     const joy = joyRef.current
-    const knob = knobRef.current
-    if (!joy || !knob) return
-    let active: number | null = null
-
-    const setKnob = (x: number, y: number) => {
-      knob.style.transform = `translate(${x * 28}px, ${y * 28}px)`
+    if (!joy) return
+    const rect = joy.getBoundingClientRect()
+    const cx = rect.left + rect.width / 2
+    const cy = rect.top + rect.height / 2
+    let x = (e.clientX - cx) / (rect.width / 2)
+    let y = (e.clientY - cy) / (rect.height / 2)
+    const len = Math.hypot(x, y)
+    if (len > 1) {
+      x /= len
+      y /= len
     }
-    const onDown = (e: PointerEvent) => {
-      active = e.pointerId
-      joy.setPointerCapture(e.pointerId)
-      onMove(e)
-    }
-    const onMove = (e: PointerEvent) => {
-      if (e.pointerId !== active) return
-      const rect = joy.getBoundingClientRect()
-      const cx = rect.left + rect.width / 2
-      const cy = rect.top + rect.height / 2
-      let x = (e.clientX - cx) / (rect.width / 2)
-      let y = (e.clientY - cy) / (rect.height / 2)
-      const len = Math.hypot(x, y)
-      if (len > 1) {
-        x /= len
-        y /= len
-      }
-      moveRef.current = { x, y }
-      setKnob(x, y)
-    }
-    const onUp = (e: PointerEvent) => {
-      if (e.pointerId !== active) return
-      active = null
-      moveRef.current = { x: 0, y: 0 }
-      setKnob(0, 0)
-    }
-
-    joy.addEventListener('pointerdown', onDown)
-    joy.addEventListener('pointermove', onMove)
-    joy.addEventListener('pointerup', onUp)
-    joy.addEventListener('pointercancel', onUp)
-    return () => {
-      joy.removeEventListener('pointerdown', onDown)
-      joy.removeEventListener('pointermove', onMove)
-      joy.removeEventListener('pointerup', onUp)
-      joy.removeEventListener('pointercancel', onUp)
-    }
-  }, [])
+    moveRef.current = { x, y }
+    setKnob(x, y)
+  }
+  const onJoyDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation()
+    joyActiveRef.current = e.pointerId
+    e.currentTarget.setPointerCapture(e.pointerId)
+    joyApply(e)
+  }
+  const onJoyMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation()
+    if (e.pointerId === joyActiveRef.current) joyApply(e)
+  }
+  const onJoyUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation()
+    if (e.pointerId !== joyActiveRef.current) return
+    joyActiveRef.current = null
+    moveRef.current = { x: 0, y: 0 }
+    setKnob(0, 0)
+  }
 
   const switchMode = (m: WalkMode) => {
     setMode(m)
@@ -288,7 +271,14 @@ export function RoomWalkPage() {
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900">
-      <div ref={hostRef} className="absolute inset-0 touch-none" />
+      <div
+        ref={hostRef}
+        className="absolute inset-0 touch-none"
+        onPointerDown={onHostDown}
+        onPointerMove={onHostMove}
+        onPointerUp={onHostUp}
+        onPointerCancel={onHostUp}
+      />
 
       {/* Top bar */}
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between p-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
@@ -335,6 +325,10 @@ export function RoomWalkPage() {
         <div
           ref={joyRef}
           className="absolute bottom-8 left-6 h-28 w-28 touch-none rounded-full border-2 border-white/25 bg-white/10 backdrop-blur"
+          onPointerDown={onJoyDown}
+          onPointerMove={onJoyMove}
+          onPointerUp={onJoyUp}
+          onPointerCancel={onJoyUp}
         >
           <div
             ref={knobRef}
