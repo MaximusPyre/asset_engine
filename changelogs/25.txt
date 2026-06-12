@@ -1,0 +1,13 @@
+v2.8.3 (code 28)
+
+LEVEL UP YOUR SCANS 📐 (literally)
+
+FIXED — lopsided / warped AI models:
+• Cause: shooting at a downward angle — the AI expects straight-on
+  front/back/side views, so a 45° down-shot warps the geometry
+• NEW live level meter in the 3D scan camera:
+  - "✅ Level — perfect angle" when you're aiming straight at the object
+  - "📐 Tilt phone UP/DOWN" the moment you drift past 12°
+  - Works in both Timed-walk and Tap-each-angle modes
+• Capture tips rewritten: stay level with the object, same height all
+  the way around, clear background, fill the frame
