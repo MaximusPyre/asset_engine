@@ -1,5 +1,7 @@
+import { lazy, Suspense } from 'react'
 import { createHashRouter, Navigate, useParams } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
+import { PageLoader } from '@/components/ui/Spinner'
 import { RouteError } from '@/components/layout/RouteError'
 import { BuildingsListPage } from '@/features/buildings/BuildingsListPage'
 import { BuildingFormPage } from '@/features/buildings/BuildingFormPage'
@@ -24,6 +26,11 @@ import { GameStorePage } from '@/features/game/GameStorePage'
 import { SpinWheelPage } from '@/features/game/SpinWheelPage'
 import { LocatePage } from '@/features/locate/LocatePage'
 import { LendingPage } from '@/features/lending/LendingPage'
+
+// Lazy: pulls in three.js, which only walkthrough visitors should download.
+const RoomWalkPage = lazy(() =>
+  import('@/features/rooms/RoomWalkPage').then((m) => ({ default: m.RoomWalkPage })),
+)
 
 /** Redirects legacy /boxes/:id deep links to the rebranded /containers/:id. */
 function BoxRedirect({ edit }: { edit?: boolean }) {
@@ -51,6 +58,14 @@ export const router = createHashRouter([
       { path: 'rooms', element: <RoomsListPage /> },
       { path: 'rooms/new', element: <RoomFormPage /> },
       { path: 'rooms/:roomId', element: <RoomDetailPage /> },
+      {
+        path: 'rooms/:roomId/walk',
+        element: (
+          <Suspense fallback={<PageLoader />}>
+            <RoomWalkPage />
+          </Suspense>
+        ),
+      },
       { path: 'rooms/:roomId/edit', element: <RoomFormPage /> },
       { path: 'containers', element: <ContainersListPage /> },
       { path: 'containers/new', element: <ContainerFormPage /> },

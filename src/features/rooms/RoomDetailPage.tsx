@@ -283,12 +283,21 @@ export function RoomDetailPage() {
         )}
 
         {view3d && !decorating && !placingBox ? (
-          <Room3DView
-            room={room}
-            fixtures={fixtures}
-            boxes={boxes}
-            onMarkerTap={(boxId) => navigate(`/containers/${boxId}`)}
-          />
+          <div className="flex flex-col gap-2">
+            <Room3DView
+              room={room}
+              fixtures={fixtures}
+              boxes={boxes}
+              onMarkerTap={(boxId) => navigate(`/containers/${boxId}`)}
+            />
+            <button
+              type="button"
+              onClick={() => navigate(`/rooms/${room.id}/walk`)}
+              className="flex items-center justify-center gap-2 rounded-xl border border-brand-300 bg-gradient-to-r from-brand-50 to-violet-50 px-3 py-2.5 text-sm font-bold text-brand-700 transition-colors hover:bg-brand-100"
+            >
+              🚶 Walk this room in 3D
+            </button>
+          </div>
         ) : (
           <FloorPlanEditor
             room={room}

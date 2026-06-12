@@ -1,0 +1,13 @@
+v2.9.0 (code 29)
+
+WALK YOUR ROOMS 🚶 — Pro
+
+NEW — First-person room walkthrough:
+• "🚶 Walk this room in 3D" button on the 3D map → full WebGL scene
+• 🛰️ Orbit mode: drag to fly around, pinch to zoom right down inside
+• 🚶 Walk mode: virtual joystick + drag-to-look, stroll at eye level
+• Walls go glassy in orbit, solid when you're walking inside
+• Your furniture stands in 3D with emoji signs; floors keep their style
+• Containers you 3D-scanned appear as their ACTUAL AI models in the room
+• Tap any container (either mode) → name chip → jump straight to it
+• Three.js loads lazily — zero impact on app startup
