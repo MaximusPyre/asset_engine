@@ -272,7 +272,7 @@ export function DashboardPage() {
         </button>
       )}
 
-      {!isEmpty && <InsuranceReadinessCard items={items} onOpen={() => navigate('/settings')} />}
+      {!isEmpty && <InsuranceReadinessCard items={items} onOpen={() => navigate('/insurance')} />}
 
       {isEmpty ? (
         <GettingStarted

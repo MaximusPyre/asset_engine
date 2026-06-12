@@ -1,0 +1,9 @@
+v2.14.0 (code 35)
+
+THE PHYSICAL WORLD 🚶
+• Insurance Readiness is now a full quest hub — ranks, fix-it quests sorted by value at risk, one-tap deep links
+• Walk mode got physical: collision with furniture, items sit on containers, pick them up and stash them in a backpack — for real, in your database
+• Grab & rearrange furniture and containers in first person
+• Dollhouse prints now use your actual 3D scans, not blocks
+• Insurance Package now includes every 3D model as a GLB file
+• New "Save to a folder…" option on every export — pick any location on your device

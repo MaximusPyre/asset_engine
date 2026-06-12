@@ -50,6 +50,7 @@ export function ContainerDetailPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const autoAddItem = searchParams.get('add') === '1'
   const isNew = searchParams.get('new') === '1'
+  const editItemId = searchParams.get('item') ?? undefined
   const navigate = useNavigate()
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [moveOpen, setMoveOpen] = useState(false)
@@ -416,6 +417,7 @@ export function ContainerDetailPage() {
         <ItemsSection
           boxId={container.id}
           autoAddItem={autoAddItem || addItemSignal}
+          editItemId={editItemId}
         />
 
         <TagsSection containerId={container.id} />
