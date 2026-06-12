@@ -8,6 +8,8 @@
  *   GET  /api/3d/status/:id  -> { status, url?, error? }
  *   POST /api/appraise       { items: [{ id, name, notes?, quantity? }] }
  *                            -> { values: [{ id, value }] }
+ *   POST /api/receipt-parse  { text }  (OCR text from the device)
+ *                            -> { merchant?, date?, total?, items: [{ name, quantity, price }] }
  *
  * Secrets (wrangler secret put …):
  *   FAL_KEY    — your fal.ai key ("id:secret")           [3D builds]
@@ -23,7 +25,7 @@
  */
 
 /** Per-IP requests per UTC day. Submit is the expensive one (~$0.05+/call). */
-const DAILY_LIMITS = { submit: 12, appraise: 30 }
+const DAILY_LIMITS = { submit: 12, appraise: 30, receipt: 40 }
 
 /**
  * Count + enforce a per-IP daily cap via KV. Fails OPEN (allows) when the
@@ -50,6 +52,19 @@ const FAL_REQUESTS = 'https://queue.fal.run/fal-ai/hunyuan3d/requests'
 const OPENAI_CHAT = 'https://api.openai.com/v1/chat/completions'
 const APPRAISE_MODEL = 'gpt-4o-mini'
 const APPRAISE_MAX_ITEMS = 60
+
+const RECEIPT_MAX_CHARS = 8000
+
+const RECEIPT_SYSTEM =
+  'You extract structured data from retail receipt OCR text. The OCR is noisy: ' +
+  'lines may be out of order, prices may detach from their items. Extract only ' +
+  'PURCHASABLE PRODUCT line items — skip subtotals, tax, tips, change, loyalty ' +
+  'points, card numbers and store addresses. Expand cryptic abbreviations into ' +
+  'readable names when obvious (e.g. "GV WHL MLK" -> "Great Value Whole Milk"). ' +
+  'Respond ONLY with JSON: {"merchant": "<store name or null>", "date": ' +
+  '"<YYYY-MM-DD or null>", "total": <number or null>, "items": [{"name": ' +
+  '"<readable name>", "quantity": <int >= 1>, "price": <unit price number or null>}]}. ' +
+  'If the text is not a receipt, return {"items": []}.'
 
 const APPRAISE_SYSTEM =
   'You are a secondhand-market appraiser. Estimate fair used resale value in USD ' +
@@ -103,6 +118,48 @@ export default {
       const data = await res.json().catch(() => ({}))
       if (!res.ok) return json({ error: data.detail ?? 'submit failed' }, res.status)
       return json({ request_id: data.request_id })
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/receipt-parse') {
+      if (await overLimit(env, request, 'receipt')) {
+        return json({ error: 'daily limit reached — try again tomorrow' }, 429)
+      }
+      const { text } = await request.json().catch(() => ({}))
+      if (typeof text !== 'string' || text.trim().length < 10) {
+        return json({ error: 'text is required' }, 400)
+      }
+
+      const res = await fetch(OPENAI_CHAT, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${env.OPENAI_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: APPRAISE_MODEL,
+          response_format: { type: 'json_object' },
+          temperature: 0,
+          messages: [
+            { role: 'system', content: RECEIPT_SYSTEM },
+            { role: 'user', content: text.slice(0, RECEIPT_MAX_CHARS) },
+          ],
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        return json({ error: data.error?.message ?? 'receipt parse failed' }, res.status)
+      }
+      try {
+        const parsed = JSON.parse(data.choices?.[0]?.message?.content ?? '{}')
+        return json({
+          merchant: typeof parsed.merchant === 'string' ? parsed.merchant : null,
+          date: typeof parsed.date === 'string' ? parsed.date : null,
+          total: typeof parsed.total === 'number' ? parsed.total : null,
+          items: Array.isArray(parsed.items) ? parsed.items : [],
+        })
+      } catch {
+        return json({ error: 'model returned malformed JSON' }, 502)
+      }
     }
 
     if (request.method === 'POST' && url.pathname === '/api/appraise') {
