@@ -211,7 +211,7 @@ export function useGame(options?: { trackUnlocks?: boolean }): GameState {
   const baseline =
     wallet.questBaseline?.day === day ? wallet.questBaseline.stats : safeStats
   const claimedToday = wallet.questClaims[day] ?? []
-  const quests: QuestState[] = dailyQuests(day).map((def) => {
+  const quests: QuestState[] = dailyQuests(day, wallet.questRolls?.[day] ?? 0).map((def) => {
     const current = stats ? questProgress(def, baseline, stats) : 0
     return {
       def,

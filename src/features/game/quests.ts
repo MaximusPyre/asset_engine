@@ -49,8 +49,8 @@ function hashDay(dayKey: string): number {
   return h >>> 0
 }
 
-export function dailyQuests(dayKey: string): QuestDef[] {
-  const rng = mulberry32(hashDay(dayKey))
+export function dailyQuests(dayKey: string, roll = 0): QuestDef[] {
+  const rng = mulberry32(hashDay(roll > 0 ? `${dayKey}#${roll}` : dayKey))
   const pool = [...QUEST_POOL]
   const picked: QuestDef[] = []
   while (picked.length < 3 && pool.length > 0) {

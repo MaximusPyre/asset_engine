@@ -21,6 +21,7 @@ import { TagStorePage } from '@/features/tags/TagStorePage'
 import { ClaimTagPage } from '@/features/tags/ClaimTagPage'
 import { AchievementsPage } from '@/features/game/AchievementsPage'
 import { GameStorePage } from '@/features/game/GameStorePage'
+import { SpinWheelPage } from '@/features/game/SpinWheelPage'
 import { LocatePage } from '@/features/locate/LocatePage'
 import { LendingPage } from '@/features/lending/LendingPage'
 
@@ -67,6 +68,7 @@ export const router = createHashRouter([
       { path: 'guide', element: <GuidePage /> },
       { path: 'achievements', element: <AchievementsPage /> },
       { path: 'game/store', element: <GameStorePage /> },
+      { path: 'game/spin', element: <SpinWheelPage /> },
       { path: 'store', element: <TagStorePage /> },
       { path: 'tags/claim', element: <ClaimTagPage /> },
       { path: 'settings', element: <SettingsPage /> },

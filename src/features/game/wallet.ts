@@ -16,6 +16,14 @@ const LEGACY_SPENT_KEY = 'manticore.game.spentCoins'
 
 export type CosmeticSlot = 'theme' | 'marker' | 'badge'
 
+export type BoostKind = 'coin-rush' | 'treasure-fever'
+
+export interface ActiveBoost {
+  kind: BoostKind
+  /** Epoch ms when the boost expires. */
+  until: number
+}
+
 export interface WalletState {
   /** Coins earned outside the derived formula (quests, streaks). */
   bonusCoins: number
@@ -39,6 +47,14 @@ export interface WalletState {
   bestStreak: number
   /** One-time collection set rewards already claimed. */
   claimedSets: string[]
+  /** Banked Lucky Spin tokens (from ads, purchases, prizes). */
+  spins: number
+  /** 'YYYY-MM-DD' of the last claimed daily free spin. */
+  freeSpinDay: string
+  /** Time-limited gameplay boosts (Coin Rush, Treasure Fever). */
+  boosts: ActiveBoost[]
+  /** dayKey → quest reroll count (changes the daily quest draw). */
+  questRolls: Record<string, number>
 }
 
 const DEFAULT_WALLET: WalletState = {
@@ -55,6 +71,10 @@ const DEFAULT_WALLET: WalletState = {
   activeDays: [],
   bestStreak: 0,
   claimedSets: [],
+  spins: 0,
+  freeSpinDay: '',
+  boosts: [],
+  questRolls: {},
 }
 
 let cache: WalletState | null = null
@@ -265,6 +285,7 @@ export function markActiveToday(): number {
       s.bonusCoins += bonus
     }
   })
+  if (bonus > 0) emitLoot(`🔥 Day-streak bonus +${bonus} 🪙`)
   return bonus
 }
 
@@ -277,4 +298,95 @@ export function claimSetReward(setId: string, coins: number) {
     s.claimedSets = [...s.claimedSets, setId]
     s.bonusCoins += coins
   })
+}
+
+// --- Lucky Spin ----------------------------------------------------------------
+
+export function addSpins(n: number) {
+  if (n <= 0) return
+  write((w) => {
+    w.spins += n
+  })
+}
+
+/** Whether today's free spin hasn't been claimed yet. */
+export function freeSpinAvailable(w: WalletState = getWallet()): boolean {
+  return w.freeSpinDay !== localDayKey()
+}
+
+/** Claim the daily free spin into the bank. Returns false if already claimed. */
+export function claimFreeSpin(): boolean {
+  if (!freeSpinAvailable()) return false
+  write((w) => {
+    w.freeSpinDay = localDayKey()
+    w.spins += 1
+  })
+  return true
+}
+
+/** Consume one banked spin. Returns false when none are left. */
+export function consumeSpin(): boolean {
+  if (getWallet().spins <= 0) return false
+  write((w) => {
+    w.spins -= 1
+  })
+  return true
+}
+
+// --- Boosts ----------------------------------------------------------------------
+
+export function activateBoost(kind: BoostKind, durationMs: number) {
+  const now = Date.now()
+  write((w) => {
+    const kept = w.boosts.filter((b) => b.until > now && b.kind !== kind)
+    const existing = w.boosts.find((b) => b.kind === kind && b.until > now)
+    // Re-activating an active boost extends it from its current end.
+    const from = existing ? existing.until : now
+    w.boosts = [...kept, { kind, until: from + durationMs }]
+  })
+}
+
+/** The active boost of this kind, or null. */
+export function activeBoost(
+  kind: BoostKind,
+  w: WalletState = getWallet(),
+): ActiveBoost | null {
+  const now = Date.now()
+  return w.boosts.find((b) => b.kind === kind && b.until > now) ?? null
+}
+
+/** All currently running boosts. */
+export function activeBoosts(w: WalletState = getWallet()): ActiveBoost[] {
+  const now = Date.now()
+  return w.boosts.filter((b) => b.until > now)
+}
+
+// --- Quest rerolls -----------------------------------------------------------------
+
+export function questRoll(w: WalletState = getWallet()): number {
+  return w.questRolls?.[localDayKey()] ?? 0
+}
+
+/** Redraw today's quest board (caller charges the diamond). */
+export function rerollQuests() {
+  const day = localDayKey()
+  write((w) => {
+    // Prune to recent days alongside the claims pruning cadence.
+    const keep = Object.keys(w.questRolls ?? {}).sort().slice(-7)
+    w.questRolls = Object.fromEntries(
+      Object.entries(w.questRolls ?? {}).filter(([k]) => keep.includes(k)),
+    )
+    w.questRolls[day] = (w.questRolls[day] ?? 0) + 1
+  })
+}
+
+// --- Loot toasts -------------------------------------------------------------------
+
+/** Fire a transient "+5 🪙" style popup (handled by the global toaster). */
+export function emitLoot(message: string) {
+  try {
+    window.dispatchEvent(new CustomEvent('mae-loot', { detail: message }))
+  } catch {
+    // non-browser context
+  }
 }
