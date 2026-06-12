@@ -1,5 +1,13 @@
 import { db } from '@/db/database'
-import type { Container, Building, Fixture, Item, Room } from '@/types'
+import type {
+  ArrivalEvent,
+  Container,
+  Building,
+  Fixture,
+  Item,
+  Room,
+  Tag,
+} from '@/types'
 import {
   buildLocationMaps,
   formatLocationPath,
@@ -7,19 +15,27 @@ import {
 } from '@/features/containers/location'
 
 /**
- * Full local backup: every building, room, box, and item — including item
- * photos, which are embedded as base64 data URLs so a single file restores the
- * entire app exactly. This is the safety net before trusting a local-only app
- * with insurance-grade records.
+ * Full local backup: EVERYTHING needed to restore the app to its exact
+ * previous state — buildings (incl. gardens), rooms (incl. floor plans &
+ * reference photos), containers, items, fixtures, claimed tags, and the GPS
+ * arrival history. Every blob (photos, receipts, 3D-scan frames, cutout
+ * icons, and the paid-for GLB 3D models) is embedded as a base64 data URL,
+ * so the single JSON file IS the complete archive. Only the game wallet
+ * (coins/diamonds) stays out: purchases are anchored to Google Play.
  */
-const BACKUP_VERSION = 5
+const BACKUP_VERSION = 6
 const APP_TAG = 'manticore-asset-engine'
 
-/** Item blobs (photo + receipt) as base64 data URLs. */
-type SerializedItem = Omit<Item, 'photo' | 'receipt'> & {
+/** Item blobs (photo, receipt, 3D scan) as base64 data URLs. */
+type SerializedItem = Omit<Item, 'photo' | 'receipt' | 'model3d' | 'modelIcon'> & {
   photo?: string
   receipt?: string
+  model3d?: string
+  modelIcon?: string
 }
+
+/** Room blobs (build-mode reference photo) as base64 data URLs. */
+type SerializedRoom = Omit<Room, 'referencePhoto'> & { referencePhoto?: string }
 
 /** Container blobs (photo, 3D-scan frames, cutout icon) as base64 data URLs. */
 type SerializedContainer = Omit<
@@ -44,11 +60,15 @@ interface BackupFile {
   exportedAt: string
   counts: { buildings: number; rooms: number; boxes: number; items: number }
   buildings: Building[]
-  rooms: Room[]
+  rooms: SerializedRoom[]
   boxes: SerializedContainer[]
   items: SerializedItem[]
   /** Room-map fixtures; absent in backups written before v3. */
   fixtures?: SerializedFixture[]
+  /** Claimed QR/NFC tags; absent before v6. */
+  tags?: Tag[]
+  /** GPS arrival history (location provenance); absent before v6. */
+  arrivalEvents?: ArrivalEvent[]
 }
 
 /** Apply defaults so backups written before v1.3 still restore. */
@@ -93,19 +113,31 @@ export async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
 
 /** Build a complete, photo-inclusive backup as a downloadable JSON blob. */
 export async function createBackup(): Promise<Blob> {
-  const [buildings, rooms, boxes, items, fixtures] = await Promise.all([
-    db.buildings.toArray(),
-    db.rooms.toArray(),
-    db.boxes.toArray(),
-    db.items.toArray(),
-    db.fixtures.toArray(),
-  ])
+  const [buildings, rooms, boxes, items, fixtures, tags, arrivalEvents] =
+    await Promise.all([
+      db.buildings.toArray(),
+      db.rooms.toArray(),
+      db.boxes.toArray(),
+      db.items.toArray(),
+      db.fixtures.toArray(),
+      db.tags.toArray(),
+      db.arrivalEvents.toArray(),
+    ])
 
   const serializedItems: SerializedItem[] = await Promise.all(
-    items.map(async ({ photo, receipt, ...rest }) => ({
+    items.map(async ({ photo, receipt, model3d, modelIcon, ...rest }) => ({
       ...rest,
       photo: photo ? await blobToDataUrl(photo) : undefined,
       receipt: receipt ? await blobToDataUrl(receipt) : undefined,
+      model3d: model3d ? await blobToDataUrl(model3d) : undefined,
+      modelIcon: modelIcon ? await blobToDataUrl(modelIcon) : undefined,
+    })),
+  )
+
+  const serializedRooms: SerializedRoom[] = await Promise.all(
+    rooms.map(async ({ referencePhoto, ...rest }) => ({
+      ...rest,
+      referencePhoto: referencePhoto ? await blobToDataUrl(referencePhoto) : undefined,
     })),
   )
 
@@ -140,10 +172,12 @@ export async function createBackup(): Promise<Blob> {
       items: items.length,
     },
     buildings,
-    rooms,
+    rooms: serializedRooms,
     boxes: serializedBoxes,
     items: serializedItems,
     fixtures: serializedFixtures,
+    tags,
+    arrivalEvents,
   }
 
   return new Blob([JSON.stringify(backup)], { type: 'application/json' })
@@ -167,7 +201,18 @@ export async function restoreBackup(file: File): Promise<RestoreResult> {
   }
 
   const buildings = ((parsed.buildings ?? []) as Building[]).map(normalizeBuilding)
-  const rooms = (parsed.rooms ?? []) as Room[]
+  const rooms: Room[] = await Promise.all(
+    ((parsed.rooms ?? []) as SerializedRoom[]).map(
+      async ({ referencePhoto, ...rest }) => ({
+        ...rest,
+        // Pre-v6 backups stringified the blob into `{}` — only restore real data URLs.
+        referencePhoto:
+          typeof referencePhoto === 'string'
+            ? await dataUrlToBlob(referencePhoto)
+            : undefined,
+      }),
+    ),
+  )
   const boxes: Container[] = (
     await Promise.all(
       ((parsed.boxes ?? []) as SerializedContainer[]).map(
@@ -202,16 +247,24 @@ export async function restoreBackup(file: File): Promise<RestoreResult> {
     ),
   )
   const items: Item[] = await Promise.all(
-    (parsed.items as SerializedItem[]).map(async ({ photo, receipt, ...rest }) => ({
-      ...rest,
-      photo: photo ? await dataUrlToBlob(photo) : undefined,
-      receipt: typeof receipt === 'string' ? await dataUrlToBlob(receipt) : undefined,
-    })),
+    (parsed.items as SerializedItem[]).map(
+      async ({ photo, receipt, model3d, modelIcon, ...rest }) => ({
+        ...rest,
+        photo: typeof photo === 'string' ? await dataUrlToBlob(photo) : undefined,
+        receipt: typeof receipt === 'string' ? await dataUrlToBlob(receipt) : undefined,
+        model3d:
+          typeof model3d === 'string' ? await dataUrlToBlob(model3d) : undefined,
+        modelIcon:
+          typeof modelIcon === 'string' ? await dataUrlToBlob(modelIcon) : undefined,
+      }),
+    ),
   )
+  const tags = (parsed.tags ?? []) as Tag[]
+  const arrivalEvents = (parsed.arrivalEvents ?? []) as ArrivalEvent[]
 
   await db.transaction(
     'rw',
-    [db.buildings, db.rooms, db.boxes, db.items, db.fixtures],
+    [db.buildings, db.rooms, db.boxes, db.items, db.fixtures, db.tags, db.arrivalEvents],
     async () => {
       await Promise.all([
         db.buildings.clear(),
@@ -219,6 +272,8 @@ export async function restoreBackup(file: File): Promise<RestoreResult> {
         db.boxes.clear(),
         db.items.clear(),
         db.fixtures.clear(),
+        db.tags.clear(),
+        db.arrivalEvents.clear(),
       ])
       await Promise.all([
         db.buildings.bulkAdd(buildings),
@@ -226,6 +281,8 @@ export async function restoreBackup(file: File): Promise<RestoreResult> {
         db.boxes.bulkAdd(boxes),
         db.items.bulkAdd(items),
         db.fixtures.bulkAdd(fixtures),
+        db.tags.bulkAdd(tags),
+        db.arrivalEvents.bulkAdd(arrivalEvents),
       ])
     },
   )

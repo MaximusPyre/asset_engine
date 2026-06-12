@@ -18,6 +18,8 @@ import { SettingsPage } from '@/features/settings/SettingsPage'
 import { DashboardPage } from '@/features/dashboard/DashboardPage'
 import { FindPage } from '@/features/find/FindPage'
 import { WorldViewPage } from '@/features/world/WorldViewPage'
+import { WorldHubPage } from '@/features/world/WorldHubPage'
+import { ItemsListPage } from '@/features/items/ItemsListPage'
 import { GuidePage } from '@/features/guide/GuidePage'
 import { TagStorePage } from '@/features/tags/TagStorePage'
 import { ClaimTagPage } from '@/features/tags/ClaimTagPage'
@@ -63,7 +65,10 @@ export const router = createHashRouter([
     children: [
       { index: true, element: <DashboardPage /> },
       { path: 'find', element: <FindPage /> },
-      { path: 'world', element: <WorldViewPage /> },
+      // World tab = your 3D islands; the old hierarchy browser moved to /tree.
+      { path: 'world', element: <WorldHubPage /> },
+      { path: 'tree', element: <WorldViewPage /> },
+      { path: 'items', element: <ItemsListPage /> },
       { path: 'buildings', element: <BuildingsListPage /> },
       { path: 'buildings/new', element: <BuildingFormPage /> },
       { path: 'buildings/:buildingId', element: <BuildingDetailPage /> },

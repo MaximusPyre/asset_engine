@@ -35,7 +35,7 @@ import { DebugToolsSection } from '@/features/settings/DebugToolsSection'
 import { AiCloudSettings } from '@/features/settings/AiCloudSettings'
 import { cn } from '@/lib/cn'
 
-const APP_VERSION = '2.12.0'
+const APP_VERSION = '2.19.0'
 const today = () => new Date().toISOString().slice(0, 10)
 
 export function SettingsPage() {

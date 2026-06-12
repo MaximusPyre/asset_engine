@@ -50,26 +50,25 @@ export function AchievementToast() {
 
   if (!recentUnlock) return <LootToasts />
 
+  // Top of the screen, compact, and swipe-proof: celebrations must never sit
+  // on top of form buttons or the bottom nav while someone is working.
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-24 z-50 flex justify-center px-4">
+    <div className="pointer-events-none fixed inset-x-0 top-[max(env(safe-area-inset-top),0.5rem)] z-50 flex justify-center px-4">
       <button
         type="button"
         onClick={() => {
           dismissUnlock()
           navigate('/achievements')
         }}
-        className="pointer-events-auto flex max-w-sm animate-toast-pop items-center gap-3 rounded-2xl border border-amber-300/60 bg-gradient-to-br from-amber-50 to-orange-50 px-4 py-3 shadow-xl"
+        className="pointer-events-auto flex max-w-xs animate-toast-pop items-center gap-2.5 rounded-full border border-amber-300/60 bg-gradient-to-br from-amber-50 to-orange-50 py-1.5 pl-3 pr-4 shadow-lg"
       >
-        <span className="text-3xl">{recentUnlock.emoji}</span>
+        <span className="text-xl">{recentUnlock.emoji}</span>
         <span className="min-w-0 text-left">
-          <span className="block text-[11px] font-bold uppercase tracking-wider text-amber-600">
-            Achievement unlocked!
-          </span>
-          <span className="block truncate text-sm font-bold text-slate-800">
+          <span className="block truncate text-xs font-bold text-slate-800">
             {recentUnlock.title}
           </span>
-          <span className="block text-xs font-semibold text-amber-700">
-            +{recentUnlock.coins} 🪙
+          <span className="block text-[10px] font-semibold text-amber-700">
+            Achievement · +{recentUnlock.coins} 🪙
           </span>
         </span>
       </button>
@@ -104,11 +103,11 @@ function LootToasts() {
   if (queue.length === 0) return null
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-24 z-50 flex flex-col items-center gap-1.5 px-4">
+    <div className="pointer-events-none fixed inset-x-0 top-[max(env(safe-area-inset-top),0.5rem)] z-50 flex flex-col items-center gap-1 px-4">
       {queue.map((t) => (
         <div
           key={t.id}
-          className="animate-toast-pop rounded-full border border-emerald-300/60 bg-gradient-to-r from-emerald-50 to-teal-50 px-4 py-1.5 text-sm font-bold text-emerald-800 shadow-lg"
+          className="animate-toast-pop rounded-full border border-emerald-300/60 bg-gradient-to-r from-emerald-50 to-teal-50 px-3.5 py-1 text-xs font-bold text-emerald-800 shadow-md"
         >
           {t.message}
         </div>

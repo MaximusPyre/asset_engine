@@ -402,6 +402,13 @@ export interface Item {
   purchaseCost?: number
   /** Receipt photo — the paper trail insurers love. */
   receipt?: Blob
+  /* ----- 3D scan (Pro) ----- */
+  /** AI-reconstructed textured mesh (GLB) from a 3D scan. */
+  model3d?: Blob
+  /** Pending mesh-generation task id; lets scans resume across restarts. */
+  model3dTaskId?: string
+  /** Background-removed cutout from the scan — used as the item's thumbnail. */
+  modelIcon?: Blob
   /** Sale record (when status === 'sold'). */
   soldAt?: string
   soldPrice?: number
