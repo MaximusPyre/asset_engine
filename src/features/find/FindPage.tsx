@@ -136,6 +136,7 @@ export function FindPage() {
         <EmptyFind
           carried={carried}
           maps={maps}
+          items={items ?? []}
           onOpenContainer={(id) => navigate(`/containers/${id}`)}
         />
       ) : noResults ? (
@@ -334,12 +335,23 @@ function ContainerResultRow({
 function EmptyFind({
   carried,
   maps,
+  items,
   onOpenContainer,
 }: {
   carried: Container[]
   maps: LocationMaps | null
+  items: Item[]
   onOpenContainer: (id: string) => void
 }) {
+  const navigate = useNavigate()
+
+  // Lent items needing attention, then the newest additions.
+  const lentOut = items.filter((it) => it.lentTo)
+  const recent = [...items]
+    .filter((it) => it.status == null || it.status === 'owned')
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, 6)
+
   return (
     <div className="flex flex-col gap-5 p-4">
       {carried.length > 0 && maps && (
@@ -358,16 +370,81 @@ function EmptyFind({
         </section>
       )}
 
-      <Card className="flex flex-col items-center gap-2 p-8 text-center">
-        <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-50 text-brand-600">
-          <SearchIcon width={28} height={28} />
-        </span>
-        <p className="text-sm font-medium text-slate-700">Search everything you own</p>
-        <p className="max-w-xs text-xs text-slate-400">
-          Find any item or container by name, code, or notes — and see exactly where
-          it lives.
-        </p>
-      </Card>
+      {/* Quick jumps — Find is the "where is it" hub, so surface the tools. */}
+      <div className="grid grid-cols-2 gap-2">
+        {(
+          [
+            ['📷 Scan a code', '/scan'],
+            ['🧺 All items', '/items'],
+            ['📤 Lending ledger', '/lending'],
+            ['🤖 AI appraiser', '/appraise'],
+          ] as const
+        ).map(([label, to]) => (
+          <button
+            key={to}
+            type="button"
+            onClick={() => navigate(to)}
+            className="rounded-xl border border-border bg-white px-3 py-2.5 text-left text-xs font-semibold text-slate-700 active:bg-surface-muted"
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {lentOut.length > 0 && maps && (
+        <section className="flex flex-col gap-2">
+          <SectionHeader label="Out on loan" count={lentOut.length} />
+          <Card className="divide-y divide-border overflow-hidden">
+            {lentOut.slice(0, 5).map((it) => (
+              <button
+                key={it.id}
+                type="button"
+                onClick={() => navigate(`/containers/${it.boxId}?item=${it.id}`)}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-surface-muted"
+              >
+                <span className="text-lg">📤</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium text-slate-800">
+                    {it.name}
+                  </span>
+                  <span className="block truncate text-xs text-slate-400">
+                    with {it.lentTo}
+                  </span>
+                </span>
+              </button>
+            ))}
+          </Card>
+        </section>
+      )}
+
+      {recent.length > 0 && maps ? (
+        <section className="flex flex-col gap-2">
+          <SectionHeader label="Recently added" count={recent.length} />
+          <Card className="divide-y divide-border overflow-hidden">
+            {recent.map((it) => (
+              <ItemResultRow
+                key={it.id}
+                item={it}
+                maps={maps}
+                fixturesByRoom={new Map()}
+                onClick={() => navigate(`/containers/${it.boxId}`)}
+                onGuide={() => navigate(`/locate/${it.boxId}`)}
+              />
+            ))}
+          </Card>
+        </section>
+      ) : (
+        <Card className="flex flex-col items-center gap-2 p-8 text-center">
+          <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-50 text-brand-600">
+            <SearchIcon width={28} height={28} />
+          </span>
+          <p className="text-sm font-medium text-slate-700">Search everything you own</p>
+          <p className="max-w-xs text-xs text-slate-400">
+            Find any item or container by name, code, or notes — and see exactly
+            where it lives.
+          </p>
+        </Card>
+      )}
     </div>
   )
 }

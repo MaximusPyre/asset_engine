@@ -4,4 +4,6 @@
     <string name="title_activity_main">Manticore Asset Engine</string>
     <string name="package_name">com.manticore.assetengine</string>
     <string name="custom_url_scheme">com.manticore.assetengine</string>
+    <string name="widget_stats_desc">Vault at a glance: items, estimated value, and your streak (Pro)</string>
+    <string name="widget_quick_desc">One-tap Scan, Find, Items, and World shortcuts (Pro)</string>
 </resources>

@@ -1,6 +1,11 @@
-import { Outlet, useLocation } from 'react-router-dom'
+import { useEffect } from 'react'
+import { Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { App as CapApp } from '@capacitor/app'
 import { ArrivalDetectionProvider } from '@/features/location/ArrivalDetectionProvider'
 import { AchievementToast } from '@/features/game/AchievementToast'
+import { usePro } from '@/features/pro/ProContext'
+import { startWidgetStatsPublisher } from '@/features/widgets/widgetStats'
+import { isNativePlatform } from '@/lib/platform'
 import { cn } from '@/lib/cn'
 import { BottomNav } from './BottomNav'
 import { ScanFab } from './ScanFab'
@@ -11,9 +16,28 @@ import { ScanFab } from './ScanFab'
  */
 export function AppShell() {
   const location = useLocation()
+  const navigate = useNavigate()
+  const { isPro } = usePro()
   // Re-key the content on navigation so each screen animates in.
   const routeKey = location.pathname.split('/').slice(0, 3).join('/')
   const isTransfer = location.pathname === '/transfer'
+
+  // Homescreen widgets: keep the native stats file fresh.
+  useEffect(() => {
+    startWidgetStatsPublisher(isPro)
+  }, [isPro])
+
+  // Widget deep links: manticore://scan|find|items|world → in-app routes.
+  useEffect(() => {
+    if (!isNativePlatform()) return
+    const sub = CapApp.addListener('appUrlOpen', ({ url }) => {
+      const match = /^manticore:\/\/([a-z-]+)/.exec(url)
+      if (match) navigate(match[1] === 'home' ? '/' : `/${match[1]}`)
+    })
+    return () => {
+      void sub.then((s) => s.remove())
+    }
+  }, [navigate])
 
   return (
     <ArrivalDetectionProvider>

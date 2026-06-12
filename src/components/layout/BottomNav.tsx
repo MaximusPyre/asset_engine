@@ -6,6 +6,7 @@ import {
   HomeIcon,
   RadarIcon,
   SettingsIcon,
+  TagIcon,
   TreeIcon,
 } from '@/components/ui/Icon'
 
@@ -20,8 +21,9 @@ interface NavItem {
 const ITEMS: NavItem[] = [
   { to: '/', label: 'Home', icon: HomeIcon, end: true },
   { to: '/find', label: 'Find', icon: RadarIcon },
+  { to: '/items', label: 'Items', icon: TagIcon },
   { to: '/world', label: 'World', icon: TreeIcon },
-  { to: '/containers', label: 'Containers', icon: BoxIcon },
+  { to: '/containers', label: 'Boxes', icon: BoxIcon },
   { to: '/settings', label: 'Settings', icon: SettingsIcon },
 ]
 
@@ -36,7 +38,7 @@ export function BottomNav() {
             end={end}
             className={({ isActive }) =>
               cn(
-                'group flex flex-1 flex-col items-center gap-1 rounded-xl py-1.5 text-xs font-medium transition-colors duration-200',
+                'group flex flex-1 flex-col items-center gap-0.5 rounded-xl py-1.5 text-[10px] font-medium transition-colors duration-200',
                 isActive ? 'text-brand-600' : 'text-slate-400 hover:text-slate-600',
               )
             }
@@ -45,7 +47,7 @@ export function BottomNav() {
               <>
                 <span
                   className={cn(
-                    'flex h-8 w-12 items-center justify-center rounded-full transition-all duration-200 ease-out',
+                    'flex h-8 w-10 items-center justify-center rounded-full transition-all duration-200 ease-out',
                     isActive ? 'bg-brand-50' : 'bg-transparent',
                   )}
                 >

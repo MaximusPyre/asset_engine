@@ -14,6 +14,11 @@ import { captureItemPhoto, removeImageBackground } from '@/lib/photo'
 import { openExternal } from '@/lib/openExternal'
 import { usePro } from '@/features/pro/ProContext'
 import { isOverdue, lendItem, returnItem } from '@/features/lending/lending'
+import { SpinCaptureModal } from '@/features/scan3d/SpinCaptureModal'
+import { Model3DViewer } from '@/features/scan3d/Model3DViewer'
+import { createMesh3DTask, Mesh3DError } from '@/features/scan3d/mesh3d'
+import { useItemMeshTasks } from '@/features/scan3d/useItemMesh'
+import { emitLoot } from '@/features/game/wallet'
 import { captureReceipt, isReceiptScanSupported } from './receiptOcr'
 import { STATUS_BADGE, isOwned, markItemStatus, netGain } from './provenance'
 import { ReceiptImportSheet } from './ReceiptImportSheet'
@@ -33,6 +38,8 @@ export function ItemsSection({ boxId, autoAddItem, editItemId }: ItemsSectionPro
   const [editing, setEditing] = useState<Item | 'new' | null>(null)
   const [importing, setImporting] = useState(false)
   const [consumedDeepLink, setConsumedDeepLink] = useState(false)
+  // Finishes any in-flight item 3D scans (AI mesh builds) for this container.
+  useItemMeshTasks(items)
 
   useEffect(() => {
     if (autoAddItem) setEditing('new')
@@ -118,7 +125,8 @@ export function ItemsSection({ boxId, autoAddItem, editItemId }: ItemsSectionPro
 }
 
 function ItemTile({ item, onClick }: { item: Item; onClick: () => void }) {
-  const url = useObjectUrl(item.photo)
+  // The scan cutout beats the raw photo as a thumbnail (clean background).
+  const url = useObjectUrl(item.modelIcon ?? item.photo)
   return (
     <button
       type="button"
@@ -132,6 +140,16 @@ function ItemTile({ item, onClick }: { item: Item; onClick: () => void }) {
           <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-100 to-slate-200 text-2xl font-bold text-slate-400">
             {item.name.charAt(0).toUpperCase()}
           </div>
+        )}
+        {item.model3d != null && (
+          <span className="absolute left-1.5 top-1.5 rounded-md bg-violet-600/90 px-1.5 py-0.5 text-[10px] font-bold text-white">
+            🧊 3D
+          </span>
+        )}
+        {item.model3dTaskId && (
+          <span className="absolute left-1.5 top-1.5 animate-pulse rounded-md bg-violet-500/90 px-1.5 py-0.5 text-[10px] font-bold text-white">
+            ✨ building…
+          </span>
         )}
         {item.quantity > 1 && (
           <span className="absolute right-1.5 top-1.5 rounded-md bg-slate-900/80 px-1.5 py-0.5 text-xs font-semibold text-white">
@@ -205,6 +223,10 @@ function ItemForm({ boxId, item, onDone }: ItemFormProps) {
   const [sellOpen, setSellOpen] = useState(false)
   const [sellPrice, setSellPrice] = useState('')
   const [sellFees, setSellFees] = useState('')
+  // Item 3D scan (Pro): orbit capture → AI mesh, like containers & furniture.
+  const [scan3dOpen, setScan3dOpen] = useState(false)
+  const [show3d, setShow3d] = useState(false)
+  const [scanMsg, setScanMsg] = useState<string | null>(null)
 
   const photoUrl = useObjectUrl(photo)
   const receiptUrl = useObjectUrl(receipt)
@@ -365,6 +387,46 @@ function ItemForm({ boxId, item, onDone }: ItemFormProps) {
           )}
         </div>
       </div>
+
+      {/* 3D scan (Pro) — saved items only (the scan attaches to the record). */}
+      {item && (
+        <div className="flex flex-col gap-2">
+          {item.model3dTaskId ? (
+            <p className="rounded-xl bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-700">
+              ✨ Building this item's 3D model… it attaches automatically
+              (1–5 min). You can close this.
+            </p>
+          ) : (
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!isPro) return openPaywall('item-3d')
+                  setScanMsg(null)
+                  setScan3dOpen(true)
+                }}
+                className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-violet-300 bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-700"
+              >
+                {!isPro && <LockIcon width={14} height={14} />}
+                🧊 {item.model3d ? 'Rescan in 3D' : '3D scan this item'}
+              </button>
+              {item.model3d && (
+                <button
+                  type="button"
+                  onClick={() => setShow3d((v) => !v)}
+                  className="rounded-xl border border-violet-300 bg-white px-3 py-2 text-xs font-semibold text-violet-700"
+                >
+                  {show3d ? 'Hide 3D' : 'View 3D'}
+                </button>
+              )}
+            </div>
+          )}
+          {show3d && item.model3d && <Model3DViewer glb={item.model3d} />}
+          {scanMsg && (
+            <p className="rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700">{scanMsg}</p>
+          )}
+        </div>
+      )}
 
       <TextField
         label="Item name"
@@ -690,6 +752,30 @@ function ItemForm({ boxId, item, onDone }: ItemFormProps) {
           {busy === 'save' ? 'Saving...' : item ? 'Save' : 'Add item'}
         </Button>
       </div>
+
+      <SpinCaptureModal
+        open={scan3dOpen}
+        subject="item"
+        onClose={() => setScan3dOpen(false)}
+        onComplete={async (frames, icon) => {
+          if (!item) return
+          try {
+            const taskId = await createMesh3DTask(frames)
+            await itemsRepo.update(item.id, {
+              model3dTaskId: taskId,
+              modelIcon: icon ?? undefined,
+            })
+            emitLoot('✨ 3D model building — check back in a few minutes!')
+            onDone()
+          } catch (err) {
+            setScanMsg(
+              err instanceof Mesh3DError
+                ? err.message
+                : 'Could not start the 3D build. Check the ⚙️ 3D provider settings.',
+            )
+          }
+        }}
+      />
     </div>
   )
 }

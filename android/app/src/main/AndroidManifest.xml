@@ -48,7 +48,39 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- Homescreen widget deep links: manticore://scan, ://find, … -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="manticore" />
+            </intent-filter>
+
         </activity>
+
+        <!-- Pro homescreen widgets: live vault stats + quick actions. -->
+        <receiver
+            android:name=".widgets.StatsWidgetProvider"
+            android:exported="true"
+            android:label="Manticore: Vault stats">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_stats_info" />
+        </receiver>
+        <receiver
+            android:name=".widgets.QuickActionsWidgetProvider"
+            android:exported="true"
+            android:label="Manticore: Quick actions">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_quick_info" />
+        </receiver>
 
         <!-- Background arrival geofencing: the OS wakes these receivers on
              geofence entry / reboot even when the app is fully closed. -->
