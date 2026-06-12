@@ -1,33 +1,39 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '@/db/database'
 import { TopBar } from '@/components/layout/TopBar'
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
-import { TextField } from '@/components/ui/Field'
 import { PageLoader } from '@/components/ui/Spinner'
 import { usePro } from '@/features/pro/ProContext'
-import { openExternal } from '@/lib/openExternal'
+import { diamondBalance, useWallet } from '@/features/game/wallet'
+import {
+  appraiseDiamondCost,
+  APPRAISE_ITEMS_PER_DIAMOND_BASE,
+  APPRAISE_ITEMS_PER_DIAMOND_PRO,
+} from '@/features/game/economy'
 import { formatCurrency } from '@/lib/format'
 import { useValuation } from './useValuation'
 import {
   AppraiseError,
   appraiseItems,
-  getAppraiserKey,
-  setAppraiserKey,
+  appraiserMode,
+  appraiseCloudEnabled,
   unpricedItems,
 } from './aiAppraise'
 
 /**
  * AI Appraiser (Pro): batch-values every unpriced item so the whole
- * inventory becomes an AI-valued digital twin. BYO OpenAI key; estimates
- * write into item.value and flow through all existing valuation rollups.
+ * inventory becomes an AI-valued digital twin. Default: Manticore Cloud,
+ * charged in diamonds (Pro discount). Advanced BYO key lives in Settings.
  */
 export function AppraisePage() {
+  const navigate = useNavigate()
   const { isPro, openPaywall } = usePro()
+  const wallet = useWallet()
   const valuation = useValuation()
   const items = useLiveQuery(() => db.items.toArray())
-  const [keyDraft, setKeyDraft] = useState(getAppraiserKey)
   const [running, setRunning] = useState(false)
   const [progress, setProgress] = useState<[number, number] | null>(null)
   const [result, setResult] = useState<string | null>(null)
@@ -36,15 +42,12 @@ export function AppraisePage() {
   if (!items) return <PageLoader />
 
   const pending = unpricedItems(items)
-  const hasKey = Boolean(getAppraiserKey())
+  const mode = appraiserMode()
+  const cost = mode === 'manticore' ? appraiseDiamondCost(pending.length, isPro) : 0
+  const balance = diamondBalance(wallet)
 
   const run = async () => {
     if (!isPro) return openPaywall('ai-value')
-    setAppraiserKey(keyDraft)
-    if (!keyDraft.trim()) {
-      setError('Paste your OpenAI API key first.')
-      return
-    }
     setRunning(true)
     setError(null)
     setResult(null)
@@ -54,7 +57,9 @@ export function AppraisePage() {
         setProgress([done, total]),
       )
       setResult(
-        `✅ Appraised ${res.appraised} item${res.appraised === 1 ? '' : 's'} — added ${formatCurrency(res.totalValue)} to your tracked net worth.`,
+        `✅ Appraised ${res.appraised} item${res.appraised === 1 ? '' : 's'} — added ${formatCurrency(res.totalValue)} to your tracked net worth${
+          res.diamondsSpent > 0 ? ` (${res.diamondsSpent} 💎)` : ''
+        }.`,
       )
     } catch (err) {
       setError(err instanceof AppraiseError ? err.message : 'Appraisal failed — try again.')
@@ -93,26 +98,28 @@ export function AppraisePage() {
             "drill") for sharper numbers. You can edit any value afterwards.
           </p>
 
-          <TextField
-            label="OpenAI API key"
-            placeholder="sk-…"
-            value={keyDraft}
-            onChange={(e) => setKeyDraft(e.target.value)}
-            autoCapitalize="none"
-            hint={
-              hasKey
-                ? 'Key saved on this device.'
-                : 'Create one at platform.openai.com — a few cents appraises hundreds of items.'
-            }
-          />
-          {!hasKey && (
-            <button
-              type="button"
-              className="self-start text-xs font-semibold text-brand-600 underline"
-              onClick={() => void openExternal('https://platform.openai.com/api-keys')}
-            >
-              Get an API key →
-            </button>
+          {mode === 'manticore' ? (
+            <div className="rounded-xl bg-violet-50 px-3 py-2.5 text-sm text-violet-900">
+              <div className="flex items-center justify-between font-semibold">
+                <span>Run cost ({pending.length} items)</span>
+                <span>{cost} 💎</span>
+              </div>
+              <div className="mt-0.5 flex items-center justify-between text-xs text-violet-700">
+                <span>Your balance</span>
+                <span>{balance} 💎</span>
+              </div>
+              <p className="mt-1.5 text-[11px] text-violet-600">
+                {isPro
+                  ? `👑 Pro discount: 1 💎 per ${APPRAISE_ITEMS_PER_DIAMOND_PRO} items (instead of ${APPRAISE_ITEMS_PER_DIAMOND_BASE}).`
+                  : `1 💎 per ${APPRAISE_ITEMS_PER_DIAMOND_BASE} items — Pro stretches it to ${APPRAISE_ITEMS_PER_DIAMOND_PRO}.`}
+              </p>
+            </div>
+          ) : (
+            <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-500">
+              {appraiseCloudEnabled()
+                ? '🔑 Using your own OpenAI key (Settings → AI & Cloud). Remove it to switch back to Manticore Cloud diamonds.'
+                : '🛰️ Manticore Cloud appraisals are coming online. Until then, add your own OpenAI key in Settings → AI & Cloud.'}
+            </p>
           )}
 
           {progress ? (
@@ -129,6 +136,10 @@ export function AppraisePage() {
                 />
               </div>
             </div>
+          ) : mode === 'manticore' && pending.length > 0 && balance < cost ? (
+            <Button block size="lg" onClick={() => navigate('/game/store')}>
+              💎 Get diamonds ({cost} needed)
+            </Button>
           ) : (
             <Button
               block
@@ -138,7 +149,9 @@ export function AppraisePage() {
             >
               {pending.length === 0
                 ? '🎉 Everything is priced'
-                : `🤖 Appraise ${pending.length} item${pending.length === 1 ? '' : 's'}${isPro ? '' : ' · PRO'}`}
+                : `🤖 Appraise ${pending.length} item${pending.length === 1 ? '' : 's'}${
+                    mode === 'manticore' ? ` · ${cost} 💎` : ''
+                  }${isPro ? '' : ' · PRO'}`}
             </Button>
           )}
 
@@ -150,6 +163,14 @@ export function AppraisePage() {
           {error && (
             <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
           )}
+
+          <button
+            type="button"
+            onClick={() => navigate('/settings')}
+            className="text-center text-[11px] font-semibold text-slate-400"
+          >
+            Advanced: bring your own OpenAI key →
+          </button>
         </Card>
       </div>
     </>

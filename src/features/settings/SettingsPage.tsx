@@ -31,9 +31,10 @@ import { ProCodeRedeem } from '@/features/pro/ProCodeRedeem'
 import { ADS_ENABLED } from '@/features/pro/config'
 import { useArrival } from '@/features/location/ArrivalDetectionProvider'
 import { DebugToolsSection } from '@/features/settings/DebugToolsSection'
+import { AiCloudSettings } from '@/features/settings/AiCloudSettings'
 import { cn } from '@/lib/cn'
 
-const APP_VERSION = '2.11.0'
+const APP_VERSION = '2.12.0'
 const today = () => new Date().toISOString().slice(0, 10)
 
 export function SettingsPage() {
@@ -497,6 +498,8 @@ export function SettingsPage() {
             </Button>
           </Card>
         </div>
+
+        <AiCloudSettings />
 
         <DebugToolsSection />
 

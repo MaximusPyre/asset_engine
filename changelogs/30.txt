@@ -1,0 +1,9 @@
+v2.12.0 (code 33)
+
+MONETIZATION LOCKDOWN 💎
+• Exports now SAVE to Documents/Manticore — not just the share sheet
+• Diamond packs in the Coin Store (Google Play purchases)
+• All AI services run on diamonds: 3D builds 12 💎, appraisals 1 💎/20 items
+• Pro members get discounts: 8 💎 builds, 2× cheaper appraisals + 60 💎/mo
+• Advanced API key setup moved to Settings → AI & Cloud
+• OPERATOR-TODO.md: full launch checklist for credentials & Google Play

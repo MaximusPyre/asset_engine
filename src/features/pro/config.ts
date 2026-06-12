@@ -72,6 +72,7 @@ export const PRO_FEATURE_LABELS: Record<ProFeature, string> = {
 export const PRO_BENEFITS: string[] = [
   ...(ADS_ENABLED ? ['Remove all ads'] : []),
   `${PRO_MONTHLY_DIAMONDS} 💎 diamonds every month`,
+  'Member pricing on AI: 3D builds 12→8 💎, appraisals 2× cheaper',
   'Unlimited buildings, rooms & containers',
   'AR room scanning + 3D room maps',
   '3D container scans — spin models on your maps',

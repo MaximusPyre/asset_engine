@@ -1,15 +1,17 @@
 /**
- * Manticore 3D proxy — Cloudflare Worker.
+ * Manticore AI proxy — Cloudflare Worker.
  *
- * Fronts fal.ai's Hunyuan3D multi-view queue with OUR fal key so app users
- * never need their own account. The app charges diamonds per build; this
- * worker just relays:
+ * Fronts paid AI services with OUR keys so app users never need accounts.
+ * The app charges diamonds per request; this worker just relays:
  *
  *   POST /api/3d/submit      { front, back, left }  (data URIs)
  *   GET  /api/3d/status/:id  -> { status, url?, error? }
+ *   POST /api/appraise       { items: [{ id, name, notes?, quantity? }] }
+ *                            -> { values: [{ id, value }] }
  *
  * Secrets (wrangler secret put …):
- *   FAL_KEY    — your fal.ai key ("id:secret")
+ *   FAL_KEY    — your fal.ai key ("id:secret")           [3D builds]
+ *   OPENAI_KEY — your OpenAI API key ("sk-…")            [appraisals]
  *   APP_SECRET — shared secret the app sends as X-MAE-App
  *
  * NOTE: the shared secret is an obfuscation gate, not real auth — anyone who
@@ -19,6 +21,16 @@
 
 const FAL_SUBMIT = 'https://queue.fal.run/fal-ai/hunyuan3d/v2/multi-view'
 const FAL_REQUESTS = 'https://queue.fal.run/fal-ai/hunyuan3d/requests'
+const OPENAI_CHAT = 'https://api.openai.com/v1/chat/completions'
+const APPRAISE_MODEL = 'gpt-4o-mini'
+const APPRAISE_MAX_ITEMS = 60
+
+const APPRAISE_SYSTEM =
+  'You are a secondhand-market appraiser. Estimate fair used resale value in USD ' +
+  'for household items based on their names and notes. Be realistic: generic used ' +
+  'goods are cheap; only known brands/models carry premiums. Respond ONLY with ' +
+  'JSON: {"values": [{"id": "<item id>", "value": <number>}]}. Use 0 if an item ' +
+  'is unidentifiable.'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -62,6 +74,52 @@ export default {
       const data = await res.json().catch(() => ({}))
       if (!res.ok) return json({ error: data.detail ?? 'submit failed' }, res.status)
       return json({ request_id: data.request_id })
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/appraise') {
+      const { items } = await request.json().catch(() => ({}))
+      if (!Array.isArray(items) || items.length === 0) {
+        return json({ error: 'items array is required' }, 400)
+      }
+      if (items.length > APPRAISE_MAX_ITEMS) {
+        return json({ error: `max ${APPRAISE_MAX_ITEMS} items per request` }, 400)
+      }
+
+      const listing = items
+        .map(
+          (i) =>
+            `- id: ${String(i.id).slice(0, 64)} | name: ${String(i.name ?? '').slice(0, 120)}` +
+            (i.notes ? ` | notes: ${String(i.notes).slice(0, 120)}` : '') +
+            (Number(i.quantity) > 1 ? ` | qty: ${Number(i.quantity)} (value PER UNIT)` : ''),
+        )
+        .join('\n')
+
+      const res = await fetch(OPENAI_CHAT, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${env.OPENAI_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: APPRAISE_MODEL,
+          response_format: { type: 'json_object' },
+          temperature: 0.2,
+          messages: [
+            { role: 'system', content: APPRAISE_SYSTEM },
+            { role: 'user', content: `Appraise these items:\n${listing}` },
+          ],
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        return json({ error: data.error?.message ?? 'appraisal failed' }, res.status)
+      }
+      try {
+        const parsed = JSON.parse(data.choices?.[0]?.message?.content ?? '{}')
+        return json({ values: Array.isArray(parsed.values) ? parsed.values : [] })
+      } catch {
+        return json({ error: 'model returned malformed JSON' }, 502)
+      }
     }
 
     const statusMatch = url.pathname.match(/^\/api\/3d\/status\/([\w-]+)$/)
