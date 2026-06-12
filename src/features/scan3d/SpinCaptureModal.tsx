@@ -25,6 +25,27 @@ type Mode = 'auto' | 'manual'
 
 /** Minimum angles for a usable manual capture (enough for an AI mesh). */
 const MIN_MANUAL_FRAMES = 4
+/** Camera pitch (° off level) considered fine for AI reconstruction. */
+const LEVEL_TOLERANCE_DEG = 12
+
+/**
+ * Live camera pitch from device orientation. 0 = camera pointing straight
+ * ahead (level with the object); negative = tilted down. The AI mesh models
+ * assume straight-on side views, so shooting 45° down warps the result.
+ */
+function useCameraPitch(active: boolean): number | null {
+  const [pitch, setPitch] = useState<number | null>(null)
+  useEffect(() => {
+    if (!active) return
+    const onOrientation = (e: DeviceOrientationEvent) => {
+      // Portrait, phone upright, camera level → beta ≈ 90.
+      if (e.beta != null) setPitch(e.beta - 90)
+    }
+    window.addEventListener('deviceorientation', onOrientation)
+    return () => window.removeEventListener('deviceorientation', onOrientation)
+  }, [active])
+  return pitch
+}
 
 export function SpinCaptureModal({ open, onClose, onComplete }: SpinCaptureModalProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -35,6 +56,8 @@ export function SpinCaptureModal({ open, onClose, onComplete }: SpinCaptureModal
   const [mode, setMode] = useState<Mode>('auto')
   const [count, setCount] = useState(0)
   const [error, setError] = useState<string | null>(null)
+  const pitch = useCameraPitch(open && (phase === 'ready' || phase === 'capturing'))
+  const offLevel = pitch != null && Math.abs(pitch) > LEVEL_TOLERANCE_DEG
 
   const stopStream = useCallback(() => {
     if (timerRef.current != null) {
@@ -177,23 +200,44 @@ export function SpinCaptureModal({ open, onClose, onComplete }: SpinCaptureModal
               Starting camera…
             </p>
           )}
+          {/* Live level meter — straight-on shots make dramatically better models. */}
+          {(phase === 'ready' || phase === 'capturing') && pitch != null && (
+            <div className="absolute inset-x-0 bottom-8 flex justify-center">
+              <span
+                className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition-colors ${
+                  offLevel
+                    ? 'bg-amber-500/95 text-white'
+                    : 'bg-emerald-500/90 text-white'
+                }`}
+              >
+                {offLevel
+                  ? pitch < 0
+                    ? '📐 Tilt phone UP — aim straight at the object'
+                    : '📐 Tilt phone DOWN — aim straight at the object'
+                  : '✅ Level — perfect angle'}
+              </span>
+            </div>
+          )}
         </div>
 
         {phase === 'error' ? (
           <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
         ) : mode === 'auto' ? (
           <p className="text-xs leading-relaxed text-slate-500">
-            Put the container on a clear surface. Tap start, then{' '}
-            <strong>walk slowly around it</strong> (or rotate it in place) — one
-            full circle in about {Math.round((SPIN_FRAME_COUNT * CAPTURE_INTERVAL_MS) / 1000)}{' '}
-            seconds. We'll capture {SPIN_FRAME_COUNT} angles and cut the
-            background out automatically.
+            <strong>Get level with the object</strong> — camera pointing
+            straight at it, not down at it (the meter on screen keeps you
+            honest). Clear background, object filling most of the frame. Tap
+            start, then <strong>walk slowly around it</strong> staying at the
+            same height — one full circle in about{' '}
+            {Math.round((SPIN_FRAME_COUNT * CAPTURE_INTERVAL_MS) / 1000)} seconds.
           </p>
         ) : (
           <p className="text-xs leading-relaxed text-slate-500">
-            <strong>Your pace, your shots.</strong> Move around the object and
-            tap the shutter at each angle — at least {MIN_MANUAL_FRAMES}, up to{' '}
-            {SPIN_FRAME_COUNT}. Steadier shots = a much better 3D model.
+            <strong>Your pace, your shots.</strong> Keep the camera{' '}
+            <strong>level with the object</strong> (watch the meter — straight
+            on, not angled down) and at the same height for every shot. Tap the
+            shutter at each angle — at least {MIN_MANUAL_FRAMES}, up to{' '}
+            {SPIN_FRAME_COUNT}.
           </p>
         )}
 
