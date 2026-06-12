@@ -33,7 +33,7 @@ import { useArrival } from '@/features/location/ArrivalDetectionProvider'
 import { DebugToolsSection } from '@/features/settings/DebugToolsSection'
 import { cn } from '@/lib/cn'
 
-const APP_VERSION = '2.4.1'
+const APP_VERSION = '2.5.0'
 const today = () => new Date().toISOString().slice(0, 10)
 
 export function SettingsPage() {

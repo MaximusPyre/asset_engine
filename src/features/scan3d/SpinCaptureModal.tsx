@@ -1,0 +1,200 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Modal } from '@/components/ui/Modal'
+import { Button } from '@/components/ui/Button'
+import { removeImageBackground } from '@/lib/photo'
+
+/**
+ * Guided 360° "3D scan" capture (Pro). Live camera preview; once started it
+ * grabs a frame at a steady cadence while the user slowly orbits the object
+ * (or spins it on the spot). The first frame is background-removed into a
+ * clean cutout used as the container's icon and map marker.
+ */
+
+export const SPIN_FRAME_COUNT = 12
+const CAPTURE_INTERVAL_MS = 800
+const MAX_FRAME_SIDE = 720
+
+interface SpinCaptureModalProps {
+  open: boolean
+  onClose: () => void
+  onComplete: (frames: Blob[], icon: Blob | null) => void | Promise<void>
+}
+
+type Phase = 'starting' | 'ready' | 'capturing' | 'processing' | 'error'
+
+export function SpinCaptureModal({ open, onClose, onComplete }: SpinCaptureModalProps) {
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const streamRef = useRef<MediaStream | null>(null)
+  const framesRef = useRef<Blob[]>([])
+  const timerRef = useRef<number | null>(null)
+  const [phase, setPhase] = useState<Phase>('starting')
+  const [count, setCount] = useState(0)
+  const [error, setError] = useState<string | null>(null)
+
+  const stopStream = useCallback(() => {
+    if (timerRef.current != null) {
+      clearInterval(timerRef.current)
+      timerRef.current = null
+    }
+    streamRef.current?.getTracks().forEach((t) => t.stop())
+    streamRef.current = null
+  }, [])
+
+  // Open/close the camera with the modal.
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    framesRef.current = []
+    setCount(0)
+    setError(null)
+    setPhase('starting')
+
+    void (async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'environment', width: { ideal: 1280 } },
+          audio: false,
+        })
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop())
+          return
+        }
+        streamRef.current = stream
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream
+          await videoRef.current.play()
+        }
+        setPhase('ready')
+      } catch (err) {
+        console.error('[scan3d] camera failed', err)
+        setError('Camera unavailable. Check camera permission for the app.')
+        setPhase('error')
+      }
+    })()
+
+    return () => {
+      cancelled = true
+      stopStream()
+    }
+  }, [open, stopStream])
+
+  const grabFrame = useCallback(async (): Promise<Blob | null> => {
+    const video = videoRef.current
+    if (!video || video.videoWidth === 0) return null
+    const scale = Math.min(1, MAX_FRAME_SIDE / Math.max(video.videoWidth, video.videoHeight))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(video.videoWidth * scale)
+    canvas.height = Math.round(video.videoHeight * scale)
+    canvas.getContext('2d')!.drawImage(video, 0, 0, canvas.width, canvas.height)
+    return new Promise((resolve) =>
+      canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.85),
+    )
+  }, [])
+
+  const startCapture = useCallback(() => {
+    setPhase('capturing')
+    timerRef.current = window.setInterval(() => {
+      void (async () => {
+        const frame = await grabFrame()
+        if (!frame) return
+        framesRef.current.push(frame)
+        const n = framesRef.current.length
+        setCount(n)
+        if (n >= SPIN_FRAME_COUNT) {
+          if (timerRef.current != null) clearInterval(timerRef.current)
+          timerRef.current = null
+          stopStream()
+          setPhase('processing')
+          // Cut the subject out of the first frame for the icon/marker.
+          let icon: Blob | null = null
+          try {
+            icon = await removeImageBackground(framesRef.current[0]!)
+          } catch (err) {
+            console.warn('[scan3d] background removal failed, using raw frame', err)
+            icon = framesRef.current[0]!
+          }
+          await onComplete([...framesRef.current], icon)
+          onClose()
+        }
+      })()
+    }, CAPTURE_INTERVAL_MS)
+  }, [grabFrame, onClose, onComplete, stopStream])
+
+  const handleClose = () => {
+    stopStream()
+    onClose()
+  }
+
+  const progress = count / SPIN_FRAME_COUNT
+
+  return (
+    <Modal open={open} onClose={handleClose} title="3D scan">
+      <div className="flex flex-col gap-3">
+        <div className="relative overflow-hidden rounded-2xl bg-slate-950">
+          <video
+            ref={videoRef}
+            playsInline
+            muted
+            className="aspect-[3/4] w-full object-cover"
+          />
+          {/* Capture progress ring */}
+          {(phase === 'capturing' || phase === 'processing') && (
+            <div className="absolute inset-x-0 top-3 flex justify-center">
+              <span className="rounded-full bg-slate-900/80 px-3 py-1 text-sm font-bold text-white">
+                {phase === 'processing'
+                  ? '✨ Building your model…'
+                  : `📸 ${count} / ${SPIN_FRAME_COUNT} angles`}
+              </span>
+            </div>
+          )}
+          {phase === 'capturing' && (
+            <div className="absolute inset-x-4 bottom-3 h-1.5 overflow-hidden rounded-full bg-white/25">
+              <div
+                className="h-full rounded-full bg-emerald-400 transition-all duration-300"
+                style={{ width: `${progress * 100}%` }}
+              />
+            </div>
+          )}
+          {phase === 'starting' && (
+            <p className="absolute inset-0 flex items-center justify-center text-sm text-slate-400">
+              Starting camera…
+            </p>
+          )}
+        </div>
+
+        {phase === 'error' ? (
+          <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
+        ) : (
+          <p className="text-xs leading-relaxed text-slate-500">
+            Put the container on a clear surface. Tap start, then{' '}
+            <strong>walk slowly around it</strong> (or rotate it in place) — one
+            full circle in about {Math.round((SPIN_FRAME_COUNT * CAPTURE_INTERVAL_MS) / 1000)}{' '}
+            seconds. We'll capture {SPIN_FRAME_COUNT} angles and cut the
+            background out automatically.
+          </p>
+        )}
+
+        {phase === 'ready' && (
+          <Button block size="lg" onClick={startCapture}>
+            🧊 Start 3D scan
+          </Button>
+        )}
+        {phase === 'capturing' && (
+          <Button block variant="secondary" onClick={handleClose}>
+            Cancel
+          </Button>
+        )}
+        {phase === 'processing' && (
+          <Button block disabled>
+            Cutting out the background…
+          </Button>
+        )}
+        {phase === 'error' && (
+          <Button block variant="secondary" onClick={handleClose}>
+            Close
+          </Button>
+        )}
+      </div>
+    </Modal>
+  )
+}

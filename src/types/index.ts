@@ -214,6 +214,16 @@ export interface Container {
    * blob. Gives tagless users a strong visual identity to recognise it by.
    */
   photo?: Blob
+  /**
+   * 3D scan (Pro): orbit frames captured around the physical container,
+   * ordered by angle. Powers the drag-to-spin model viewer.
+   */
+  spinFrames?: Blob[]
+  /**
+   * Background-removed cutout (PNG) from the 3D scan. Used as the container's
+   * icon in lists, its marker on the floor plan, and its 3D-view billboard.
+   */
+  modelIcon?: Blob
   status: ContainerStatus
   /** When this container was last moved to a new parent location. */
   lastMovedAt?: Timestamp

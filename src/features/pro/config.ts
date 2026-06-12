@@ -49,6 +49,7 @@ export type ProFeature =
   | 'backup'
   | 'capacity'
   | 'ar-scan'
+  | 'item-3d'
 
 export const PRO_FEATURE_LABELS: Record<ProFeature, string> = {
   report: 'PDF inventory reports',
@@ -58,6 +59,7 @@ export const PRO_FEATURE_LABELS: Record<ProFeature, string> = {
   backup: 'Full backup, restore & CSV export',
   capacity: 'Unlimited buildings, rooms & containers',
   'ar-scan': 'AR room scanning & 3D maps',
+  'item-3d': '3D container scanning (spin models)',
 }
 
 /** Marketing bullet list shown on the paywall. */
@@ -66,6 +68,7 @@ export const PRO_BENEFITS: string[] = [
   `${PRO_MONTHLY_DIAMONDS} 💎 diamonds every month`,
   'Unlimited buildings, rooms & containers',
   'AR room scanning + 3D room maps',
+  '3D container scans — spin models on your maps',
   'PDF inventory reports (insurance-ready)',
   'Label printing & custom label designer',
   'One-tap photo background removal',

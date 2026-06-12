@@ -12,10 +12,17 @@ import {
  * entire app exactly. This is the safety net before trusting a local-only app
  * with insurance-grade records.
  */
-const BACKUP_VERSION = 3
+const BACKUP_VERSION = 4
 const APP_TAG = 'manticore-asset-engine'
 
 type SerializedItem = Omit<Item, 'photo'> & { photo?: string }
+
+/** Container blobs (photo, 3D-scan frames, cutout icon) as base64 data URLs. */
+type SerializedContainer = Omit<Container, 'photo' | 'spinFrames' | 'modelIcon'> & {
+  photo?: string
+  spinFrames?: string[]
+  modelIcon?: string
+}
 
 interface BackupFile {
   app: string
@@ -24,7 +31,7 @@ interface BackupFile {
   counts: { buildings: number; rooms: number; boxes: number; items: number }
   buildings: Building[]
   rooms: Room[]
-  boxes: Container[]
+  boxes: SerializedContainer[]
   items: SerializedItem[]
   /** Room-map fixtures; absent in backups written before v3. */
   fixtures?: Fixture[]
@@ -87,6 +94,17 @@ export async function createBackup(): Promise<Blob> {
     })),
   )
 
+  const serializedBoxes: SerializedContainer[] = await Promise.all(
+    boxes.map(async ({ photo, spinFrames, modelIcon, ...rest }) => ({
+      ...rest,
+      photo: photo ? await blobToDataUrl(photo) : undefined,
+      spinFrames: spinFrames?.length
+        ? await Promise.all(spinFrames.map(blobToDataUrl))
+        : undefined,
+      modelIcon: modelIcon ? await blobToDataUrl(modelIcon) : undefined,
+    })),
+  )
+
   const backup: BackupFile = {
     app: APP_TAG,
     version: BACKUP_VERSION,
@@ -99,7 +117,7 @@ export async function createBackup(): Promise<Blob> {
     },
     buildings,
     rooms,
-    boxes,
+    boxes: serializedBoxes,
     items: serializedItems,
     fixtures,
   }
@@ -126,7 +144,27 @@ export async function restoreBackup(file: File): Promise<RestoreResult> {
 
   const buildings = ((parsed.buildings ?? []) as Building[]).map(normalizeBuilding)
   const rooms = (parsed.rooms ?? []) as Room[]
-  const boxes = ((parsed.boxes ?? []) as Container[]).map(normalizeContainer)
+  const boxes: Container[] = (
+    await Promise.all(
+      ((parsed.boxes ?? []) as SerializedContainer[]).map(
+        async ({ photo, spinFrames, modelIcon, ...rest }) => ({
+          ...rest,
+          // Pre-v4 backups stringified container blobs into useless `{}`s —
+          // only restore fields that are real data URLs.
+          photo:
+            typeof photo === 'string' ? await dataUrlToBlob(photo) : undefined,
+          spinFrames:
+            Array.isArray(spinFrames) && spinFrames.every((f) => typeof f === 'string')
+              ? await Promise.all(spinFrames.map(dataUrlToBlob))
+              : undefined,
+          modelIcon:
+            typeof modelIcon === 'string'
+              ? await dataUrlToBlob(modelIcon)
+              : undefined,
+        }),
+      ),
+    )
+  ).map(normalizeContainer)
   const fixtures = (parsed.fixtures ?? []) as Fixture[]
   const items: Item[] = await Promise.all(
     (parsed.items as SerializedItem[]).map(async ({ photo, ...rest }) => ({

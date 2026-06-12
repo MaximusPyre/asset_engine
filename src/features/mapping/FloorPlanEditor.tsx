@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import type { Box, Fixture, Room } from '@/types'
 import { cn } from '@/lib/cn'
@@ -66,6 +66,21 @@ export function FloorPlanEditor({
   const [transform, setTransform] = useState<Transform>({ scale: 1, tx: 0, ty: 0 })
   // Cosmetic: equipped marker style from the coin store.
   const markerStyle = useWallet().equipped.marker ?? 'marker-classic'
+
+  // 3D-scan cutouts (Pro): rendered inside the marker tile instead of emoji.
+  const modelIconUrls = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const b of boxes) {
+      if (b.modelIcon) map.set(b.id, URL.createObjectURL(b.modelIcon))
+    }
+    return map
+  }, [boxes])
+  useEffect(
+    () => () => {
+      for (const url of modelIconUrls.values()) URL.revokeObjectURL(url)
+    },
+    [modelIconUrls],
+  )
 
   // Gesture bookkeeping kept in refs so handlers stay stable across renders.
   const pointers = useRef(new Map<number, { x: number; y: number }>())
@@ -607,14 +622,26 @@ export function FloorPlanEditor({
           strokeWidth={highlighted ? r * 0.22 : r * (markerStyle === 'marker-classic' ? 0.14 : 0.18)}
           filter={ringFilter}
         />
-        <text
-          textAnchor="middle"
-          dominantBaseline="central"
-          fontSize={r * 1.18}
-          style={{ userSelect: 'none' }}
-        >
-          {containerEmoji(box.containerType)}
-        </text>
+        {modelIconUrls.has(box.id) ? (
+          <image
+            href={modelIconUrls.get(box.id)}
+            x={-half * 0.86}
+            y={-half * 0.86}
+            width={half * 1.72}
+            height={half * 1.72}
+            preserveAspectRatio="xMidYMid meet"
+            style={{ pointerEvents: 'none' }}
+          />
+        ) : (
+          <text
+            textAnchor="middle"
+            dominantBaseline="central"
+            fontSize={r * 1.18}
+            style={{ userSelect: 'none' }}
+          >
+            {containerEmoji(box.containerType)}
+          </text>
+        )}
         <text
           y={half + r * 0.62}
           textAnchor="middle"
