@@ -9,8 +9,8 @@ import { parseTour, type TourFile } from './tour'
  * Until the worker is deployed (set the two constants below), the app falls
  * back to file sharing only and the Visit page says codes are coming online.
  */
-export const TOURS_ENDPOINT = ''
-export const TOURS_APP_KEY = ''
+export const TOURS_ENDPOINT = 'https://manticore-tours.manticoreassetengine.workers.dev'
+export const TOURS_APP_KEY = 'Md95qEy95dAk3Bk9vw4pXrWvqNWS7ETvYRXT6LfCutW7FTq'
 
 export const toursCloudEnabled = () => Boolean(TOURS_ENDPOINT)
 

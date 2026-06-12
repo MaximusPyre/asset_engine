@@ -1,5 +1,5 @@
 import { isNativePlatform } from '@/lib/platform'
-import { PRO_BASE_PLAN_ID, PRO_PRODUCT_ID, PRO_SUBSCRIPTION_ID } from './config'
+import { PRO_BASE_PLAN_ID, PRO_SUBSCRIPTION_ID } from './config'
 import { DIAMOND_PACKS } from '@/features/game/economy'
 import { addDiamonds, emitLoot } from '@/features/game/wallet'
 
@@ -9,7 +9,7 @@ import { addDiamonds, emitLoot } from '@/features/game/wallet'
  * enters the web bundle or runs in the browser dev server.
  *
  * Entitlement source of truth on device: Google Play caches owned purchases,
- * so `store.owned(PRO_PRODUCT_ID)` survives offline and reinstalls.
+ * so `store.owned(PRO_SUBSCRIPTION_ID)` survives offline and reinstalls.
  */
 
 type StoreModule = typeof import('capacitor-plugin-cdv-purchase')
@@ -29,17 +29,15 @@ let onChange: ((state: BillingState) => void) | null = null
 function currentState(): BillingState {
   if (!storeMod) return { owned: false, packPrices: {} }
   const { store, Platform } = storeMod
-  // Subscription is the lead offer; legacy one-time owners stay entitled.
   const sub = store.get(PRO_SUBSCRIPTION_ID, Platform.GOOGLE_PLAY)
-  const legacy = store.get(PRO_PRODUCT_ID, Platform.GOOGLE_PLAY)
   const packPrices: Record<string, string> = {}
   for (const pack of DIAMOND_PACKS) {
     const price = store.get(pack.id, Platform.GOOGLE_PLAY)?.pricing?.price
     if (price) packPrices[pack.id] = price
   }
   return {
-    owned: store.owned(PRO_SUBSCRIPTION_ID) || store.owned(PRO_PRODUCT_ID),
-    price: sub?.pricing?.price ?? legacy?.pricing?.price,
+    owned: store.owned(PRO_SUBSCRIPTION_ID),
+    price: sub?.pricing?.price,
     packPrices,
   }
 }
@@ -101,12 +99,6 @@ export async function initBilling(
         type: ProductType.PAID_SUBSCRIPTION,
         platform: Platform.GOOGLE_PLAY,
       },
-      // Legacy one-time unlock: kept registered so early buyers stay Pro.
-      {
-        id: PRO_PRODUCT_ID,
-        type: ProductType.NON_CONSUMABLE,
-        platform: Platform.GOOGLE_PLAY,
-      },
       // Diamond packs (consumable currency).
       ...DIAMOND_PACKS.map((pack) => ({
         id: pack.id,
@@ -141,11 +133,10 @@ export async function purchasePro(): Promise<void> {
   if (!storeMod) throw new Error('Store unavailable on this device.')
   const { store, Platform } = storeMod
   const sub = store.get(PRO_SUBSCRIPTION_ID, Platform.GOOGLE_PLAY)
-  const legacy = store.get(PRO_PRODUCT_ID, Platform.GOOGLE_PLAY)
   // Prefer the configured base plan (Play offer ids embed the base plan id);
   // fall back to the product's default offer if the lookup misses.
   const planOffer = sub?.offers?.find((o) => o.id.includes(PRO_BASE_PLAN_ID))
-  const offer = planOffer ?? sub?.getOffer() ?? legacy?.getOffer()
+  const offer = planOffer ?? sub?.getOffer()
   if (!offer) throw new Error('Pro is not available right now. Try again later.')
   await store.order(offer)
 }

@@ -2,19 +2,16 @@ import { isNativePlatform } from '@/lib/platform'
 import { ADS_ENABLED } from '@/features/pro/config'
 
 /**
- * AdMob banner integration for free-tier users. Pro users never see ads.
+ * AdMob integration for free-tier users. Pro users never see ads.
  *
- * Ads are currently disabled via ADS_ENABLED (see config.ts) so the app ships
- * ad-free. When enabling: flip ADS_ENABLED, replace the Google test IDs below
- * with your real AdMob unit ids, set AD_IS_TESTING to false, and update the
- * AdMob *app id* + AD_ID permission in android/app/src/main/AndroidManifest.xml.
+ * LIVE production unit ids (AdMob app ca-app-pub-3504189886208482, matching
+ * APPLICATION_ID in android/app/src/main/AndroidManifest.xml). The rewarded
+ * unit "Diamond Rewards" is configured in AdMob with a 1-diamond reward,
+ * mirroring REWARDED_AD_DIAMONDS in pro/config.ts.
  */
-const TEST_BANNER_ANDROID = 'ca-app-pub-3940256099942544/6300978111'
-const TEST_REWARDED_ANDROID = 'ca-app-pub-3940256099942544/5224354917'
-
-export const AD_BANNER_UNIT_ID = TEST_BANNER_ANDROID
-export const AD_REWARDED_UNIT_ID = TEST_REWARDED_ANDROID
-export const AD_IS_TESTING = true
+export const AD_BANNER_UNIT_ID = 'ca-app-pub-3504189886208482/2176374257'
+export const AD_REWARDED_UNIT_ID = 'ca-app-pub-3504189886208482/3267265504'
+export const AD_IS_TESTING = false
 
 type AdMobModule = typeof import('@capacitor-community/admob')
 
