@@ -1,11 +1,10 @@
-import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { TopBar } from '@/components/layout/TopBar'
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/cn'
 import { usePro } from '@/features/pro/ProContext'
-import { showRewardedAd } from '@/features/ads/ads'
-import { PRO_MONTHLY_DIAMONDS, REWARDED_AD_DIAMONDS } from '@/features/pro/config'
+import { PRO_MONTHLY_DIAMONDS } from '@/features/pro/config'
 import { useGame } from './useGame'
 import {
   COSMETICS,
@@ -13,12 +12,16 @@ import {
   type Cosmetic,
   type CosmeticKind,
 } from './cosmetics'
+import { BOOSTS, boostTimeLeft, type BoostDef } from './boosts'
 import {
-  addDiamonds,
+  activateBoost,
+  activeBoost,
   equipCosmetic,
+  freeSpinAvailable,
   ownCosmetic,
   spendCoins,
   spendDiamonds,
+  useWallet,
   type CosmeticSlot,
 } from './wallet'
 
@@ -29,28 +32,10 @@ const SECTIONS: { kind: CosmeticKind; title: string; blurb: string }[] = [
   { kind: 'badge', title: 'Rare badges', blurb: 'Flex on your player card' },
 ]
 
-/** The coin store: spend coins & diamonds on cosmetics, earn diamonds via ads. */
+/** The coin store: boosts, the Lucky Spin, and cosmetics. */
 export function GameStorePage() {
   const game = useGame()
   const { isPro, openPaywall } = usePro()
-  const [adBusy, setAdBusy] = useState(false)
-  const [adMessage, setAdMessage] = useState<string | null>(null)
-
-  const watchAd = async () => {
-    setAdBusy(true)
-    setAdMessage(null)
-    try {
-      const rewarded = await showRewardedAd()
-      if (rewarded) {
-        addDiamonds(REWARDED_AD_DIAMONDS)
-        setAdMessage(`+${REWARDED_AD_DIAMONDS} 💎 earned!`)
-      } else {
-        setAdMessage('No ad available right now — try again in a minute.')
-      }
-    } finally {
-      setAdBusy(false)
-    }
-  }
 
   return (
     <>
@@ -72,38 +57,51 @@ export function GameStorePage() {
           </p>
         </Card>
 
-        {/* Earn diamonds */}
-        <Card className="flex flex-col gap-2.5 p-4">
-          <p className="text-sm font-semibold text-slate-900">Get diamonds</p>
-          <div className="flex flex-col gap-2">
-            <Button
-              variant="secondary"
-              disabled={adBusy}
-              onClick={() => void watchAd()}
-            >
-              {adBusy ? 'Loading ad…' : `📺 Watch an ad → +${REWARDED_AD_DIAMONDS} 💎`}
-            </Button>
-            {adMessage && (
-              <p className="text-center text-xs font-medium text-emerald-600">{adMessage}</p>
-            )}
-            {isPro ? (
-              <p className="rounded-xl bg-emerald-50 px-3 py-2 text-center text-xs font-medium text-emerald-700">
-                Pro active — {PRO_MONTHLY_DIAMONDS} 💎 land in your wallet every month.
+        {/* Lucky Spin */}
+        <Link to="/game/spin">
+          <Card className="flex items-center gap-3 border-amber-300 bg-gradient-to-r from-amber-50 via-orange-50 to-rose-50 p-4 transition-transform active:scale-[0.98]">
+            <span className="text-4xl">🎡</span>
+            <div className="min-w-0 flex-1">
+              <p className="text-base font-extrabold text-amber-900">Lucky Spin</p>
+              <p className="text-xs text-amber-700">
+                Win coins, diamonds, boosts & mystery cosmetics.
+                {freeSpinAvailable(game.wallet) && (
+                  <span className="font-bold"> Free spin ready!</span>
+                )}
               </p>
-            ) : (
-              <button
-                type="button"
-                onClick={() => openPaywall()}
-                className="rounded-xl border border-violet-200 bg-violet-50 px-3 py-2.5 text-center text-xs font-medium text-violet-700 active:bg-violet-100"
-              >
-                👑 Go Pro: no ads + {PRO_MONTHLY_DIAMONDS} 💎 every month
-              </button>
-            )}
-            <p className="text-center text-[11px] text-slate-400">
-              Level-ups also pay +2 💎 each.
-            </p>
+            </div>
+            <span className="rounded-full bg-amber-500 px-2.5 py-1 text-xs font-extrabold text-white">
+              {game.wallet.spins + (freeSpinAvailable(game.wallet) ? 1 : 0)} 🎟️
+            </span>
+          </Card>
+        </Link>
+
+        {/* Boosts */}
+        <section className="flex flex-col gap-2">
+          <div className="flex items-baseline justify-between px-1">
+            <h2 className="text-sm font-bold text-slate-700">⚡ Boosts</h2>
+            <p className="text-[11px] text-slate-400">Supercharge cataloguing</p>
           </div>
-        </Card>
+          <div className="grid grid-cols-2 gap-2.5">
+            {BOOSTS.map((b) => (
+              <BoostCard key={b.kind} def={b} coins={game.coins} diamonds={game.diamonds} />
+            ))}
+          </div>
+        </section>
+
+        {isPro ? (
+          <p className="rounded-xl bg-emerald-50 px-3 py-2 text-center text-xs font-medium text-emerald-700">
+            Pro active — {PRO_MONTHLY_DIAMONDS} 💎 land in your wallet every month.
+          </p>
+        ) : (
+          <button
+            type="button"
+            onClick={() => openPaywall()}
+            className="rounded-xl border border-violet-200 bg-violet-50 px-3 py-2.5 text-center text-xs font-medium text-violet-700 active:bg-violet-100"
+          >
+            👑 Go Pro: no ads + {PRO_MONTHLY_DIAMONDS} 💎 every month
+          </button>
+        )}
 
         {SECTIONS.map((section) => (
           <section key={section.kind} className="flex flex-col gap-2">
@@ -125,6 +123,60 @@ export function GameStorePage() {
         </p>
       </div>
     </>
+  )
+}
+
+function BoostCard({
+  def,
+  coins,
+  diamonds,
+}: {
+  def: BoostDef
+  coins: number
+  diamonds: number
+}) {
+  // useWallet keeps the countdown chip live across wallet writes.
+  const wallet = useWallet()
+  const running = activeBoost(def.kind, wallet)
+
+  const affordable =
+    def.costDiamonds > 0 ? diamonds >= def.costDiamonds : coins >= def.costCoins
+  const price = def.costDiamonds > 0 ? `${def.costDiamonds} 💎` : `${def.costCoins} 🪙`
+
+  const buy = () => {
+    const ok =
+      def.costDiamonds > 0
+        ? spendDiamonds(def.costDiamonds)
+        : spendCoins(def.costCoins, coins)
+    if (!ok) return
+    activateBoost(def.kind, def.durationMin * 60_000)
+  }
+
+  return (
+    <Card
+      className={cn(
+        'flex flex-col gap-1.5 p-3.5',
+        running && 'border-emerald-400 ring-1 ring-emerald-300',
+      )}
+    >
+      <span className="text-3xl">{def.emoji}</span>
+      <p className="text-sm font-bold leading-tight text-slate-800">{def.name}</p>
+      <p className="text-[11px] leading-snug text-slate-500">{def.description}</p>
+      <p className="text-[11px] font-semibold text-slate-400">
+        Lasts {def.durationMin} min
+      </p>
+      <div className="mt-auto pt-1.5">
+        {running ? (
+          <div className="rounded-lg bg-emerald-50 px-2 py-1.5 text-center text-[11px] font-bold text-emerald-700">
+            ⚡ Active · {boostTimeLeft(running.until)}
+          </div>
+        ) : (
+          <Button size="sm" block disabled={!affordable} onClick={buy}>
+            {affordable ? `Activate · ${price}` : price}
+          </Button>
+        )}
+      </div>
+    </Card>
   )
 }
 

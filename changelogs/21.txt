@@ -1,0 +1,21 @@
+v2.7.0 (code 24)
+
+EXTREME GAMIFICATION UPDATE 🎮
+
+NEW — 🎡 Lucky Spin:
+• Animated prize wheel: coins, diamonds, boosts, mystery cosmetics
+• 1 free spin daily · every ad watched = +1 spin
+• Buy extra spins with coins or diamonds
+
+NEW — ⚡ Boosts (the economy now feeds itself):
+• Coin Rush (2💎, 1h): every item you catalogue drops +5 coins
+• Treasure Fever (250🪙, 30m): new items can drop diamonds
+• Live countdowns on your player card
+
+NEW — Loot popups:
+• "+5 🪙", "💎 drop!", streak bonuses — rewards pop the moment they land
+
+NEW — 🎲 Quest reroll:
+• Hate today's quests? Reroll the board for 1💎
+
+Coin Store reworked with the wheel + boosts front and center.

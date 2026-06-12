@@ -3,6 +3,8 @@ import { Card } from '@/components/ui/Card'
 import { ChevronRightIcon } from '@/components/ui/Icon'
 import { useGame } from './useGame'
 import { cosmetic } from './cosmetics'
+import { boostDef, boostTimeLeft } from './boosts'
+import { activeBoosts, freeSpinAvailable } from './wallet'
 
 /**
  * Dashboard player progress card: level, prestige, XP bar, streak, wallet,
@@ -20,6 +22,8 @@ export function PlayerCard() {
     : null
   const questsDone = game.quests.filter((q) => q.done).length
   const questsClaimable = game.quests.filter((q) => q.done && !q.claimed).length
+  const boosts = activeBoosts(game.wallet)
+  const spinReady = freeSpinAvailable(game.wallet) || game.wallet.spins > 0
 
   return (
     <Card
@@ -75,6 +79,34 @@ export function PlayerCard() {
           </div>
         </div>
       </div>
+
+      {(boosts.length > 0 || spinReady) && (
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+          {boosts.map((b) => {
+            const def = boostDef(b.kind)
+            return (
+              <span
+                key={b.kind}
+                className="rounded-full bg-emerald-400/20 px-2 py-0.5 text-[10px] font-bold text-emerald-200 ring-1 ring-emerald-300/40"
+              >
+                ⚡ {def.name} · {boostTimeLeft(b.until)}
+              </span>
+            )
+          })}
+          {spinReady && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                navigate('/game/spin')
+              }}
+              className="rounded-full bg-amber-400/90 px-2 py-0.5 text-[10px] font-extrabold text-amber-950 ring-1 ring-amber-200/60"
+            >
+              🎡 Spin ready!
+            </button>
+          )}
+        </div>
+      )}
     </Card>
   )
 }

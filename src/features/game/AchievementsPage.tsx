@@ -7,7 +7,7 @@ import { formatCurrency } from '@/lib/format'
 import { useGame } from './useGame'
 import type { AchievementState } from './useGame'
 import { collectionStates, type CollectionState } from './collections'
-import { claimSetReward } from './wallet'
+import { claimSetReward, rerollQuests, spendDiamonds } from './wallet'
 
 /**
  * The Progress hub: level + prestige, daily quests, streak, wealth tier,
@@ -106,9 +106,26 @@ export function AchievementsPage() {
 
         {/* Daily quests */}
         <section className="flex flex-col gap-2">
-          <h2 className="px-1 text-sm font-bold text-slate-700">
-            📜 Daily quests <span className="font-normal text-slate-400">— reset at midnight</span>
-          </h2>
+          <div className="flex items-center justify-between px-1">
+            <h2 className="text-sm font-bold text-slate-700">
+              📜 Daily quests <span className="font-normal text-slate-400">— reset at midnight</span>
+            </h2>
+            <button
+              type="button"
+              disabled={game.diamonds < 1}
+              onClick={() => {
+                if (spendDiamonds(1)) rerollQuests()
+              }}
+              className={cn(
+                'rounded-full border px-2.5 py-1 text-[11px] font-bold',
+                game.diamonds >= 1
+                  ? 'border-sky-300 bg-sky-50 text-sky-700 active:bg-sky-100'
+                  : 'border-border bg-surface-muted text-slate-300',
+              )}
+            >
+              🎲 Reroll · 1 💎
+            </button>
+          </div>
           {game.quests.map((q) => (
             <Card key={q.def.id} className="flex items-center gap-3 p-3.5">
               <span className="text-2xl">{q.def.emoji}</span>

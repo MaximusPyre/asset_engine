@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { usePro } from '@/features/pro/ProContext'
 import { PRO_MONTHLY_DIAMONDS } from '@/features/pro/config'
@@ -45,7 +45,7 @@ export function AchievementToast() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recentUnlock?.id])
 
-  if (!recentUnlock) return null
+  if (!recentUnlock) return <LootToasts />
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-24 z-50 flex justify-center px-4">
@@ -70,6 +70,46 @@ export function AchievementToast() {
           </span>
         </span>
       </button>
+    </div>
+  )
+}
+
+const LOOT_MS = 2200
+
+/**
+ * Tiny "+5 🪙" popups fired via the `mae-loot` event (boost payouts, streak
+ * bonuses, wheel prizes). Stacks up to three, auto-dismisses.
+ */
+function LootToasts() {
+  const [queue, setQueue] = useState<{ id: number; message: string }[]>([])
+
+  useEffect(() => {
+    let nextId = 1
+    const onLoot = (e: Event) => {
+      const message = String((e as CustomEvent).detail ?? '')
+      if (!message) return
+      const id = nextId++
+      setQueue((q) => [...q.slice(-2), { id, message }])
+      setTimeout(() => {
+        setQueue((q) => q.filter((t) => t.id !== id))
+      }, LOOT_MS)
+    }
+    window.addEventListener('mae-loot', onLoot)
+    return () => window.removeEventListener('mae-loot', onLoot)
+  }, [])
+
+  if (queue.length === 0) return null
+
+  return (
+    <div className="pointer-events-none fixed inset-x-0 bottom-24 z-50 flex flex-col items-center gap-1.5 px-4">
+      {queue.map((t) => (
+        <div
+          key={t.id}
+          className="animate-toast-pop rounded-full border border-emerald-300/60 bg-gradient-to-r from-emerald-50 to-teal-50 px-4 py-1.5 text-sm font-bold text-emerald-800 shadow-lg"
+        >
+          {t.message}
+        </div>
+      ))}
     </div>
   )
 }
