@@ -98,6 +98,44 @@ const KEY_STORAGE: Record<Mesh3DProvider, string> = {
   meshy: 'manticore.meshy.apiKey',
 }
 
+/**
+ * Which AI engine Manticore Cloud uses for builds. Both are billed in
+ * diamonds at the same rate; they produce different styles of mesh, so the
+ * user can pick per their results.
+ */
+export type CloudEngine = 'fal' | 'meshy'
+const ENGINE_STORAGE = 'manticore.cloud3d.engine'
+
+export const CLOUD_ENGINES: { id: CloudEngine; name: string; blurb: string }[] = [
+  {
+    id: 'fal',
+    name: 'Hunyuan3D',
+    blurb: 'Fast, great for boxy objects & furniture',
+  },
+  {
+    id: 'meshy',
+    name: 'Meshy',
+    blurb: 'Slower, often better detail on organic shapes',
+  },
+]
+
+export function getCloudEngine(): CloudEngine {
+  try {
+    if (localStorage.getItem(ENGINE_STORAGE) === 'meshy') return 'meshy'
+  } catch {
+    // storage unavailable
+  }
+  return 'fal'
+}
+
+export function setCloudEngine(engine: CloudEngine) {
+  try {
+    localStorage.setItem(ENGINE_STORAGE, engine)
+  } catch {
+    // storage unavailable
+  }
+}
+
 const FAL_SUBMIT_URL = 'https://queue.fal.run/fal-ai/hunyuan3d/v2/multi-view'
 const FAL_REQUESTS_BASE = 'https://queue.fal.run/fal-ai/hunyuan3d/requests'
 const MESHY_API_BASE = 'https://api.meshy.ai/openapi/v1/multi-image-to-3d'
@@ -210,7 +248,7 @@ async function rawRequest(opts: {
   return { status: res.status, data: await res.json().catch(() => ({})) }
 }
 
-async function request<T>(opts: {
+export async function request<T>(opts: {
   method: 'GET' | 'POST'
   url: string
   headers: Record<string, string>
@@ -357,7 +395,7 @@ async function falPoll(requestId: string, key: string): Promise<MeshTaskState> {
 
 /* --------------------------- Manticore Cloud --------------------------- */
 
-function maeHeaders(): Record<string, string> {
+export function maeHeaders(): Record<string, string> {
   return { 'X-MAE-App': MANTICORE_3D_APP_KEY }
 }
 
@@ -370,7 +408,7 @@ async function manticoreCreate(frames: Blob[]): Promise<string> {
     method: 'POST',
     url: `${MANTICORE_3D_ENDPOINT}/api/3d/submit`,
     headers: maeHeaders(),
-    body: { front, back, left },
+    body: { front, back, left, engine: getCloudEngine() },
   })
   if (!data.request_id) throw new Mesh3DError('Manticore Cloud did not return a task id.')
   return data.request_id

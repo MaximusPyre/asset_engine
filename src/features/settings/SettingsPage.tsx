@@ -28,14 +28,13 @@ import { exportInsurancePackage } from '@/features/insurance/exportPackage'
 import { shareOrDownload } from '@/lib/labelRender'
 import { createBackup, exportCsv, restoreBackup } from '@/features/backup/backup'
 import { usePro } from '@/features/pro/ProContext'
-import { ProCodeRedeem } from '@/features/pro/ProCodeRedeem'
 import { ADS_ENABLED } from '@/features/pro/config'
 import { useArrival } from '@/features/location/ArrivalDetectionProvider'
 import { DebugToolsSection } from '@/features/settings/DebugToolsSection'
 import { AiCloudSettings } from '@/features/settings/AiCloudSettings'
 import { cn } from '@/lib/cn'
 
-const APP_VERSION = '2.19.0'
+const APP_VERSION = '2.20.0'
 const today = () => new Date().toISOString().slice(0, 10)
 
 export function SettingsPage() {
@@ -51,7 +50,6 @@ export function SettingsPage() {
   const [busy, setBusy] = useState<null | 'backup' | 'csv' | 'restore'>(null)
   const [pendingFile, setPendingFile] = useState<File | null>(null)
   const [restoreMsg, setRestoreMsg] = useState<string>()
-  const [showProCode, setShowProCode] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const {
     permissionMode,
@@ -211,8 +209,7 @@ export function SettingsPage() {
               <div>
                 <p className="text-base font-bold">Upgrade to Manticore Pro</p>
                 <p className="text-xs text-slate-300">
-                  {ADS_ENABLED ? 'Remove ads, unlock' : 'Unlock'} everything · one-time{' '}
-                  {price}
+                  {ADS_ENABLED ? 'Remove ads, unlock' : 'Unlock'} everything · {price}
                 </p>
               </div>
             </div>
@@ -228,19 +225,11 @@ export function SettingsPage() {
                 variant="ghost"
                 className="text-slate-200 hover:bg-white/10"
                 disabled={proBusy}
-                onClick={() => {
-                  setShowProCode(true)
-                  void restore()
-                }}
+                onClick={() => void restore()}
               >
                 Restore
               </Button>
             </div>
-            {showProCode && (
-              <div className="rounded-xl bg-white/10 p-3">
-                <ProCodeRedeem compact />
-              </div>
-            )}
           </Card>
         )}
 
@@ -558,7 +547,8 @@ export function SettingsPage() {
 
         <AiCloudSettings />
 
-        <DebugToolsSection />
+        {/* Dev-only data seeding — never ships in the device build. */}
+        {isWeb && <DebugToolsSection />}
 
         <Card className="divide-y divide-border">
           <Row label="Version" value={APP_VERSION} />

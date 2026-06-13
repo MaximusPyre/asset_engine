@@ -192,6 +192,23 @@ export function GameStorePage() {
         {/* Diamond packs */}
         <DiamondShop />
 
+        {/* Decor Packs (gacha) */}
+        <Link to="/decor">
+          <Card className="flex items-center gap-3 border-violet-300 bg-gradient-to-r from-violet-50 via-fuchsia-50 to-pink-50 p-4 transition-transform active:scale-[0.98]">
+            <span className="text-4xl">🎴</span>
+            <div className="min-w-0 flex-1">
+              <p className="text-base font-extrabold text-violet-900">Decor Packs</p>
+              <p className="text-xs text-violet-700">
+                💎 Open packs of unique AI-forged 3D decor — plants for your
+                island, skins for your furniture & doors. Digital only.
+              </p>
+            </div>
+            <span className="rounded-full bg-violet-600 px-2.5 py-1 text-xs font-extrabold text-white">
+              NEW
+            </span>
+          </Card>
+        </Link>
+
         {/* Lucky Spin */}
         <Link to="/game/spin">
           <Card className="flex items-center gap-3 border-amber-300 bg-gradient-to-r from-amber-50 via-orange-50 to-rose-50 p-4 transition-transform active:scale-[0.98]">

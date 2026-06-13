@@ -18,12 +18,6 @@ import {
   ADS_ENABLED,
   type ProFeature,
 } from './config'
-import {
-  getAdminCodeUnlock,
-  isValidProAdminCode,
-  normalizeProCode,
-  setAdminCodeUnlock,
-} from './adminCodes'
 import { PaywallModal } from './PaywallModal'
 
 const OWNED_CACHE_KEY = 'manticore.pro.owned'
@@ -37,8 +31,6 @@ interface ProContextValue {
   busy: boolean
   purchase: () => Promise<void>
   restore: () => Promise<void>
-  /** Redeem a temporary admin unlock code. */
-  redeemCode: (code: string) => Promise<{ ok: boolean; error?: string }>
   /** Open the paywall, optionally noting which feature triggered it. */
   openPaywall: (feature?: ProFeature) => void
   /** Dev-only: force Pro on/off (web/dev builds). */
@@ -66,7 +58,6 @@ function writeCachedOwned(owned: boolean) {
 
 export function ProProvider({ children }: { children: ReactNode }) {
   const [owned, setOwned] = useState(readCachedOwned)
-  const [adminUnlocked, setAdminUnlocked] = useState(getAdminCodeUnlock)
   const [price, setPrice] = useState(PRO_PRICE_FALLBACK)
   const [busy, setBusy] = useState(false)
   const [devOverride, setDevOverrideState] = useState(getDevOverride)
@@ -75,7 +66,9 @@ export function ProProvider({ children }: { children: ReactNode }) {
   })
   const [, setBannerHeight] = useState(0)
 
-  const isPro = owned || devOverride || adminUnlocked
+  // Native entitlement comes ONLY from Google Play billing. The dev override
+  // is a web-browser development convenience and never counts on device.
+  const isPro = owned || (!isNativePlatform() && devOverride)
   const isProRef = useRef(isPro)
   isProRef.current = isPro
 
@@ -135,15 +128,6 @@ export function ProProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const redeemCode = useCallback(async (raw: string) => {
-    const code = normalizeProCode(raw)
-    if (!code) return { ok: false, error: 'Enter a code.' }
-    if (!isValidProAdminCode(code)) return { ok: false, error: 'Invalid code.' }
-    setAdminCodeUnlock(true)
-    setAdminUnlocked(true)
-    return { ok: true }
-  }, [])
-
   const openPaywall = useCallback((feature?: ProFeature) => {
     setPaywall({ open: true, feature })
   }, [])
@@ -160,12 +144,11 @@ export function ProProvider({ children }: { children: ReactNode }) {
       busy,
       purchase,
       restore,
-      redeemCode,
       openPaywall,
       devOverride,
       setDevOverride: handleSetDevOverride,
     }),
-    [isPro, price, busy, purchase, restore, redeemCode, openPaywall, devOverride, handleSetDevOverride],
+    [isPro, price, busy, purchase, restore, openPaywall, devOverride, handleSetDevOverride],
   )
 
   return (

@@ -4,8 +4,13 @@
  * Fronts paid AI services with OUR keys so app users never need accounts.
  * The app charges diamonds per request; this worker just relays:
  *
- *   POST /api/3d/submit      { front, back, left }  (data URIs)
+ *   POST /api/3d/submit      { front, back, left, engine? }  (data URIs)
+ *                            engine: 'fal' (default) | 'meshy'
  *   GET  /api/3d/status/:id  -> { status, url?, error? }
+ *                            (ids returned by submit are prefixed: m- = Meshy)
+ *   POST /api/decor/submit   { prompt }   -> { task_id }   [Meshy text-to-3D preview]
+ *   POST /api/decor/refine   { task_id }  -> { task_id }   [Meshy texture refine]
+ *   GET  /api/decor/status/:id -> { status, url?, error? }
  *   POST /api/appraise       { items: [{ id, name, notes?, quantity? }] }
  *                            -> { values: [{ id, value }] }
  *   POST /api/receipt-parse  { text }  (OCR text from the device)
@@ -13,6 +18,7 @@
  *
  * Secrets (wrangler secret put …):
  *   FAL_KEY    — your fal.ai key ("id:secret")           [3D builds]
+ *   MESHY_KEY  — your Meshy API key ("msy_…")            [3D builds + decor packs]
  *   OPENAI_KEY — your OpenAI API key ("sk-…")            [appraisals]
  *   APP_SECRET — shared secret the app sends as X-MAE-App
  *
@@ -25,7 +31,7 @@
  */
 
 /** Per-IP requests per UTC day. Submit is the expensive one (~$0.05+/call). */
-const DAILY_LIMITS = { submit: 12, appraise: 30, receipt: 40 }
+const DAILY_LIMITS = { submit: 12, appraise: 30, receipt: 40, decor: 12 }
 
 /**
  * Count + enforce a per-IP daily cap via KV. Fails OPEN (allows) when the
@@ -49,6 +55,8 @@ async function overLimit(env, request, bucket) {
 
 const FAL_SUBMIT = 'https://queue.fal.run/fal-ai/hunyuan3d/v2/multi-view'
 const FAL_REQUESTS = 'https://queue.fal.run/fal-ai/hunyuan3d/requests'
+const MESHY_MULTI = 'https://api.meshy.ai/openapi/v1/multi-image-to-3d'
+const MESHY_TEXT = 'https://api.meshy.ai/openapi/v2/text-to-3d'
 const OPENAI_CHAT = 'https://api.openai.com/v1/chat/completions'
 const APPRAISE_MODEL = 'gpt-4o-mini'
 const APPRAISE_MAX_ITEMS = 60
@@ -97,14 +105,36 @@ export default {
     const url = new URL(request.url)
     const auth = { Authorization: `Key ${env.FAL_KEY}` }
 
+    const meshyAuth = { Authorization: `Bearer ${env.MESHY_KEY}` }
+
     if (request.method === 'POST' && url.pathname === '/api/3d/submit') {
       if (await overLimit(env, request, 'submit')) {
         return json({ error: 'daily limit reached — try again tomorrow' }, 429)
       }
-      const { front, back, left } = await request.json().catch(() => ({}))
+      const { front, back, left, engine } = await request.json().catch(() => ({}))
       if (!front || !back || !left) {
         return json({ error: 'front, back and left images are required' }, 400)
       }
+
+      if (engine === 'meshy') {
+        if (!env.MESHY_KEY) return json({ error: 'Meshy engine not configured' }, 503)
+        const res = await fetch(MESHY_MULTI, {
+          method: 'POST',
+          headers: { ...meshyAuth, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            image_urls: [front, back, left],
+            should_texture: true,
+            target_formats: ['glb'],
+          }),
+        })
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) {
+          return json({ error: data.message ?? 'submit failed' }, res.status)
+        }
+        // Prefix so the status route knows which provider to poll.
+        return json({ request_id: `m-${data.result}` })
+      }
+
       const res = await fetch(FAL_SUBMIT, {
         method: 'POST',
         headers: { ...auth, 'Content-Type': 'application/json' },
@@ -118,6 +148,60 @@ export default {
       const data = await res.json().catch(() => ({}))
       if (!res.ok) return json({ error: data.detail ?? 'submit failed' }, res.status)
       return json({ request_id: data.request_id })
+    }
+
+    // Decor packs: Meshy text-to-3D (preview → refine, client-driven).
+    if (request.method === 'POST' && url.pathname === '/api/decor/submit') {
+      if (!env.MESHY_KEY) return json({ error: 'decor packs not configured' }, 503)
+      if (await overLimit(env, request, 'decor')) {
+        return json({ error: 'daily limit reached — try again tomorrow' }, 429)
+      }
+      const { prompt } = await request.json().catch(() => ({}))
+      if (typeof prompt !== 'string' || prompt.trim().length < 3) {
+        return json({ error: 'prompt is required' }, 400)
+      }
+      const res = await fetch(MESHY_TEXT, {
+        method: 'POST',
+        headers: { ...meshyAuth, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'preview',
+          prompt: prompt.slice(0, 400),
+          art_style: 'realistic',
+          should_remesh: true,
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) return json({ error: data.message ?? 'submit failed' }, res.status)
+      return json({ task_id: data.result })
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/decor/refine') {
+      if (!env.MESHY_KEY) return json({ error: 'decor packs not configured' }, 503)
+      const { task_id } = await request.json().catch(() => ({}))
+      if (!task_id) return json({ error: 'task_id is required' }, 400)
+      const res = await fetch(MESHY_TEXT, {
+        method: 'POST',
+        headers: { ...meshyAuth, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'refine', preview_task_id: task_id }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) return json({ error: data.message ?? 'refine failed' }, res.status)
+      return json({ task_id: data.result })
+    }
+
+    const decorStatus = url.pathname.match(/^\/api\/decor\/status\/([\w-]+)$/)
+    if (request.method === 'GET' && decorStatus) {
+      if (!env.MESHY_KEY) return json({ error: 'decor packs not configured' }, 503)
+      const res = await fetch(`${MESHY_TEXT}/${decorStatus[1]}`, { headers: meshyAuth })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) return json({ error: data.message ?? 'status failed' }, res.status)
+      if (data.status === 'SUCCEEDED') {
+        return json({ status: 'COMPLETED', url: data.model_urls?.glb ?? null })
+      }
+      if (data.status === 'FAILED' || data.status === 'CANCELED') {
+        return json({ status: 'FAILED', error: data.task_error?.message ?? 'generation failed' })
+      }
+      return json({ status: data.status === 'PENDING' ? 'IN_QUEUE' : 'IN_PROGRESS' })
     }
 
     if (request.method === 'POST' && url.pathname === '/api/receipt-parse') {
@@ -214,6 +298,26 @@ export default {
     const statusMatch = url.pathname.match(/^\/api\/3d\/status\/([\w-]+)$/)
     if (request.method === 'GET' && statusMatch) {
       const id = statusMatch[1]
+
+      // Meshy-built models carry an "m-" prefix from submit.
+      if (id.startsWith('m-')) {
+        const res = await fetch(`${MESHY_MULTI}/${id.slice(2)}`, { headers: meshyAuth })
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) return json({ error: data.message ?? 'status failed' }, res.status)
+        if (data.status === 'SUCCEEDED') {
+          const glbUrl = data.model_urls?.glb
+          if (!glbUrl) return json({ status: 'FAILED', error: 'generation produced no model' })
+          return json({ status: 'COMPLETED', url: glbUrl })
+        }
+        if (data.status === 'FAILED' || data.status === 'CANCELED') {
+          return json({
+            status: 'FAILED',
+            error: data.task_error?.message ?? 'generation failed',
+          })
+        }
+        return json({ status: data.status === 'PENDING' ? 'IN_QUEUE' : 'IN_PROGRESS' })
+      }
+
       const res = await fetch(`${FAL_REQUESTS}/${id}/status`, { headers: auth })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) return json({ error: data.detail ?? 'status failed' }, res.status)

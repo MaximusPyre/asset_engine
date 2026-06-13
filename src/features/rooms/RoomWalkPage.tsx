@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
@@ -42,6 +42,17 @@ export const KIND_HEIGHT: Record<string, number> = {
 
 /** Kinds you can walk over / through — no collision box. */
 const NO_COLLIDE = new Set(['rug', 'carpet', 'door', 'window', 'discoball'])
+
+/** Fixtures you can stash things UNDER (drop prompt offers both). */
+const UNDERABLE = new Set(['bed', 'desk', 'table', 'sofa', 'workbench', 'counter', 'stairs'])
+
+/** Where a loose item physically sits. */
+export interface LoosePlacement {
+  x: number
+  y: number
+  surface: 'floor' | 'on' | 'under'
+  fixtureId?: string
+}
 
 type WalkMode = 'orbit' | 'walk'
 
@@ -99,14 +110,34 @@ interface SceneRefs {
   H: number
   /** Animated world dressing (clouds, floating rocks). */
   dressing: Dressing
+  /** Door/stairs hotspots for walk-up travel prompts. */
+  portals: { key: string; x: number; z: number; sel: Selection }[]
+  /** World positions the item finder can target (container + loose items). */
+  boxPos: Map<string, { x: number; z: number }>
+  loosePos: Map<string, { x: number; z: number }>
+  /** The floor mesh, for drop-placement raycasts. */
+  floorMesh: THREE.Mesh
+  /** Glowing locate beacon (hidden until a find target is set). */
+  beacon: THREE.Group
+  beaconUpdate: (t: number) => void
 }
 
 type Selection =
   | { kind: 'box'; id: string; label: string }
   | { kind: 'portal'; roomId: string; label: string; portalKind: string }
+  | { kind: 'exit'; label: string; portalKind: string }
   | { kind: 'item'; id: string; label: string; boxId: string }
   | { kind: 'fixture'; id: string; label: string }
   | null
+
+/** A world position the finder beacon can fly to. */
+interface FindTargetInfo {
+  x: number
+  z: number
+  label: string
+  /** "in BOX X12" / "under the Bed" / "on the floor" */
+  hint: string
+}
 
 export interface WalkSceneProps {
   room: Room
@@ -114,6 +145,10 @@ export interface WalkSceneProps {
   boxes: Box[]
   /** Items inside this room's containers; omit (tours) to hide inventory. */
   items?: Item[]
+  /** Items placed loose in the room (on the floor / on furniture / under the bed). */
+  looseItems?: Item[]
+  /** Ready decor models by id, for fixture skins. */
+  decorModels?: Map<string, Blob>
   /** Title pill text; defaults to the room name. */
   title?: string
   onBack: () => void
@@ -121,14 +156,20 @@ export interface WalkSceneProps {
   onOpenBox?: (boxId: string) => void
   /** Travel through a linked stairs/door portal. */
   onTravel: (roomId: string) => void
+  /** Walk out through an unlinked door — back to the world island. */
+  onExitOutside?: () => void
   /** Move an item into another container; omit to disable the pickup game. */
   onMoveItem?: (itemId: string, toBoxId: string) => void | Promise<void>
+  /** Drop the held item loose into the world at a spot. */
+  onPlaceItem?: (itemId: string, placement: LoosePlacement) => void | Promise<void>
   /** Reposition a fixture (normalized 0-1 coords); omit to disable grabbing. */
   onMoveFixture?: (fixtureId: string, x: number, y: number) => void | Promise<void>
   /** Reposition a container (normalized 0-1 coords). */
   onMoveBox?: (boxId: string, x: number, y: number) => void | Promise<void>
   /** Scale a fixture's footprint by a factor (live resize from inside the walkthrough). */
   onResizeFixture?: (fixtureId: string, factor: number) => void | Promise<void>
+  /** Item id to auto-highlight on load (deep link from Find). */
+  initialFindId?: string
 }
 
 /** The walkthrough engine: renders any room data, local or visited. */
@@ -137,14 +178,19 @@ export function WalkScene({
   fixtures,
   boxes,
   items,
+  looseItems,
+  decorModels,
   title,
   onBack,
   onOpenBox,
   onTravel,
+  onExitOutside,
   onMoveItem,
+  onPlaceItem,
   onMoveFixture,
   onMoveBox,
   onResizeFixture,
+  initialFindId,
 }: WalkSceneProps) {
   const hostRef = useRef<HTMLDivElement>(null)
   const joyRef = useRef<HTMLDivElement>(null)
@@ -161,14 +207,35 @@ export function WalkScene({
   const [selected, setSelected] = useState<Selection>(null)
   const [held, setHeld] = useState<{ id: string; label: string } | null>(null)
   const [grabbed, setGrabbed] = useState<{ kind: 'fixture' | 'box'; id: string; label: string } | null>(null)
+  // Item finder: pick something → glowing beacon + live direction HUD.
+  const [findOpen, setFindOpen] = useState(false)
+  const [findQuery, setFindQuery] = useState('')
+  const [findTarget, setFindTarget] = useState<FindTargetInfo | null>(null)
+  // Drop placement pending an on-top/underneath choice.
+  const [dropChoice, setDropChoice] = useState<{
+    x: number
+    y: number
+    fixtureId: string
+    fixtureName: string
+  } | null>(null)
+  const findTargetRef = useRef<FindTargetInfo | null>(null)
+  findTargetRef.current = findTarget
+  const findHudRef = useRef<HTMLDivElement>(null)
+  const autoPortalRef = useRef<string | null>(null)
+  const selectedRef = useRef<Selection>(null)
+  selectedRef.current = selected
 
   // Traveling through a portal swaps rooms in place — clear stale state.
   useEffect(() => {
     setSelected(null)
     setHeld(null)
     setGrabbed(null)
+    setFindTarget(null)
+    setFindOpen(false)
+    setDropChoice(null)
     grabbedRef.current = null
     camSaveRef.current = null
+    autoPortalRef.current = null
   }, [room.id])
 
   // Build the scene once data is in.
@@ -177,8 +244,24 @@ export function WalkScene({
     if (!host) return
 
     const objectUrls: string[] = []
-    const refs = buildScene(host, room, fixtures, boxes, items ?? [], objectUrls)
+    const refs = buildScene(
+      host,
+      room,
+      fixtures,
+      boxes,
+      items ?? [],
+      looseItems ?? [],
+      decorModels,
+      objectUrls,
+    )
     sceneRef.current = refs
+
+    // Keep the locate beacon alive across data-driven rebuilds.
+    const ft = findTargetRef.current
+    if (ft) {
+      refs.beacon.position.set(ft.x, 0, ft.z)
+      refs.beacon.visible = true
+    }
 
     // Restore the camera after a data-driven rebuild, else use mode defaults.
     const saved = camSaveRef.current
@@ -254,6 +337,55 @@ export function WalkScene({
           }
         }
 
+        // Walk-up travel: stepping close to a door/stairs pops the travel chip.
+        if (modeRef.current === 'walk' && !grabbedRef.current) {
+          const r = Math.max(s.W, s.H) * 0.12
+          let near: (typeof s.portals)[number] | null = null
+          for (const p of s.portals) {
+            const dx = s.camera.position.x - p.x
+            const dz = s.camera.position.z - p.z
+            if (dx * dx + dz * dz < r * r) {
+              near = p
+              break
+            }
+          }
+          if (near && autoPortalRef.current !== near.key) {
+            autoPortalRef.current = near.key
+            setSelected(near.sel)
+          } else if (!near && autoPortalRef.current) {
+            autoPortalRef.current = null
+            const cur = selectedRef.current
+            if (cur && (cur.kind === 'portal' || cur.kind === 'exit')) setSelected(null)
+          }
+        }
+
+        // Locate HUD: live distance + turn direction toward the beacon.
+        const ft2 = findTargetRef.current
+        const hud = findHudRef.current
+        if (ft2 && hud) {
+          const dx = ft2.x - s.camera.position.x
+          const dz = ft2.z - s.camera.position.z
+          const dist = Math.hypot(dx, dz)
+          const targetYaw = Math.atan2(-dx, -dz)
+          let diff = targetYaw - yawRef.current
+          while (diff > Math.PI) diff -= Math.PI * 2
+          while (diff < -Math.PI) diff += Math.PI * 2
+          const arrow =
+            modeRef.current === 'orbit'
+              ? '📍'
+              : Math.abs(diff) < 0.35
+                ? '⬆️'
+                : diff > 0
+                  ? '⬅️ turn left'
+                  : '➡️ turn right'
+          const meters = ((dist / Math.max(s.W, s.H)) * 8).toFixed(1)
+          hud.textContent =
+            dist < Math.max(s.W, s.H) * 0.09
+              ? `🎯 RIGHT HERE — ${ft2.label} (${ft2.hint})`
+              : `🔎 ${ft2.label} · ${ft2.hint} · ~${meters} m ${arrow}`
+        }
+
+        s.beaconUpdate(now / 1000)
         s.dressing.update(dt)
         s.renderer.render(s.scene, s.camera)
       }
@@ -287,7 +419,7 @@ export function WalkScene({
       for (const url of objectUrls) URL.revokeObjectURL(url)
       sceneRef.current = null
     }
-  }, [room, fixtures, boxes, items])
+  }, [room, fixtures, boxes, items, looseItems, decorModels])
 
   // Look-around + tap handling. React props (not effects) so the listeners
   // exist whenever the canvas does — the page initially renders a loader,
@@ -338,7 +470,7 @@ export function WalkScene({
       let obj: THREE.Object3D | null = hit.object
       while (obj) {
         const u = obj.userData
-        if (u.itemId && onMoveItem) {
+        if (u.itemId && (onMoveItem || onPlaceItem)) {
           found = { kind: 'item', id: u.itemId, label: u.label, boxId: u.boxId }
           break
         }
@@ -353,6 +485,10 @@ export function WalkScene({
             label: u.label,
             portalKind: u.portalKind,
           }
+          break
+        }
+        if (u.exitOutside && onExitOutside) {
+          found = { kind: 'exit', label: u.label, portalKind: u.portalKind }
           break
         }
         if (u.fixtureId && onMoveFixture) {
@@ -462,6 +598,130 @@ export function WalkScene({
     await onMoveItem?.(h.id, boxId)
   }
 
+  /* ------------------------------ item finder ------------------------------ */
+
+  const startFind = (it: Item) => {
+    const s = sceneRef.current
+    if (!s) return
+    let info: FindTargetInfo | null = null
+    const loose = s.loosePos.get(it.id)
+    if (loose) {
+      const fx = it.surfaceFixtureId
+        ? fixtures.find((f) => f.id === it.surfaceFixtureId)
+        : undefined
+      const hint =
+        it.surface === 'under' && fx
+          ? `under the ${fx.name}`
+          : it.surface === 'on' && fx
+            ? `on the ${fx.name}`
+            : 'on the floor'
+      info = { x: loose.x, z: loose.z, label: it.name, hint }
+    } else {
+      const box = boxes.find((b) => b.id === it.boxId)
+      const bp = box ? s.boxPos.get(box.id) : undefined
+      if (box && bp) info = { x: bp.x, z: bp.z, label: it.name, hint: `in ${box.label}` }
+    }
+    if (!info) return
+    setFindTarget(info)
+    s.beacon.position.set(info.x, 0, info.z)
+    s.beacon.visible = true
+    setFindOpen(false)
+    setFindQuery('')
+  }
+
+  const stopFind = () => {
+    setFindTarget(null)
+    const s = sceneRef.current
+    if (s) s.beacon.visible = false
+  }
+
+  // Deep link (?find=item): light the beacon as soon as the scene exists.
+  const consumedFindRef = useRef(false)
+  useEffect(() => {
+    if (!initialFindId || consumedFindRef.current) return
+    const all = [...(items ?? []), ...(looseItems ?? [])]
+    const target = all.find((i) => i.id === initialFindId)
+    if (!target) return
+    const t = setTimeout(() => {
+      consumedFindRef.current = true
+      startFind(target)
+    }, 250)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialFindId, items, looseItems])
+
+  /* --------------------------- loose item dropping -------------------------- */
+
+  const finishDrop = async (p: LoosePlacement) => {
+    if (!held) return
+    const h = held
+    setHeld(null)
+    setDropChoice(null)
+    setSelected(null)
+    await onPlaceItem?.(h.id, p)
+  }
+
+  const dropHeld = () => {
+    const s = sceneRef.current
+    if (!held || !s) return
+    // Aim slightly below screen center, along the camera's view.
+    const ray = new THREE.Raycaster()
+    ray.setFromCamera(new THREE.Vector2(0, -0.2), s.camera)
+    const hits = ray.intersectObjects([...s.tappables, s.floorMesh], true)
+    let fixtureId: string | undefined
+    let point: THREE.Vector3 | null = null
+    for (const h of hits) {
+      let o: THREE.Object3D | null = h.object
+      let fid: string | undefined
+      while (o) {
+        if (o.userData.fixtureId) {
+          fid = o.userData.fixtureId as string
+          break
+        }
+        o = o.parent
+      }
+      if (fid) {
+        fixtureId = fid
+        point = h.point
+        break
+      }
+      if (h.object === s.floorMesh) {
+        point = h.point
+        break
+      }
+    }
+    if (!point) point = s.camera.position.clone()
+    const nx = Math.min(0.98, Math.max(0.02, point.x / s.W))
+    const ny = Math.min(0.98, Math.max(0.02, point.z / s.H))
+    if (fixtureId) {
+      const fx = fixtures.find((f) => f.id === fixtureId)
+      if (fx && UNDERABLE.has(fx.kind)) {
+        setDropChoice({ x: nx, y: ny, fixtureId, fixtureName: fx.name })
+        return
+      }
+      void finishDrop({ x: nx, y: ny, surface: 'on', fixtureId })
+      return
+    }
+    void finishDrop({ x: nx, y: ny, surface: 'floor' })
+  }
+
+  // Searchable list for the finder overlay (everything in this room).
+  const findables = (() => {
+    const seen = new Set<string>()
+    const all: Item[] = []
+    for (const it of [...(looseItems ?? []), ...(items ?? [])]) {
+      if (seen.has(it.id)) continue
+      if (it.status != null && it.status !== 'owned') continue
+      seen.add(it.id)
+      all.push(it)
+    }
+    const q = findQuery.trim().toLowerCase()
+    return all
+      .filter((it) => !q || it.name.toLowerCase().includes(q))
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .slice(0, 60)
+  })()
+
   return (
     <div className="fixed inset-0 z-50 bg-slate-900">
       <div
@@ -486,6 +746,15 @@ export function WalkScene({
           {title ?? room.name}
         </span>
         <div className="pointer-events-auto flex gap-1 rounded-full bg-slate-900/70 p-1 backdrop-blur">
+          {(items || looseItems) && (
+            <button
+              type="button"
+              onClick={() => setFindOpen(true)}
+              className="rounded-full px-2.5 py-1 text-sm text-white/80"
+            >
+              🔎
+            </button>
+          )}
           {(
             [
               ['orbit', '🛰️'],
@@ -507,10 +776,60 @@ export function WalkScene({
       </div>
 
       {/* Hint / holding banner */}
-      {held ? (
+      {held && dropChoice ? (
+        <div className="pointer-events-none absolute inset-x-0 top-16 flex justify-center px-4">
+          <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded-2xl bg-slate-900/90 px-3 py-2 text-xs font-bold text-white shadow-lg">
+            Place {held.label} where?
+            <button
+              type="button"
+              onClick={() =>
+                void finishDrop({
+                  x: dropChoice.x,
+                  y: dropChoice.y,
+                  surface: 'on',
+                  fixtureId: dropChoice.fixtureId,
+                })
+              }
+              className="rounded-full bg-emerald-500 px-3 py-1"
+            >
+              🔝 On the {dropChoice.fixtureName}
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                void finishDrop({
+                  x: dropChoice.x,
+                  y: dropChoice.y,
+                  surface: 'under',
+                  fixtureId: dropChoice.fixtureId,
+                })
+              }
+              className="rounded-full bg-indigo-500 px-3 py-1"
+            >
+              ⬇️ Under it
+            </button>
+            <button
+              type="button"
+              onClick={() => setDropChoice(null)}
+              className="rounded-full bg-white/20 px-2 py-1"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      ) : held ? (
         <div className="pointer-events-none absolute inset-x-0 top-16 flex justify-center">
           <div className="pointer-events-auto flex items-center gap-2 rounded-full bg-amber-500/95 py-1.5 pl-4 pr-2 text-xs font-bold text-white shadow-lg">
-            ✋ Holding {held.label} — tap a container to stash it
+            ✋ {held.label} — stash in a container, or
+            {onPlaceItem && (
+              <button
+                type="button"
+                onClick={dropHeld}
+                className="rounded-full bg-white px-2.5 py-0.5 text-amber-600"
+              >
+                ⬇ Put down here
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setHeld(null)}
@@ -548,6 +867,86 @@ export function WalkScene({
         </p>
       )}
 
+      {/* Locate HUD: live distance + direction to the beacon. */}
+      {findTarget && (
+        <div className="pointer-events-none absolute inset-x-0 top-24 flex justify-center px-4">
+          <div className="pointer-events-auto flex items-center gap-2 rounded-full bg-emerald-600/95 py-1.5 pl-4 pr-2 text-xs font-bold text-white shadow-lg">
+            <span ref={findHudRef} className="max-w-[62vw] truncate">
+              🔎 {findTarget.label}…
+            </span>
+            <button
+              type="button"
+              onClick={stopFind}
+              className="rounded-full bg-white/20 px-2 py-0.5"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Item finder overlay */}
+      {findOpen && (
+        <div className="absolute inset-0 z-10 flex flex-col bg-slate-950/85 backdrop-blur-sm">
+          <div className="flex items-center gap-2 p-4 pt-[max(1rem,env(safe-area-inset-top))]">
+            <input
+              autoFocus
+              type="search"
+              value={findQuery}
+              onChange={(e) => setFindQuery(e.target.value)}
+              placeholder="Find an item in this room…"
+              className="flex-1 rounded-2xl border border-white/20 bg-white/10 px-4 py-3 text-sm text-white placeholder-white/40 outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => setFindOpen(false)}
+              className="rounded-full bg-white/10 px-3 py-2 text-sm font-bold text-white"
+            >
+              ✕
+            </button>
+          </div>
+          <div className="no-scrollbar flex-1 overflow-y-auto px-4 pb-8">
+            {findables.length === 0 ? (
+              <p className="pt-10 text-center text-sm text-white/50">
+                Nothing here matches. Items must be in this room's containers
+                or placed loose in it.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                {findables.map((it) => {
+                  const box = it.boxId ? boxes.find((b) => b.id === it.boxId) : undefined
+                  const where = it.roomId
+                    ? it.surface === 'under'
+                      ? '⬇️ under furniture'
+                      : it.surface === 'on'
+                        ? '🔝 on furniture'
+                        : '🟢 on the floor'
+                    : box
+                      ? `📦 in ${box.label}`
+                      : 'somewhere here'
+                  return (
+                    <button
+                      key={it.id}
+                      type="button"
+                      onClick={() => startFind(it)}
+                      className="flex items-center justify-between rounded-xl bg-white/10 px-4 py-3 text-left active:bg-white/20"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-semibold text-white">
+                          {it.name}
+                        </span>
+                        <span className="block text-xs text-white/50">{where}</span>
+                      </span>
+                      <span className="text-lg">🎯</span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Joystick */}
       {mode === 'walk' && (
         <div
@@ -575,6 +974,7 @@ export function WalkScene({
               {selected.kind === 'fixture' && `🛋️ ${selected.label}`}
               {selected.kind === 'portal' &&
                 `${selected.portalKind === 'stairs' ? '🪜' : '🚪'} ${selected.label}`}
+              {selected.kind === 'exit' && `🚪 ${selected.label}`}
             </span>
 
             {selected.kind === 'item' && !held && (
@@ -655,6 +1055,15 @@ export function WalkScene({
                 Travel →
               </button>
             )}
+            {selected.kind === 'exit' && onExitOutside && (
+              <button
+                type="button"
+                onClick={onExitOutside}
+                className="rounded-full bg-emerald-500 px-3 py-1 text-xs font-bold"
+              >
+                🏝️ Go outside
+              </button>
+            )}
 
             <button
               type="button"
@@ -674,7 +1083,9 @@ export function WalkScene({
 export function RoomWalkPage() {
   const { roomId } = useParams()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const { isPro, openPaywall } = usePro()
+  const findId = searchParams.get('find') ?? undefined
 
   const room = useLiveQuery(() => (roomId ? roomsRepo.get(roomId) : undefined), [roomId])
   const boxes = useLiveQuery(
@@ -692,6 +1103,18 @@ export function RoomWalkPage() {
     const ids = roomBoxes.map((b) => b.id)
     return ids.length > 0 ? db.items.where('boxId').anyOf(ids).toArray() : []
   }, [roomId])
+  // Items placed loose in this room (floor / on furniture / underneath).
+  const looseItems = useLiveQuery(
+    () => (roomId ? db.items.where('roomId').equals(roomId).toArray() : []),
+    [roomId],
+  )
+  // Ready decor models (fixture skins).
+  const decorModels = useLiveQuery(async () => {
+    const ready = await db.decor.where('stage').equals('ready').toArray()
+    const map = new Map<string, Blob>()
+    for (const d of ready) if (d.model3d) map.set(d.id, d.model3d)
+    return map
+  }, [])
 
   useEffect(() => {
     if (!isPro) {
@@ -701,7 +1124,9 @@ export function RoomWalkPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPro])
 
-  if (!room || !boxes || !fixtures || !items || !isPro) return <PageLoader />
+  if (!room || !boxes || !fixtures || !items || !looseItems || !isPro) {
+    return <PageLoader />
+  }
 
   return (
     <WalkScene
@@ -709,12 +1134,39 @@ export function RoomWalkPage() {
       fixtures={fixtures}
       boxes={boxes}
       items={items}
+      looseItems={looseItems}
+      decorModels={decorModels}
+      initialFindId={findId}
       onBack={() => navigate(-1)}
       onOpenBox={(id) => navigate(`/containers/${id}`)}
       onTravel={(id) => navigate(`/rooms/${id}/walk`, { replace: true })}
+      onExitOutside={
+        room.buildingId
+          ? () => navigate(`/buildings/${room.buildingId}/world`, { replace: true })
+          : undefined
+      }
       onMoveItem={async (itemId, toBoxId) => {
-        // The provenance hook logs the 'moved' event automatically.
-        await itemsRepo.update(itemId, { boxId: toBoxId })
+        // The provenance hook logs the 'moved' event automatically; stashing
+        // also clears any loose placement.
+        await itemsRepo.update(itemId, {
+          boxId: toBoxId,
+          roomId: undefined,
+          posX: undefined,
+          posY: undefined,
+          surface: undefined,
+          surfaceFixtureId: undefined,
+        })
+      }}
+      onPlaceItem={async (itemId, p) => {
+        if (!roomId) return
+        await itemsRepo.update(itemId, {
+          boxId: '',
+          roomId,
+          posX: p.x,
+          posY: p.y,
+          surface: p.surface,
+          surfaceFixtureId: p.fixtureId,
+        })
       }}
       onMoveFixture={async (fixtureId, x, y) => {
         await fixturesRepo.update(fixtureId, { x, y })
@@ -812,6 +1264,8 @@ function buildScene(
   fixtures: Fixture[],
   boxes: Box[],
   items: Item[],
+  looseItems: Item[],
+  decorModels: Map<string, Blob> | undefined,
   objectUrls: string[],
 ): SceneRefs {
   const W = room.mapWidth
@@ -906,6 +1360,9 @@ function buildScene(
   const colliders: Collider[] = []
   const fixtureObjs = new Map<string, THREE.Object3D[]>()
   const boxObjs = new Map<string, THREE.Object3D[]>()
+  const portals: SceneRefs['portals'] = []
+  const boxPos = new Map<string, { x: number; z: number }>()
+  const loosePos = new Map<string, { x: number; z: number }>()
   const track = (map: Map<string, THREE.Object3D[]>, id: string, obj: THREE.Object3D) => {
     ;(map.get(id) ?? map.set(id, []).get(id)!).push(obj)
   }
@@ -961,14 +1418,57 @@ function buildScene(
     const fw = f.w * W
     const fh = f.h * H
     const fH3 = wallH * (KIND_HEIGHT[f.kind] ?? 0.35)
-    const portal = (f.kind === 'stairs' || f.kind === 'door') && f.linkRoomId
+    // Doors & stairs are ALWAYS portals: linked ones travel to their room,
+    // unlinked ones lead outside (back to the world island).
+    const isPortalKind = f.kind === 'stairs' || f.kind === 'door'
+    const portal = isPortalKind && f.linkRoomId
     const userData: Record<string, unknown> = portal
       ? { linkRoomId: f.linkRoomId, label: f.name, portalKind: f.kind }
-      : { fixtureId: f.id, label: f.name }
+      : isPortalKind
+        ? { exitOutside: true, label: f.name || 'Door', portalKind: f.kind }
+        : { fixtureId: f.id, label: f.name }
     const rotY = (-f.rotation * Math.PI) / 180
+
+    if (isPortalKind) {
+      portals.push({
+        key: f.id,
+        x: f.x * W,
+        z: f.y * H,
+        sel: portal
+          ? { kind: 'portal', roomId: f.linkRoomId!, label: f.name, portalKind: f.kind }
+          : { kind: 'exit', label: f.name || 'Door', portalKind: f.kind },
+      })
+    }
 
     if (!NO_COLLIDE.has(f.kind)) {
       colliders.push({ id: f.id, cx: f.x * W, cz: f.y * H, hw: fw / 2, hd: fh / 2, rotY })
+    }
+
+    // Equipped decor skin beats the scan model beats the plain box.
+    const skinBlob = f.skinDecorId ? decorModels?.get(f.skinDecorId) : undefined
+    if (skinBlob) {
+      const url = URL.createObjectURL(skinBlob)
+      objectUrls.push(url)
+      const holder = new THREE.Group()
+      holder.userData = userData
+      holder.position.set(f.x * W, 0, f.y * H)
+      holder.rotation.y = rotY
+      scene.add(holder)
+      tappables.push(holder)
+      track(fixtureObjs, f.id, holder)
+      loader.load(url, (gltf) => {
+        const obj = gltf.scene
+        const bbox = new THREE.Box3().setFromObject(obj)
+        const dims = bbox.getSize(new THREE.Vector3())
+        const target = Math.max(fw, fh, fH3)
+        const scale =
+          (target / Math.max(dims.x, dims.y, dims.z, 1e-6)) * (f.model3dScale ?? 1)
+        obj.scale.setScalar(scale)
+        const center = bbox.getCenter(new THREE.Vector3())
+        obj.position.set(-center.x * scale, -bbox.min.y * scale, -center.z * scale)
+        holder.add(obj)
+      })
+      continue
     }
 
     if (f.model3d) {
@@ -1036,6 +1536,7 @@ function buildScene(
     const pz = b.y * H
     let topY = size * 0.9 // where items stack; raised for GLB models
 
+    boxPos.set(b.id, { x: px, z: pz })
     colliders.push({ id: b.id, cx: px, cz: pz, hw: size * 0.7, hd: size * 0.7, rotY: 0 })
 
     if (b.model3d) {
@@ -1134,6 +1635,93 @@ function buildScene(
     }
   }
 
+  // Loose items: placed directly in the world — on the floor, on top of
+  // furniture, or tucked underneath it. Photo/cutout billboard or color cube.
+  const fixtureById = new Map(fixtures.map((f) => [f.id, f]))
+  for (const it of looseItems) {
+    if (it.posX == null || it.posY == null) continue
+    if (it.status != null && it.status !== 'owned') continue
+    const px = it.posX * W
+    const pz = it.posY * H
+    loosePos.set(it.id, { x: px, z: pz })
+    const iSize = S * 0.028
+    const fx = it.surfaceFixtureId ? fixtureById.get(it.surfaceFixtureId) : undefined
+    let baseY = iSize * 0.55 // floor
+    if (it.surface === 'on' && fx) {
+      baseY = wallH * (KIND_HEIGHT[fx.kind] ?? 0.35) + iSize * 0.55
+    } else if (it.surface === 'under') {
+      baseY = iSize * 0.4
+    }
+    const userData = { itemId: it.id, label: it.name, boxId: '' }
+
+    const photoBlob = it.modelIcon ?? it.photo
+    if (photoBlob) {
+      const url = URL.createObjectURL(photoBlob)
+      objectUrls.push(url)
+      const mat = new THREE.SpriteMaterial({ map: texLoader.load(url), transparent: true })
+      if (it.surface === 'under') mat.color = new THREE.Color(0x9aa3b2) // shaded
+      const sprite = new THREE.Sprite(mat)
+      sprite.scale.set(iSize * 1.7, iSize * 1.7, 1)
+      sprite.position.set(px, baseY + iSize * 0.4, pz)
+      sprite.userData = userData
+      scene.add(sprite)
+      tappables.push(sprite)
+    } else {
+      const mini = new THREE.Mesh(
+        new THREE.BoxGeometry(iSize, iSize, iSize),
+        new THREE.MeshLambertMaterial({
+          color: hashColor(it.name),
+          ...(it.surface === 'under' ? { transparent: true, opacity: 0.8 } : {}),
+        }),
+      )
+      mini.position.set(px, baseY, pz)
+      mini.userData = userData
+      scene.add(mini)
+      tappables.push(mini)
+    }
+  }
+
+  // Locate beacon: a glowing pillar + floor ring, hidden until needed.
+  const beacon = new THREE.Group()
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: 0xfbbf24,
+    transparent: true,
+    opacity: 0.4,
+    depthWrite: false,
+  })
+  const beam = new THREE.Mesh(
+    new THREE.CylinderGeometry(S * 0.014, S * 0.02, wallH * 1.5, 16, 1, true),
+    beamMat,
+  )
+  beam.position.y = wallH * 0.75
+  beacon.add(beam)
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: 0xfbbf24,
+    transparent: true,
+    opacity: 0.65,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  })
+  const ring = new THREE.Mesh(new THREE.RingGeometry(S * 0.03, S * 0.045, 32), ringMat)
+  ring.rotation.x = -Math.PI / 2
+  ring.position.y = 0.004 * S
+  beacon.add(ring)
+  const pinSprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: emojiSprite('📍', emojiCache), transparent: true }),
+  )
+  pinSprite.scale.set(S * 0.07, S * 0.07, 1)
+  pinSprite.position.y = wallH * 1.55
+  beacon.add(pinSprite)
+  beacon.visible = false
+  scene.add(beacon)
+  const beaconUpdate = (t: number) => {
+    if (!beacon.visible) return
+    const pulse = 1 + Math.sin(t * 4) * 0.18
+    ring.scale.setScalar(pulse)
+    beamMat.opacity = 0.3 + (Math.sin(t * 4) + 1) * 0.12
+    pinSprite.position.y = wallH * (1.5 + Math.sin(t * 2.4) * 0.06)
+  }
+
   // Renderer + camera.
   const renderer = new THREE.WebGLRenderer({ antialias: true })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
@@ -1182,5 +1770,11 @@ function buildScene(
     W,
     H,
     dressing,
+    portals,
+    boxPos,
+    loosePos,
+    floorMesh,
+    beacon,
+    beaconUpdate,
   }
 }

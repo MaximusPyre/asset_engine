@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import type { Box, Fixture, Room, RoomAnchor } from '@/types'
+import type { Box, Fixture, Item, Room, RoomAnchor } from '@/types'
 import { cn } from '@/lib/cn'
 import { containerEmoji } from '@/features/containers/containerTypes'
 import { useWallet } from '@/features/game/wallet'
@@ -23,6 +23,8 @@ interface FloorPlanEditorProps {
   room: Room
   boxes: Box[]
   fixtures: Fixture[]
+  /** Items placed loose in the room — shown as small read-only markers. */
+  looseItems?: Item[]
   /** Box currently awaiting placement; a tap on the map sets its position. */
   placingBoxId: string | null
   /** Box to emphasise with a pulse and auto-focus (locate flow). */
@@ -54,6 +56,7 @@ export function FloorPlanEditor({
   room,
   boxes,
   fixtures,
+  looseItems = [],
   placingBoxId,
   highlightBoxId,
   decorating = false,
@@ -830,6 +833,43 @@ export function FloorPlanEditor({
 
             {/* Stationary fixtures (furniture layer) */}
             {fixtures.map(renderFixture)}
+
+            {/* Loose items placed out in the room (read-only markers) */}
+            {looseItems.map((it) => {
+              if (it.posX == null || it.posY == null) return null
+              const r = unit * 0.022
+              return (
+                <g
+                  key={it.id}
+                  transform={`translate(${it.posX * W}, ${it.posY * H})`}
+                  style={{ pointerEvents: 'none' }}
+                  opacity={it.surface === 'under' ? 0.55 : 1}
+                >
+                  <circle r={r} fill="#ffffff" stroke="#f59e0b" strokeWidth={r * 0.22} />
+                  <text
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fontSize={r * 1.15}
+                    style={{ userSelect: 'none' }}
+                  >
+                    🧺
+                  </text>
+                  <text
+                    y={r * 1.85}
+                    textAnchor="middle"
+                    fontSize={r * 0.8}
+                    fontWeight={700}
+                    fill="#92400e"
+                    stroke="#ffffff"
+                    strokeWidth={r * 0.2}
+                    paintOrder="stroke"
+                    style={{ userSelect: 'none' }}
+                  >
+                    {it.name.slice(0, 12)}
+                  </text>
+                </g>
+              )
+            })}
 
             {/* Origin points (guided-find anchors) */}
             {anchors.map((a) => {

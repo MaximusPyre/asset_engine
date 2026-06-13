@@ -59,6 +59,19 @@ export function receiptImportDiamondCost(pro: boolean = isProActive()): number {
   return pro ? RECEIPT_IMPORT_COST_PRO : RECEIPT_IMPORT_COST_BASE
 }
 
+/**
+ * Decor Packs: 3 unique AI-generated cosmetic models per pack (Meshy
+ * text-to-3D, preview + texture refine ≈ 15 credits ≈ $0.30 each → ~$0.90
+ * per pack). 30 💎 sells for ~$0.96–1.50 depending on pack rate, so every
+ * pull clears cost; the Pro price still does at typical rates.
+ */
+export const DECOR_PACK_COST_BASE = 30
+export const DECOR_PACK_COST_PRO = 24
+
+export function decorPackDiamondCost(pro: boolean = isProActive()): number {
+  return pro ? DECOR_PACK_COST_PRO : DECOR_PACK_COST_BASE
+}
+
 /** AI appraisal: items covered per diamond. */
 export const APPRAISE_ITEMS_PER_DIAMOND_BASE = 20
 export const APPRAISE_ITEMS_PER_DIAMOND_PRO = 40

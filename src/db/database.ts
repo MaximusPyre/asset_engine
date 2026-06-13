@@ -3,6 +3,7 @@ import type {
   ArrivalEvent,
   Container,
   Building,
+  DecorItem,
   Fixture,
   Item,
   Room,
@@ -26,6 +27,8 @@ export class ManticoreDatabase extends Dexie {
   tags!: EntityTable<Tag, 'id'>
   /** Stationary structures (furniture, appliances) placed on room maps. */
   fixtures!: EntityTable<Fixture, 'id'>
+  /** Digital-only cosmetic decor from gacha packs (AI-generated models). */
+  decor!: EntityTable<DecorItem, 'id'>
 
   constructor() {
     super('manticore-asset-engine')
@@ -107,6 +110,19 @@ export class ManticoreDatabase extends Dexie {
       arrivalEvents: 'id, buildingId, triggeredAt',
       tags: 'id, &code, targetType, targetId, status, createdAt',
       fixtures: 'id, roomId, kind, createdAt',
+    })
+
+    // v7: loose item placement (items can live in a room, outside any
+    // container) + the digital-only decor collection from gacha packs.
+    this.version(7).stores({
+      rooms: 'id, name, buildingId, createdAt',
+      boxes: 'id, code, label, roomId, parentId, parentType, containerType, status, createdAt',
+      items: 'id, boxId, roomId, name, createdAt',
+      buildings: 'id, name, createdAt',
+      arrivalEvents: 'id, buildingId, triggeredAt',
+      tags: 'id, &code, targetType, targetId, status, createdAt',
+      fixtures: 'id, roomId, kind, createdAt',
+      decor: 'id, kind, rarity, packId, stage, createdAt',
     })
   }
 }

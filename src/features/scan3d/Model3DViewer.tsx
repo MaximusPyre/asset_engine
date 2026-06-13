@@ -35,7 +35,7 @@ function ensureModelViewer(): Promise<unknown> {
   return loaderPromise
 }
 
-export function Model3DViewer({ glb }: { glb: Blob }) {
+export function Model3DViewer({ glb, compact = false }: { glb: Blob; compact?: boolean }) {
   const url = useObjectUrl(glb)
   const [ready, setReady] = useState(false)
 
@@ -50,6 +50,23 @@ export function Model3DViewer({ glb }: { glb: Blob }) {
   }, [])
 
   if (!url) return null
+
+  if (compact) {
+    // Bare viewer that fills its parent (pack reveal cards, thumbnails).
+    return ready ? (
+      <model-viewer
+        src={url}
+        alt="3D model"
+        auto-rotate
+        auto-rotate-delay={300}
+        rotation-per-second="30deg"
+        shadow-intensity="0.6"
+        style={{ width: '100%', height: '100%', display: 'block' }}
+      />
+    ) : (
+      <div className="flex h-full w-full items-center justify-center text-xl">⏳</div>
+    )
+  }
 
   return (
     <div className="relative overflow-hidden rounded-2xl bg-gradient-to-b from-slate-100 to-slate-200">

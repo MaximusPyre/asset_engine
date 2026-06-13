@@ -107,8 +107,18 @@ export function ItemsListPage() {
               <GlobalItemTile
                 key={item.id}
                 item={item}
-                path={formatLocationPath(resolveItemPath(item.boxId, maps), ' › ')}
-                onClick={() => navigate(`/containers/${item.boxId}?item=${item.id}`)}
+                path={
+                  item.roomId
+                    ? `${rooms?.find((r) => r.id === item.roomId)?.name ?? 'Room'} · loose`
+                    : formatLocationPath(resolveItemPath(item.boxId, maps), ' › ')
+                }
+                onClick={() =>
+                  item.boxId
+                    ? navigate(`/containers/${item.boxId}?item=${item.id}`)
+                    : item.roomId
+                      ? navigate(`/rooms/${item.roomId}/walk?find=${item.id}`)
+                      : undefined
+                }
               />
             ))}
           </div>

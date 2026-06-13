@@ -3,6 +3,7 @@ import type {
   ArrivalEvent,
   Container,
   Building,
+  DecorItem,
   Fixture,
   Item,
   Room,
@@ -23,7 +24,7 @@ import {
  * so the single JSON file IS the complete archive. Only the game wallet
  * (coins/diamonds) stays out: purchases are anchored to Google Play.
  */
-const BACKUP_VERSION = 6
+const BACKUP_VERSION = 7
 const APP_TAG = 'manticore-asset-engine'
 
 /** Item blobs (photo, receipt, 3D scan) as base64 data URLs. */
@@ -54,6 +55,9 @@ type SerializedFixture = Omit<Fixture, 'model3d' | 'icon'> & {
   icon?: string
 }
 
+/** Gacha decor (paid AI cosmetics — definitely worth backing up). */
+type SerializedDecor = Omit<DecorItem, 'model3d'> & { model3d?: string }
+
 interface BackupFile {
   app: string
   version: number
@@ -69,6 +73,8 @@ interface BackupFile {
   tags?: Tag[]
   /** GPS arrival history (location provenance); absent before v6. */
   arrivalEvents?: ArrivalEvent[]
+  /** Gacha decor collection; absent before v7. */
+  decor?: SerializedDecor[]
 }
 
 /** Apply defaults so backups written before v1.3 still restore. */
@@ -113,7 +119,7 @@ export async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
 
 /** Build a complete, photo-inclusive backup as a downloadable JSON blob. */
 export async function createBackup(): Promise<Blob> {
-  const [buildings, rooms, boxes, items, fixtures, tags, arrivalEvents] =
+  const [buildings, rooms, boxes, items, fixtures, tags, arrivalEvents, decor] =
     await Promise.all([
       db.buildings.toArray(),
       db.rooms.toArray(),
@@ -122,6 +128,7 @@ export async function createBackup(): Promise<Blob> {
       db.fixtures.toArray(),
       db.tags.toArray(),
       db.arrivalEvents.toArray(),
+      db.decor.toArray(),
     ])
 
   const serializedItems: SerializedItem[] = await Promise.all(
@@ -161,6 +168,13 @@ export async function createBackup(): Promise<Blob> {
     })),
   )
 
+  const serializedDecor: SerializedDecor[] = await Promise.all(
+    decor.map(async ({ model3d, ...rest }) => ({
+      ...rest,
+      model3d: model3d ? await blobToDataUrl(model3d) : undefined,
+    })),
+  )
+
   const backup: BackupFile = {
     app: APP_TAG,
     version: BACKUP_VERSION,
@@ -178,6 +192,7 @@ export async function createBackup(): Promise<Blob> {
     fixtures: serializedFixtures,
     tags,
     arrivalEvents,
+    decor: serializedDecor,
   }
 
   return new Blob([JSON.stringify(backup)], { type: 'application/json' })
@@ -261,10 +276,26 @@ export async function restoreBackup(file: File): Promise<RestoreResult> {
   )
   const tags = (parsed.tags ?? []) as Tag[]
   const arrivalEvents = (parsed.arrivalEvents ?? []) as ArrivalEvent[]
+  const decor: DecorItem[] = await Promise.all(
+    ((parsed.decor ?? []) as SerializedDecor[]).map(async ({ model3d, ...rest }) => ({
+      ...rest,
+      model3d:
+        typeof model3d === 'string' ? await dataUrlToBlob(model3d) : undefined,
+    })),
+  )
 
   await db.transaction(
     'rw',
-    [db.buildings, db.rooms, db.boxes, db.items, db.fixtures, db.tags, db.arrivalEvents],
+    [
+      db.buildings,
+      db.rooms,
+      db.boxes,
+      db.items,
+      db.fixtures,
+      db.tags,
+      db.arrivalEvents,
+      db.decor,
+    ],
     async () => {
       await Promise.all([
         db.buildings.clear(),
@@ -274,6 +305,7 @@ export async function restoreBackup(file: File): Promise<RestoreResult> {
         db.fixtures.clear(),
         db.tags.clear(),
         db.arrivalEvents.clear(),
+        db.decor.clear(),
       ])
       await Promise.all([
         db.buildings.bulkAdd(buildings),
@@ -283,6 +315,7 @@ export async function restoreBackup(file: File): Promise<RestoreResult> {
         db.fixtures.bulkAdd(fixtures),
         db.tags.bulkAdd(tags),
         db.arrivalEvents.bulkAdd(arrivalEvents),
+        db.decor.bulkAdd(decor),
       ])
     },
   )

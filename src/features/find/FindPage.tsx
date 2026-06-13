@@ -158,8 +158,15 @@ export function FindPage() {
                     item={item}
                     maps={maps}
                     fixturesByRoom={fixturesByRoom}
-                    onClick={() => navigate(`/containers/${item.boxId}`)}
-                    onGuide={() => navigate(`/locate/${item.boxId}`)}
+                    onClick={() =>
+                      item.boxId
+                        ? navigate(`/containers/${item.boxId}?item=${item.id}`)
+                        : item.roomId
+                          ? navigate(`/rooms/${item.roomId}`)
+                          : undefined
+                    }
+                    onGuide={item.boxId ? () => navigate(`/locate/${item.boxId}`) : undefined}
+                    onWalk={(roomId) => navigate(`/rooms/${roomId}/walk?find=${item.id}`)}
                   />
                 ))}
               </Card>
@@ -203,17 +210,29 @@ function ItemResultRow({
   fixturesByRoom,
   onClick,
   onGuide,
+  onWalk,
 }: {
   item: Item
   maps: LocationMaps
   fixturesByRoom: Map<Id, Fixture[]>
   onClick: () => void
   onGuide?: () => void
+  /** Open the room walkthrough with this item beaconed. */
+  onWalk?: (roomId: string) => void
 }) {
-  const url = useObjectUrl(item.photo)
-  const path = formatLocationPath(resolveItemPath(item.boxId, maps))
-  const hint = spatialHint(item.boxId, maps, fixturesByRoom)
+  const url = useObjectUrl(item.modelIcon ?? item.photo)
+  const looseRoom = item.roomId ? maps.rooms.get(item.roomId) : undefined
+  const path = looseRoom
+    ? `${looseRoom.name} · placed ${
+        item.surface === 'under' ? 'under furniture' : item.surface === 'on' ? 'on furniture' : 'on the floor'
+      }`
+    : formatLocationPath(resolveItemPath(item.boxId, maps))
+  const hint = item.boxId ? spatialHint(item.boxId, maps, fixturesByRoom) : null
   const lineValue = (item.value ?? 0) * (item.quantity ?? 1)
+  // Which room would a 3D walkthrough open in?
+  const walkRoomId =
+    item.roomId ??
+    resolveItemPath(item.boxId, maps).find((n) => n.type === 'room')?.id
 
   return (
     <div className="flex w-full items-stretch">
@@ -262,6 +281,16 @@ function ItemResultRow({
         className="flex w-12 shrink-0 items-center justify-center border-l border-border text-xl transition-colors active:bg-brand-50"
       >
         🧭
+      </button>
+    )}
+    {walkRoomId && onWalk && (
+      <button
+        type="button"
+        onClick={() => onWalk(walkRoomId)}
+        aria-label="Show me in the 3D room"
+        className="flex w-12 shrink-0 items-center justify-center border-l border-border text-xl transition-colors active:bg-emerald-50"
+      >
+        🎯
       </button>
     )}
     </div>
@@ -427,8 +456,15 @@ function EmptyFind({
                 item={it}
                 maps={maps}
                 fixturesByRoom={new Map()}
-                onClick={() => navigate(`/containers/${it.boxId}`)}
-                onGuide={() => navigate(`/locate/${it.boxId}`)}
+                onClick={() =>
+                  it.boxId
+                    ? navigate(`/containers/${it.boxId}?item=${it.id}`)
+                    : it.roomId
+                      ? navigate(`/rooms/${it.roomId}`)
+                      : undefined
+                }
+                onGuide={it.boxId ? () => navigate(`/locate/${it.boxId}`) : undefined}
+                onWalk={(roomId) => navigate(`/rooms/${roomId}/walk?find=${it.id}`)}
               />
             ))}
           </Card>
