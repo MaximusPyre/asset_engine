@@ -39,6 +39,8 @@ export interface GardenPlant {
   plantedAt: number
   /** When set, render this owned decor piece's 3D model instead of a procedural plant. */
   decorId?: string
+  /** User-adjusted size multiplier (world map editor), default 1. */
+  scale?: number
 }
 
 export interface Building {

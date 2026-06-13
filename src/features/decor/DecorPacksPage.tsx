@@ -8,15 +8,9 @@ import { PageLoader } from '@/components/ui/Spinner'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { Model3DViewer } from '@/features/scan3d/Model3DViewer'
 import { MANTICORE_3D_ENDPOINT } from '@/features/scan3d/mesh3d'
-import { decorPackDiamondCost } from '@/features/game/economy'
+import { decorPackDiamondCost, type DecorPackSize } from '@/features/game/economy'
 import { useWallet, emitLoot } from '@/features/game/wallet'
-import {
-  PACK_SIZE,
-  PACK_THEMES,
-  RARITY_INFO,
-  buyDecorPack,
-  type PackTheme,
-} from './decorPacks'
+import { PACK_THEMES, RARITY_INFO, buyDecorPack, type PackTheme } from './decorPacks'
 import type { DecorItem } from '@/types'
 
 /**
@@ -28,7 +22,7 @@ export function DecorPacksPage() {
   const navigate = useNavigate()
   const wallet = useWallet()
   const decor = useLiveQuery(() => db.decor.orderBy('createdAt').reverse().toArray(), [])
-  const [busyTheme, setBusyTheme] = useState<PackTheme | null>(null)
+  const [busyBuy, setBusyBuy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [openingPack, setOpeningPack] = useState<string | null>(null)
   const [viewing, setViewing] = useState<DecorItem | null>(null)
@@ -56,20 +50,23 @@ export function DecorPacksPage() {
 
   if (!decor) return <PageLoader />
 
-  const cost = decorPackDiamondCost()
   const configured = MANTICORE_3D_ENDPOINT !== ''
 
-  const buy = async (theme: PackTheme) => {
+  const buy = async (theme: PackTheme, size: DecorPackSize) => {
     setError(null)
-    setBusyTheme(theme)
+    setBusyBuy(`${theme}:${size}`)
     try {
-      await buyDecorPack(theme)
-      emitLoot('✨ Pack purchased — forging your decor now!')
+      await buyDecorPack(theme, size)
+      emitLoot(
+        size === 1
+          ? '✨ Forging your decor now!'
+          : '✨ Pack purchased — forging your decor now!',
+      )
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Purchase failed.'
       if (!msg.startsWith('Cancelled')) setError(msg)
     } finally {
-      setBusyTheme(null)
+      setBusyBuy(null)
     }
   }
 
@@ -82,7 +79,7 @@ export function DecorPacksPage() {
           <div>
             <p className="text-sm font-bold">Your diamonds</p>
             <p className="text-[11px] text-violet-100">
-              Packs forge 3 unique 3D models each
+              Every pull is a unique, freshly-forged 3D model
             </p>
           </div>
           <span className="rounded-full bg-white/20 px-3 py-1.5 text-lg font-extrabold">
@@ -106,25 +103,38 @@ export function DecorPacksPage() {
         {/* Shop */}
         <div className="grid grid-cols-1 gap-3">
           {PACK_THEMES.map((t) => (
-            <Card key={t.id} className="flex items-center gap-3 p-4">
-              <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-100 to-fuchsia-100 text-3xl">
-                {t.emoji}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-bold text-slate-800">{t.name}</p>
-                <p className="text-xs text-slate-500">{t.blurb}</p>
-                <p className="mt-0.5 text-[10px] font-semibold text-slate-400">
-                  {PACK_SIZE} random pulls · rarity odds: 60/25/12/3
-                </p>
+            <Card key={t.id} className="flex flex-col gap-3 p-4">
+              <div className="flex items-center gap-3">
+                <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-100 to-fuchsia-100 text-3xl">
+                  {t.emoji}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-bold text-slate-800">{t.name}</p>
+                  <p className="text-xs text-slate-500">{t.blurb}</p>
+                  <p className="mt-0.5 text-[10px] font-semibold text-slate-400">
+                    Rarity odds: 60 / 25 / 12 / 3
+                  </p>
+                </div>
               </div>
-              <button
-                type="button"
-                disabled={!configured || busyTheme != null}
-                onClick={() => void buy(t.id)}
-                className="shrink-0 rounded-xl bg-violet-600 px-3 py-2 text-sm font-bold text-white disabled:opacity-40"
-              >
-                {busyTheme === t.id ? '…' : `💎 ${cost}`}
-              </button>
+              <div className="flex gap-2">
+                {([1, 3] as const).map((size) => (
+                  <button
+                    key={size}
+                    type="button"
+                    disabled={!configured || busyBuy != null}
+                    onClick={() => void buy(t.id, size)}
+                    className={`flex-1 rounded-xl px-3 py-2 text-sm font-bold text-white disabled:opacity-40 ${
+                      size === 3 ? 'bg-violet-600' : 'bg-slate-700'
+                    }`}
+                  >
+                    {busyBuy === `${t.id}:${size}`
+                      ? '…'
+                      : size === 1
+                        ? `1 pull · 💎 ${decorPackDiamondCost(1)}`
+                        : `3 pulls · 💎 ${decorPackDiamondCost(3)}`}
+                  </button>
+                ))}
+              </div>
             </Card>
           ))}
         </div>

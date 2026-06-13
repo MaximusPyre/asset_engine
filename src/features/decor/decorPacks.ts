@@ -2,7 +2,7 @@ import { db } from '@/db/database'
 import { uuid } from '@/lib/ids'
 import { diamondBalance, spendDiamonds } from '@/features/game/wallet'
 import { confirmDiamondSpend } from '@/features/game/diamondConfirm'
-import { decorPackDiamondCost } from '@/features/game/economy'
+import { decorPackDiamondCost, type DecorPackSize } from '@/features/game/economy'
 import {
   MANTICORE_3D_ENDPOINT,
   Mesh3DError,
@@ -22,8 +22,6 @@ import type { DecorItem, DecorKind, DecorRarity } from '@/types'
  *
  * These are NOT inventory. No value, no provenance, never in exports.
  */
-
-export const PACK_SIZE = 3
 
 export type PackTheme = 'garden' | 'skins'
 
@@ -143,10 +141,10 @@ export interface PackRoll {
 }
 
 /** Roll the contents of one pack (names + generation prompts). */
-export function rollPack(theme: PackTheme): PackRoll[] {
+export function rollPack(theme: PackTheme, count: number): PackRoll[] {
   const pool = theme === 'garden' ? GARDEN_BLUEPRINTS : SKIN_BLUEPRINTS
   const rolls: PackRoll[] = []
-  for (let i = 0; i < PACK_SIZE; i++) {
+  for (let i = 0; i < count; i++) {
     const bp = pick(pool)
     const rarity = rollRarity()
     const style = pick(STYLE[rarity])
@@ -203,9 +201,12 @@ async function decorStatus(
  * Buy + start forging a pack. Confirms the diamond spend, submits the
  * generation tasks, then charges. Returns the new pack id.
  */
-export async function buyDecorPack(theme: PackTheme): Promise<string> {
+export async function buyDecorPack(
+  theme: PackTheme,
+  size: DecorPackSize = 3,
+): Promise<string> {
   if (!configured()) throw new Mesh3DError('Decor packs need Manticore Cloud.')
-  const cost = decorPackDiamondCost()
+  const cost = decorPackDiamondCost(size)
   if (diamondBalance() < cost) {
     throw new Mesh3DError(
       `You need ${cost} 💎 for a pack — grab diamonds in the Coin Store or go Pro for the monthly drop.`,
@@ -215,13 +216,15 @@ export async function buyDecorPack(theme: PackTheme): Promise<string> {
   if (
     !(await confirmDiamondSpend(
       cost,
-      `Open a ${themeInfo.name} — ${PACK_SIZE} unique AI-forged decor models (digital cosmetics)`,
+      size === 1
+        ? `Forge 1 unique AI decor model from the ${themeInfo.name} pool (digital cosmetic)`
+        : `Open a ${themeInfo.name} — ${size} unique AI-forged decor models (digital cosmetics)`,
     ))
   ) {
     throw new Mesh3DError('Cancelled — no diamonds were spent.')
   }
 
-  const rolls = rollPack(theme)
+  const rolls = rollPack(theme, size)
   const packId = uuid()
   const now = new Date().toISOString()
   const created: DecorItem[] = []
@@ -246,7 +249,7 @@ export async function buyDecorPack(theme: PackTheme): Promise<string> {
     }
   }
   // Charge proportionally if the provider hiccupped mid-pack.
-  const charge = Math.ceil((cost * created.length) / PACK_SIZE)
+  const charge = Math.ceil((cost * created.length) / size)
   spendDiamonds(charge)
   await db.decor.bulkAdd(created)
   return packId

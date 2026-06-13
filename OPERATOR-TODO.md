@@ -45,14 +45,19 @@ One worker powers BOTH paid AI features. Users pay diamonds; you pay cents.
   ```
   - Get the key at meshy.ai → Settings → API Keys (needs a paid Meshy API
     plan; the $20/mo tier includes 1,000 credits).
-  - This powers TWO diamond features:
-    - the "Meshy" engine option on 3D scans (~15 credits ≈ $0.30/model,
-      charged 12 💎 / 8 💎 Pro — profitable at every pack rate), and
-    - 🎴 Decor Packs (3 text-to-3D models ≈ 45 credits ≈ $0.90/pack,
-      charged 30 💎 / 24 💎 Pro).
-  - Until the secret is set, both return a clean "not configured" message;
-    the fal.ai engine keeps working regardless. Set a spend cap in the
-    Meshy dashboard like you did for fal/OpenAI.
+  - REAL economics (verified on your dashboard Jun 2026 — one model =
+    20-credit preview + 10-credit refine = **30 credits = $0.72–1.20**
+    depending on credit tier; $2.40/100 when bought 4,000 at a time):
+    - "Meshy" engine on 3D scans: charged **45 💎 (40 Pro)** — nets
+      ≥ $1.24 after Google's 15% even at the worst diamond rate. (fal
+      engine stays 12 💎 / 8 💎 — fal only costs us ~$0.05–0.10/build.)
+    - 🎴 Decor Packs: **single pull 60 💎 (55 Pro)**, **3-pack 150 💎
+      (140 Pro)** — both clear worst-case cost at every diamond pack rate.
+  - Buy credits in bulk (4,000 for ~$96) once volume picks up — that
+    nearly doubles the decor pack margin.
+  - Until the secret is set, Meshy features return a clean "not
+    configured" message; the fal.ai engine keeps working regardless. Set a
+    spend cap in the Meshy dashboard like you did for fal/OpenAI.
 
 ## 2. Cloudflare — Manticore Tours (visit codes)
 

@@ -31,7 +31,7 @@ export async function exportInsurancePackage(): Promise<InsuranceExportResult> {
   // 2) Machine-readable evidence: the full backup.
   try {
     const backup = await createBackup()
-    const loc = await saveToDevice(backup, `Insurance_Evidence_${date}.json`)
+    const loc = await saveToDevice(backup, `Insurance_Evidence_${date}.zip`)
     if (loc) savedFiles.push(loc)
   } catch (err) {
     console.warn('[insurance] backup export failed', err)

@@ -5,6 +5,8 @@ import { confirmDiamondSpend } from '@/features/game/diamondConfirm'
 import {
   MESH3D_COST_BASE,
   MESH3D_COST_PRO,
+  MESH3D_MESHY_COST_BASE,
+  MESH3D_MESHY_COST_PRO,
   mesh3dDiamondCost,
 } from '@/features/game/economy'
 
@@ -52,7 +54,7 @@ const ALL_PROVIDERS: ProviderInfo[] = [
   {
     id: 'manticore',
     name: 'Manticore Cloud',
-    blurb: `No account, no key. A model build costs ${MESH3D_COST_BASE} 💎 — just ${MESH3D_COST_PRO} 💎 with Pro (which also drops diamonds monthly).`,
+    blurb: `No account, no key. Builds from ${MESH3D_COST_BASE} 💎 — ${MESH3D_COST_PRO} 💎 with Pro (which also drops diamonds monthly).`,
     needsKey: false,
     steps: [],
   },
@@ -110,12 +112,12 @@ export const CLOUD_ENGINES: { id: CloudEngine; name: string; blurb: string }[] =
   {
     id: 'fal',
     name: 'Hunyuan3D',
-    blurb: 'Fast, great for boxy objects & furniture',
+    blurb: `Fast, great for boxy objects & furniture · ${MESH3D_COST_BASE} 💎 (${MESH3D_COST_PRO} Pro)`,
   },
   {
     id: 'meshy',
     name: 'Meshy',
-    blurb: 'Slower, often better detail on organic shapes',
+    blurb: `Premium detail on organic shapes · ${MESH3D_MESHY_COST_BASE} 💎 (${MESH3D_MESHY_COST_PRO} Pro)`,
   },
 ]
 
@@ -500,13 +502,19 @@ export async function createMesh3DTask(frames: Blob[]): Promise<string> {
   const provider = getMesh3DProvider()
 
   if (provider === 'manticore') {
-    const cost = mesh3dDiamondCost()
+    const engine = getCloudEngine()
+    const cost = mesh3dDiamondCost(undefined, engine)
     if (diamondBalance() < cost) {
       throw new Mesh3DError(
         `You need ${cost} 💎 for a cloud build — grab a pack in the Coin Store, win some on the Lucky Spin, or go Pro for the discount + monthly drop.`,
       )
     }
-    if (!(await confirmDiamondSpend(cost, 'Build an AI 3D model from this scan'))) {
+    if (
+      !(await confirmDiamondSpend(
+        cost,
+        `Build an AI 3D model from this scan (${engine === 'meshy' ? 'Meshy' : 'Hunyuan3D'} engine)`,
+      ))
+    ) {
       throw new Mesh3DError('Cancelled — no diamonds were spent.')
     }
     const id = await manticoreCreate(frames)

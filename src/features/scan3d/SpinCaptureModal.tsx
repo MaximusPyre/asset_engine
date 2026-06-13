@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { removeImageBackground } from '@/lib/photo'
+import { mesh3dDiamondCost } from '@/features/game/economy'
 import {
   CLOUD_ENGINES,
   getCloudEngine,
@@ -63,7 +64,7 @@ function EnginePicker() {
                 : 'border-slate-200 bg-white text-slate-500'
             }`}
           >
-            {e.name}
+            {e.name} · {mesh3dDiamondCost(undefined, e.id)} 💎
           </button>
         ))}
       </div>

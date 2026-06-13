@@ -19,6 +19,8 @@ import { getAppraiserKey, setAppraiserKey } from '@/features/valuation/aiApprais
 import {
   MESH3D_COST_BASE,
   MESH3D_COST_PRO,
+  MESH3D_MESHY_COST_BASE,
+  MESH3D_MESHY_COST_PRO,
   APPRAISE_ITEMS_PER_DIAMOND_BASE,
   APPRAISE_ITEMS_PER_DIAMOND_PRO,
 } from '@/features/game/economy'
@@ -74,12 +76,13 @@ export function AiCloudSettings() {
         <p className="text-sm leading-relaxed text-slate-600">
           AI features run on <strong>Manticore Cloud</strong> by default — no
           accounts, no keys, charged in 💎 diamonds: 3D builds{' '}
-          {MESH3D_COST_BASE} 💎 ({MESH3D_COST_PRO} 💎 with Pro), appraisals 1 💎
-          per {APPRAISE_ITEMS_PER_DIAMOND_BASE} items (
+          {MESH3D_COST_BASE} 💎 ({MESH3D_COST_PRO} 💎 Pro) on Hunyuan3D or{' '}
+          {MESH3D_MESHY_COST_BASE} 💎 ({MESH3D_MESHY_COST_PRO} 💎 Pro) on
+          Meshy, appraisals 1 💎 per {APPRAISE_ITEMS_PER_DIAMOND_BASE} items (
           {APPRAISE_ITEMS_PER_DIAMOND_PRO} with Pro).
         </p>
 
-        {/* Cloud engine — which AI builds the mesh (same diamond price). */}
+        {/* Cloud engine — which AI builds the mesh (engine sets the price). */}
         <div className="flex flex-col gap-1.5">
           <p className="text-xs font-bold uppercase tracking-wide text-slate-400">
             3D scan engine
