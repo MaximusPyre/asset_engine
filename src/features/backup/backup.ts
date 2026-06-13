@@ -1,3 +1,4 @@
+import { zip, unzip, strToU8, strFromU8, type Zippable } from 'fflate'
 import { db } from '@/db/database'
 import type {
   ArrivalEvent,
@@ -16,18 +17,29 @@ import {
 } from '@/features/containers/location'
 
 /**
- * Full local backup: EVERYTHING needed to restore the app to its exact
- * previous state — buildings (incl. gardens), rooms (incl. floor plans &
- * reference photos), containers, items, fixtures, claimed tags, and the GPS
- * arrival history. Every blob (photos, receipts, 3D-scan frames, cutout
- * icons, and the paid-for GLB 3D models) is embedded as a base64 data URL,
- * so the single JSON file IS the complete archive. Only the game wallet
- * (coins/diamonds) stays out: purchases are anchored to Google Play.
+ * Full local backup as a ZIP archive: EVERYTHING needed to restore the app
+ * to its exact previous state — buildings (incl. gardens), rooms (incl.
+ * floor plans & reference photos), containers, items, fixtures, claimed
+ * tags, GPS arrival history, and the gacha decor collection.
+ *
+ * The zip is intentionally human-browsable: open it anywhere and the 3D
+ * models you paid diamonds for sit in `models/` as standalone .glb files
+ * (named after the thing they belong to), photos in `photos/`, receipts in
+ * `receipts/`. `data.json` carries the records and references those files
+ * by path. Only the game wallet (coins/diamonds) stays out: purchases are
+ * anchored to Google Play.
+ *
+ * Restore accepts BOTH this zip format and the legacy v≤7 single-JSON
+ * backups (where blobs were inlined as base64 data URLs).
  */
-const BACKUP_VERSION = 7
+const BACKUP_VERSION = 8
 const APP_TAG = 'manticore-asset-engine'
 
-/** Item blobs (photo, receipt, 3D scan) as base64 data URLs. */
+/**
+ * Blob fields are serialized to strings: in zip backups they're zip paths
+ * (e.g. "models/items/helmet-1a2b3c4d.glb"); in legacy JSON backups they
+ * were base64 data URLs. Restore handles both.
+ */
 type SerializedItem = Omit<Item, 'photo' | 'receipt' | 'model3d' | 'modelIcon'> & {
   photo?: string
   receipt?: string
@@ -35,10 +47,8 @@ type SerializedItem = Omit<Item, 'photo' | 'receipt' | 'model3d' | 'modelIcon'> 
   modelIcon?: string
 }
 
-/** Room blobs (build-mode reference photo) as base64 data URLs. */
 type SerializedRoom = Omit<Room, 'referencePhoto'> & { referencePhoto?: string }
 
-/** Container blobs (photo, 3D-scan frames, cutout icon) as base64 data URLs. */
 type SerializedContainer = Omit<
   Container,
   'photo' | 'spinFrames' | 'modelIcon' | 'model3d'
@@ -49,7 +59,6 @@ type SerializedContainer = Omit<
   modelIcon?: string
 }
 
-/** Fixture blobs (furniture 3D scans + cutout icon) as base64 data URLs. */
 type SerializedFixture = Omit<Fixture, 'model3d' | 'icon'> & {
   model3d?: string
   icon?: string
@@ -117,7 +126,100 @@ export async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
   return (await fetch(dataUrl)).blob()
 }
 
-/** Build a complete, photo-inclusive backup as a downloadable JSON blob. */
+/* --------------------------- zip file plumbing --------------------------- */
+
+const MIME_TO_EXT: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'model/gltf-binary': 'glb',
+}
+
+const EXT_TO_MIME: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  glb: 'model/gltf-binary',
+}
+
+/** "Majestic Golden Baroque Door" → "majestic-golden-baroque-door". */
+function safeName(name: string): string {
+  return (
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48) || 'unnamed'
+  )
+}
+
+function zipAll(files: Zippable): Promise<Uint8Array> {
+  return new Promise((resolve, reject) => {
+    zip(files, { level: 0 }, (err, data) => (err ? reject(err) : resolve(data)))
+  })
+}
+
+function unzipAll(data: Uint8Array): Promise<Record<string, Uint8Array>> {
+  return new Promise((resolve, reject) => {
+    unzip(data, (err, files) => (err ? reject(err) : resolve(files)))
+  })
+}
+
+/**
+ * Collects binary entries during backup creation. Blobs become zip files at
+ * meaningful, human-readable paths; the serialized record stores the path.
+ */
+class FileBag {
+  files: Zippable = {}
+  private used = new Set<string>()
+
+  async add(blob: Blob, dir: string, label: string, fallbackExt: string): Promise<string> {
+    const ext = MIME_TO_EXT[blob.type] ?? fallbackExt
+    let path = `${dir}/${safeName(label)}.${ext}`
+    // Names can collide ("box", "box") — suffix until unique.
+    for (let i = 2; this.used.has(path); i++) {
+      path = `${dir}/${safeName(label)}-${i}.${ext}`
+    }
+    this.used.add(path)
+    this.files[path] = new Uint8Array(await blob.arrayBuffer())
+    return path
+  }
+
+  async addOpt(
+    blob: Blob | undefined,
+    dir: string,
+    label: string,
+    fallbackExt: string,
+  ): Promise<string | undefined> {
+    return blob ? this.add(blob, dir, label, fallbackExt) : undefined
+  }
+}
+
+const ZIP_README = `MANTICORE ASSET ENGINE — FULL BACKUP
+=====================================
+
+This archive contains EVERYTHING from your vault:
+
+  data.json   — every building, room, container, item, fixture, tag,
+                arrival event and decor record. Blob fields reference the
+                files below by path.
+  models/     — every 3D model (.glb) you scanned or pulled from packs,
+                including the AI-forged decor you paid diamonds for.
+                GLB files open in Windows 3D Viewer, Blender, three.js,
+                <model-viewer>, and convert to STL/OBJ for 3D printing
+                (e.g. in Blender: File > Export > STL).
+  photos/     — item, container and room reference photos.
+  receipts/   — receipt photos attached to items.
+  icons/      — cutout icons used on the 2D map.
+
+To restore: Settings > Restore from backup > pick this zip.
+Coins/diamonds are not in backups — they live in Google Play.
+`
+
+/* ------------------------------- create ------------------------------- */
+
+/** Build the complete backup zip (photos, receipts, and every GLB). */
 export async function createBackup(): Promise<Blob> {
   const [buildings, rooms, boxes, items, fixtures, tags, arrivalEvents, decor] =
     await Promise.all([
@@ -131,47 +233,73 @@ export async function createBackup(): Promise<Blob> {
       db.decor.toArray(),
     ])
 
+  const bag = new FileBag()
+  const tag8 = (id: string) => id.slice(0, 8)
+
   const serializedItems: SerializedItem[] = await Promise.all(
-    items.map(async ({ photo, receipt, model3d, modelIcon, ...rest }) => ({
-      ...rest,
-      photo: photo ? await blobToDataUrl(photo) : undefined,
-      receipt: receipt ? await blobToDataUrl(receipt) : undefined,
-      model3d: model3d ? await blobToDataUrl(model3d) : undefined,
-      modelIcon: modelIcon ? await blobToDataUrl(modelIcon) : undefined,
-    })),
+    items.map(async ({ photo, receipt, model3d, modelIcon, ...rest }) => {
+      const label = `${rest.name}-${tag8(rest.id)}`
+      return {
+        ...rest,
+        photo: await bag.addOpt(photo, 'photos/items', label, 'jpg'),
+        receipt: await bag.addOpt(receipt, 'receipts', label, 'jpg'),
+        model3d: await bag.addOpt(model3d, 'models/items', label, 'glb'),
+        modelIcon: await bag.addOpt(modelIcon, 'icons/items', label, 'png'),
+      }
+    }),
   )
 
   const serializedRooms: SerializedRoom[] = await Promise.all(
     rooms.map(async ({ referencePhoto, ...rest }) => ({
       ...rest,
-      referencePhoto: referencePhoto ? await blobToDataUrl(referencePhoto) : undefined,
+      referencePhoto: await bag.addOpt(
+        referencePhoto,
+        'photos/rooms',
+        `${rest.name}-${tag8(rest.id)}`,
+        'jpg',
+      ),
     })),
   )
 
   const serializedBoxes: SerializedContainer[] = await Promise.all(
-    boxes.map(async ({ photo, spinFrames, modelIcon, model3d, ...rest }) => ({
-      ...rest,
-      photo: photo ? await blobToDataUrl(photo) : undefined,
-      spinFrames: spinFrames?.length
-        ? await Promise.all(spinFrames.map(blobToDataUrl))
-        : undefined,
-      modelIcon: modelIcon ? await blobToDataUrl(modelIcon) : undefined,
-      model3d: model3d ? await blobToDataUrl(model3d) : undefined,
-    })),
+    boxes.map(async ({ photo, spinFrames, modelIcon, model3d, ...rest }) => {
+      const label = `${rest.label || rest.code}-${tag8(rest.id)}`
+      return {
+        ...rest,
+        photo: await bag.addOpt(photo, 'photos/containers', label, 'jpg'),
+        spinFrames: spinFrames?.length
+          ? await Promise.all(
+              spinFrames.map((f, i) =>
+                bag.add(f, 'photos/spin-frames', `${label}-frame${i + 1}`, 'jpg'),
+              ),
+            )
+          : undefined,
+        modelIcon: await bag.addOpt(modelIcon, 'icons/containers', label, 'png'),
+        model3d: await bag.addOpt(model3d, 'models/containers', label, 'glb'),
+      }
+    }),
   )
 
   const serializedFixtures: SerializedFixture[] = await Promise.all(
-    fixtures.map(async ({ model3d, icon, ...rest }) => ({
-      ...rest,
-      model3d: model3d ? await blobToDataUrl(model3d) : undefined,
-      icon: icon ? await blobToDataUrl(icon) : undefined,
-    })),
+    fixtures.map(async ({ model3d, icon, ...rest }) => {
+      const label = `${rest.kind}-${tag8(rest.id)}`
+      return {
+        ...rest,
+        model3d: await bag.addOpt(model3d, 'models/fixtures', label, 'glb'),
+        icon: await bag.addOpt(icon, 'icons/fixtures', label, 'png'),
+      }
+    }),
   )
 
   const serializedDecor: SerializedDecor[] = await Promise.all(
     decor.map(async ({ model3d, ...rest }) => ({
       ...rest,
-      model3d: model3d ? await blobToDataUrl(model3d) : undefined,
+      model3d: await bag.addOpt(
+        model3d,
+        'models/decor',
+        `${rest.rarity}-${rest.name}-${tag8(rest.id)}`,
+        'glb',
+      ),
     })),
   )
 
@@ -195,24 +323,61 @@ export async function createBackup(): Promise<Blob> {
     decor: serializedDecor,
   }
 
-  return new Blob([JSON.stringify(backup)], { type: 'application/json' })
+  // Compress only the text entries; media/GLBs are already compressed.
+  const files: Zippable = {
+    'data.json': [strToU8(JSON.stringify(backup)), { level: 6 }],
+    'README.txt': [strToU8(ZIP_README), { level: 6 }],
+    ...bag.files,
+  }
+  const bytes = await zipAll(files)
+  return new Blob([bytes as BlobPart], { type: 'application/zip' })
 }
 
+/* ------------------------------- restore ------------------------------- */
+
 /**
- * Restore a backup file, replacing all current data. Photos are rebuilt from
- * their data URLs back into blobs.
+ * Restore a backup (zip v8+ or legacy single-JSON), replacing all current
+ * data. Blob fields hydrate from zip entries (path refs) or base64 data
+ * URLs (legacy), whichever the file uses.
  */
 export async function restoreBackup(file: File): Promise<RestoreResult> {
-  const text = await file.text()
+  const head = new Uint8Array(await file.slice(0, 2).arrayBuffer())
+  const isZip = head[0] === 0x50 && head[1] === 0x4b // "PK"
+
+  let text: string
+  let entries: Record<string, Uint8Array> = {}
+  if (isZip) {
+    entries = await unzipAll(new Uint8Array(await file.arrayBuffer()))
+    const dataJson = entries['data.json']
+    if (!dataJson) {
+      throw new Error('This zip is missing data.json — not a Manticore backup.')
+    }
+    text = strFromU8(dataJson)
+  } else {
+    text = await file.text()
+  }
+
   let parsed: Partial<BackupFile>
   try {
     parsed = JSON.parse(text)
   } catch {
-    throw new Error('This file is not a valid backup (could not read JSON).')
+    throw new Error('This file is not a valid backup (could not read it).')
   }
 
   if (parsed.app !== APP_TAG || !Array.isArray(parsed.items)) {
     throw new Error('This does not look like a Manticore backup file.')
+  }
+
+  /** Hydrate one serialized blob field: zip path, data URL, or absent. */
+  const hydrate = async (value: unknown): Promise<Blob | undefined> => {
+    if (typeof value !== 'string' || value === '') return undefined
+    if (value.startsWith('data:')) return dataUrlToBlob(value)
+    const bytes = entries[value]
+    if (!bytes) return undefined
+    const ext = value.split('.').pop() ?? ''
+    return new Blob([bytes as BlobPart], {
+      type: EXT_TO_MIME[ext] ?? 'application/octet-stream',
+    })
   }
 
   const buildings = ((parsed.buildings ?? []) as Building[]).map(normalizeBuilding)
@@ -220,34 +385,27 @@ export async function restoreBackup(file: File): Promise<RestoreResult> {
     ((parsed.rooms ?? []) as SerializedRoom[]).map(
       async ({ referencePhoto, ...rest }) => ({
         ...rest,
-        // Pre-v6 backups stringified the blob into `{}` — only restore real data URLs.
-        referencePhoto:
-          typeof referencePhoto === 'string'
-            ? await dataUrlToBlob(referencePhoto)
-            : undefined,
+        referencePhoto: await hydrate(referencePhoto),
       }),
     ),
   )
   const boxes: Container[] = (
     await Promise.all(
       ((parsed.boxes ?? []) as SerializedContainer[]).map(
-        async ({ photo, spinFrames, modelIcon, model3d, ...rest }) => ({
-          ...rest,
-          // Pre-v4 backups stringified container blobs into useless `{}`s —
-          // only restore fields that are real data URLs.
-          photo:
-            typeof photo === 'string' ? await dataUrlToBlob(photo) : undefined,
-          spinFrames:
-            Array.isArray(spinFrames) && spinFrames.every((f) => typeof f === 'string')
-              ? await Promise.all(spinFrames.map(dataUrlToBlob))
-              : undefined,
-          modelIcon:
-            typeof modelIcon === 'string'
-              ? await dataUrlToBlob(modelIcon)
-              : undefined,
-          model3d:
-            typeof model3d === 'string' ? await dataUrlToBlob(model3d) : undefined,
-        }),
+        async ({ photo, spinFrames, modelIcon, model3d, ...rest }) => {
+          const frames = Array.isArray(spinFrames)
+            ? (await Promise.all(spinFrames.map(hydrate))).filter(
+                (b): b is Blob => b !== undefined,
+              )
+            : []
+          return {
+            ...rest,
+            photo: await hydrate(photo),
+            spinFrames: frames.length ? frames : undefined,
+            modelIcon: await hydrate(modelIcon),
+            model3d: await hydrate(model3d),
+          }
+        },
       ),
     )
   ).map(normalizeContainer)
@@ -255,9 +413,8 @@ export async function restoreBackup(file: File): Promise<RestoreResult> {
     ((parsed.fixtures ?? []) as SerializedFixture[]).map(
       async ({ model3d, icon, ...rest }) => ({
         ...rest,
-        model3d:
-          typeof model3d === 'string' ? await dataUrlToBlob(model3d) : undefined,
-        icon: typeof icon === 'string' ? await dataUrlToBlob(icon) : undefined,
+        model3d: await hydrate(model3d),
+        icon: await hydrate(icon),
       }),
     ),
   )
@@ -265,12 +422,10 @@ export async function restoreBackup(file: File): Promise<RestoreResult> {
     (parsed.items as SerializedItem[]).map(
       async ({ photo, receipt, model3d, modelIcon, ...rest }) => ({
         ...rest,
-        photo: typeof photo === 'string' ? await dataUrlToBlob(photo) : undefined,
-        receipt: typeof receipt === 'string' ? await dataUrlToBlob(receipt) : undefined,
-        model3d:
-          typeof model3d === 'string' ? await dataUrlToBlob(model3d) : undefined,
-        modelIcon:
-          typeof modelIcon === 'string' ? await dataUrlToBlob(modelIcon) : undefined,
+        photo: await hydrate(photo),
+        receipt: await hydrate(receipt),
+        model3d: await hydrate(model3d),
+        modelIcon: await hydrate(modelIcon),
       }),
     ),
   )
@@ -279,8 +434,7 @@ export async function restoreBackup(file: File): Promise<RestoreResult> {
   const decor: DecorItem[] = await Promise.all(
     ((parsed.decor ?? []) as SerializedDecor[]).map(async ({ model3d, ...rest }) => ({
       ...rest,
-      model3d:
-        typeof model3d === 'string' ? await dataUrlToBlob(model3d) : undefined,
+      model3d: await hydrate(model3d),
     })),
   )
 

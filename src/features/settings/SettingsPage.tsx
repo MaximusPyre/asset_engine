@@ -30,17 +30,15 @@ import { createBackup, exportCsv, restoreBackup } from '@/features/backup/backup
 import { usePro } from '@/features/pro/ProContext'
 import { ADS_ENABLED } from '@/features/pro/config'
 import { useArrival } from '@/features/location/ArrivalDetectionProvider'
-import { DebugToolsSection } from '@/features/settings/DebugToolsSection'
 import { AiCloudSettings } from '@/features/settings/AiCloudSettings'
 import { cn } from '@/lib/cn'
 
-const APP_VERSION = '2.20.0'
+const APP_VERSION = '2.21.0'
 const today = () => new Date().toISOString().slice(0, 10)
 
 export function SettingsPage() {
   const navigate = useNavigate()
-  const { isPro, price, busy: proBusy, restore, openPaywall, devOverride, setDevOverride } =
-    usePro()
+  const { isPro, price, busy: proBusy, restore, openPaywall } = usePro()
   const [confirmClear, setConfirmClear] = useState(false)
   const [includePhotos, setIncludePhotos] = useState(true)
   const [reporting, setReporting] = useState(false)
@@ -81,7 +79,7 @@ export function SettingsPage() {
     setBusy('backup')
     try {
       const blob = await createBackup()
-      await shareOrDownload(blob, `manticore-backup-${today()}.json`, 'Backup')
+      await shareOrDownload(blob, `manticore-backup-${today()}.zip`, 'Backup')
     } finally {
       setBusy(null)
     }
@@ -463,9 +461,9 @@ export function SettingsPage() {
           </h2>
           <Card className="flex flex-col gap-3 p-4">
             <p className="text-sm text-slate-500">
-              Everything is stored only on this device. Save a full backup
-              (including photos) somewhere safe so you can recover if your phone
-              is lost or replaced.
+              Everything is stored only on this device. The backup is one zip
+              file with all your data, photos, receipts, and every 3D model as
+              a standalone .glb you can open anywhere — keep it somewhere safe.
             </p>
             <Button
               block
@@ -479,7 +477,7 @@ export function SettingsPage() {
               }
               onClick={handleBackup}
             >
-              {busy === 'backup' ? 'Preparing backup…' : 'Back up everything (with photos)'}
+              {busy === 'backup' ? 'Packing backup zip…' : 'Back up everything (.zip)'}
             </Button>
             <Button
               variant="secondary"
@@ -516,7 +514,7 @@ export function SettingsPage() {
             <input
               ref={fileInputRef}
               type="file"
-              accept="application/json,.json"
+              accept="application/zip,application/json,.zip,.json"
               className="hidden"
               onChange={handleFilePicked}
             />
@@ -547,24 +545,11 @@ export function SettingsPage() {
 
         <AiCloudSettings />
 
-        {/* Dev-only data seeding — never ships in the device build. */}
-        {isWeb && <DebugToolsSection />}
-
         <Card className="divide-y divide-border">
           <Row label="Version" value={APP_VERSION} />
           <Row label="Platform" value={getPlatform()} />
           <Row label="Plan" value={isPro ? 'Pro' : 'Free'} />
         </Card>
-
-        {isWeb && (
-          <button
-            type="button"
-            onClick={() => setDevOverride(!devOverride)}
-            className="rounded-xl border border-dashed border-slate-300 px-4 py-2.5 text-xs text-slate-400"
-          >
-            [dev] {devOverride ? 'Disable' : 'Enable'} Pro override
-          </button>
-        )}
       </div>
 
       <ConfirmDialog

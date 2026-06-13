@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { dressWorld, type Dressing } from './worldDressing'
+import { getSavedSceneMode, saveSceneMode } from './sceneMode'
 import { db } from '@/db/database'
 import { containersRepo, fixturesRepo, itemsRepo, roomsRepo } from '@/db/repositories'
 import { fixtureSpec } from '@/features/mapping/fixtureCatalog'
@@ -196,14 +197,14 @@ export function WalkScene({
   const joyRef = useRef<HTMLDivElement>(null)
   const knobRef = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<SceneRefs | null>(null)
-  const modeRef = useRef<WalkMode>('orbit')
+  const modeRef = useRef<WalkMode>(getSavedSceneMode())
   const yawRef = useRef(0)
   const pitchRef = useRef(-0.1)
   const moveRef = useRef({ x: 0, y: 0 })
   /** Camera state preserved across scene rebuilds (item moves re-query data). */
   const camSaveRef = useRef<{ pos: THREE.Vector3; yaw: number; pitch: number; target: THREE.Vector3 } | null>(null)
   const grabbedRef = useRef<{ kind: 'fixture' | 'box'; id: string } | null>(null)
-  const [mode, setMode] = useState<WalkMode>('orbit')
+  const [mode, setMode] = useState<WalkMode>(getSavedSceneMode())
   const [selected, setSelected] = useState<Selection>(null)
   const [held, setHeld] = useState<{ id: string; label: string } | null>(null)
   const [grabbed, setGrabbed] = useState<{ kind: 'fixture' | 'box'; id: string; label: string } | null>(null)
@@ -547,6 +548,7 @@ export function WalkScene({
   const switchMode = (m: WalkMode) => {
     setMode(m)
     modeRef.current = m
+    saveSceneMode(m)
     const s = sceneRef.current
     if (s) applyMode(s, m, yawRef, pitchRef)
   }

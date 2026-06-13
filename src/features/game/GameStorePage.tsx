@@ -130,7 +130,7 @@ function DiamondShop() {
       )}
       {adMsg && <p className="px-1 text-[11px] text-slate-500">{adMsg}</p>}
       <p className="px-1 text-[11px] text-slate-400">
-        3D model builds: {MESH3D_COST_BASE} 💎{' '}
+        3D model builds from {MESH3D_COST_BASE} 💎{' '}
         {!isPro ? (
           <button
             type="button"

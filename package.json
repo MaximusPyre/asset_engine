@@ -1,7 +1,7 @@
 {
   "name": "manticore-asset-engine",
   "private": true,
-  "version": "2.20.0",
+  "version": "2.21.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -29,6 +29,7 @@
     "capacitor-plugin-cdv-purchase": "^13.16.1",
     "dexie": "^4.4.3",
     "dexie-react-hooks": "^4.4.0",
+    "fflate": "^0.8.3",
     "jspdf": "^4.2.1",
     "qrcode": "^1.5.4",
     "react": "^19.2.6",

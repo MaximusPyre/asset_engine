@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { usePro } from '@/features/pro/ProContext'
 import { diamondBalance, useWallet } from '@/features/game/wallet'
-import { mesh3dDiamondCost, MESH3D_COST_BASE, MESH3D_COST_PRO } from '@/features/game/economy'
+import { mesh3dDiamondCost } from '@/features/game/economy'
 import type { Container } from '@/types'
 import { Model3DViewer } from './Model3DViewer'
 import { exportCloneStl } from './cloneStl'
@@ -14,6 +14,7 @@ import {
   Mesh3DError,
   createMesh3DTask,
   downloadGlb,
+  getCloudEngine,
   getMesh3DProvider,
   getProviderKey,
   pollMesh3DTask,
@@ -39,7 +40,8 @@ export function AiModelPanel({ container }: { container: Container }) {
 
   const taskId = container.model3dTaskId ?? null
   const hasFrames = (container.spinFrames?.length ?? 0) > 0
-  const cost = mesh3dDiamondCost(isPro)
+  const cloudEngine = getCloudEngine()
+  const cost = mesh3dDiamondCost(isPro, cloudEngine)
   const balance = diamondBalance(wallet)
 
   const finishTask = useCallback(
@@ -238,12 +240,14 @@ export function AiModelPanel({ container }: { container: Container }) {
             </div>
             {isPro ? (
               <p className="mt-1.5 text-[11px] text-violet-600">
-                👑 Pro discount applied ({MESH3D_COST_BASE} 💎 → {MESH3D_COST_PRO} 💎).
+                👑 Pro discount applied (
+                {mesh3dDiamondCost(false, cloudEngine)} 💎 →{' '}
+                {mesh3dDiamondCost(true, cloudEngine)} 💎).
               </p>
             ) : (
               <p className="mt-1.5 text-[11px] text-violet-600">
-                👑 Pro pays only {MESH3D_COST_PRO} 💎 per build + gets diamonds
-                monthly.
+                👑 Pro pays only {mesh3dDiamondCost(true, cloudEngine)} 💎 per
+                build + gets diamonds monthly.
               </p>
             )}
           </div>

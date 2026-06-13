@@ -38,11 +38,23 @@ export const isDiamondPack = (productId: string) =>
 
 /* ----------------------------- AI pricing ------------------------------ */
 
-/** Manticore Cloud 3D model build, in diamonds. */
+/**
+ * Manticore Cloud 3D model build, in diamonds — priced PER ENGINE because
+ * vendor costs differ wildly:
+ * - fal.ai Hunyuan3D: ~$0.05–0.10/build → 12 💎 (8 Pro) is pure margin.
+ * - Meshy multi-image (meshy-6, textured): 30 credits = $0.72–1.20/build
+ *   → must charge 45 💎 (40 Pro) to stay profitable at every pack rate.
+ */
 export const MESH3D_COST_BASE = 12
 export const MESH3D_COST_PRO = 8
+export const MESH3D_MESHY_COST_BASE = 45
+export const MESH3D_MESHY_COST_PRO = 40
 
-export function mesh3dDiamondCost(pro: boolean = isProActive()): number {
+export function mesh3dDiamondCost(
+  pro: boolean = isProActive(),
+  engine: 'fal' | 'meshy' = 'fal',
+): number {
+  if (engine === 'meshy') return pro ? MESH3D_MESHY_COST_PRO : MESH3D_MESHY_COST_BASE
   return pro ? MESH3D_COST_PRO : MESH3D_COST_BASE
 }
 
@@ -60,16 +72,32 @@ export function receiptImportDiamondCost(pro: boolean = isProActive()): number {
 }
 
 /**
- * Decor Packs: 3 unique AI-generated cosmetic models per pack (Meshy
- * text-to-3D, preview + texture refine ≈ 15 credits ≈ $0.30 each → ~$0.90
- * per pack). 30 💎 sells for ~$0.96–1.50 depending on pack rate, so every
- * pull clears cost; the Pro price still does at typical rates.
+ * Decor Packs: unique AI-generated cosmetic models (Meshy text-to-3D).
+ *
+ * REAL unit economics (verified on the Meshy dashboard, Jun 2026):
+ * - One model = preview (20 credits) + texture refine (10) = 30 credits.
+ * - Credits cost $4/100 on the cheapest plan, $2.40/100 bought in 4k bulk
+ *   → one model costs US $0.72–1.20.
+ * - Diamonds net (after Google's 15% cut): $0.0276 (best-value pack) to
+ *   $0.0423 (smallest pack) each.
+ * - Single forge 60 💎 → nets ≥ $1.66 vs ≤ $1.20 cost: profitable always.
+ * - Triple pack 150 💎 → nets ≥ $4.14 vs ≤ $3.60 cost: profitable always,
+ *   comfortable once credits are bought in bulk ($2.16 cost).
+ * - Pro discounts stay above worst-case cost (55 → $1.52, 140 → $3.86).
  */
-export const DECOR_PACK_COST_BASE = 30
-export const DECOR_PACK_COST_PRO = 24
+export type DecorPackSize = 1 | 3
 
-export function decorPackDiamondCost(pro: boolean = isProActive()): number {
-  return pro ? DECOR_PACK_COST_PRO : DECOR_PACK_COST_BASE
+export const DECOR_PACK_COSTS: Record<DecorPackSize, { base: number; pro: number }> = {
+  1: { base: 60, pro: 55 },
+  3: { base: 150, pro: 140 },
+}
+
+export function decorPackDiamondCost(
+  size: DecorPackSize = 3,
+  pro: boolean = isProActive(),
+): number {
+  const c = DECOR_PACK_COSTS[size]
+  return pro ? c.pro : c.base
 }
 
 /** AI appraisal: items covered per diamond. */
