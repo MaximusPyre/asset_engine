@@ -2,6 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { removeImageBackground } from '@/lib/photo'
+import {
+  CLOUD_ENGINES,
+  getCloudEngine,
+  getMesh3DProvider,
+  setCloudEngine,
+  type CloudEngine,
+} from './mesh3d'
 
 /**
  * Guided 360° "3D scan" capture (Pro). Live camera preview; once started it
@@ -29,6 +36,40 @@ interface SpinCaptureModalProps {
 
 type Phase = 'starting' | 'ready' | 'capturing' | 'processing' | 'error'
 type Mode = 'auto' | 'manual'
+
+/**
+ * Inline Manticore Cloud engine switch shown right before a scan, so users
+ * can flip between Hunyuan3D and Meshy without digging into settings.
+ * Hidden when scans run on a BYO-key provider.
+ */
+function EnginePicker() {
+  const [engine, setEngine] = useState<CloudEngine>(getCloudEngine)
+  if (getMesh3DProvider() !== 'manticore') return null
+  return (
+    <div className="flex items-center gap-1.5">
+      <span className="text-[11px] font-semibold text-slate-400">AI engine:</span>
+      <div className="flex gap-1">
+        {CLOUD_ENGINES.map((e) => (
+          <button
+            key={e.id}
+            type="button"
+            onClick={() => {
+              setEngine(e.id)
+              setCloudEngine(e.id)
+            }}
+            className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+              engine === e.id
+                ? 'border-violet-400 bg-violet-50 text-violet-700'
+                : 'border-slate-200 bg-white text-slate-500'
+            }`}
+          >
+            {e.name}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
 
 /** Minimum angles for a usable manual capture (enough for an AI mesh). */
 const MIN_MANUAL_FRAMES = 4
@@ -286,6 +327,7 @@ export function SpinCaptureModal({
                 </button>
               ))}
             </div>
+            <EnginePicker />
             <Button
               block
               size="lg"

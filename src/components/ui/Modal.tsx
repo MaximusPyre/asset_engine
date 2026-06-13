@@ -33,14 +33,18 @@ export function Modal({
         'animate-backdrop fixed inset-0 z-50 flex bg-slate-900/40 backdrop-blur-sm',
         variant === 'sheet' ? 'items-end' : 'items-center justify-center p-4',
       )}
+      // The AdMob banner is a NATIVE overlay pinned to the bottom of the
+      // screen — reserve its height so sheets/dialog buttons are never
+      // hidden underneath it (e.g. the paywall's close/CTA buttons).
+      style={{ paddingBottom: 'var(--ad-banner-height, 0px)' }}
       onClick={onClose}
     >
       <div
         className={cn(
-          'w-full bg-surface shadow-xl',
+          'relative w-full bg-surface shadow-xl',
           variant === 'sheet'
-            ? 'animate-sheet max-h-[90vh] overflow-y-auto rounded-t-3xl pb-[env(safe-area-inset-bottom)]'
-            : 'animate-dialog max-w-md rounded-2xl',
+            ? 'animate-sheet max-h-[85vh] overflow-y-auto rounded-t-3xl pb-[env(safe-area-inset-bottom)]'
+            : 'animate-dialog max-h-[85vh] max-w-md overflow-y-auto rounded-2xl',
         )}
         onClick={(e) => e.stopPropagation()}
       >

@@ -115,6 +115,15 @@ export function installProvenanceTracking() {
     if ('boxId' in m && m.boxId && m.boxId !== obj.boxId) {
       extra.push({ at: new Date().toISOString(), type: 'moved', ref: m.boxId })
     }
+    // Placed loose in a room (taken out of its container).
+    if ('roomId' in m && m.roomId && m.roomId !== obj.roomId) {
+      extra.push({
+        at: new Date().toISOString(),
+        type: 'moved',
+        ref: m.roomId,
+        note: 'Placed out in the room',
+      })
+    }
     // 'in' check matters: clearing lentTo arrives as { lentTo: undefined }.
     if ('lentTo' in m && m.lentTo !== obj.lentTo) {
       if (m.lentTo) {

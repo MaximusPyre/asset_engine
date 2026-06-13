@@ -98,6 +98,7 @@ function buildWorld(
   rooms: Room[],
   fixtures: Fixture[],
   boxes: Box[],
+  decorModels: Map<string, Blob>,
   objectUrls: string[],
 ): WorldRefs {
   const W = building.mapWidth
@@ -284,6 +285,31 @@ function buildWorld(
 
   /* ------------------------------- garden ------------------------------- */
   for (const plant of building.garden ?? []) {
+    // Gacha decor pieces render their actual AI-built model.
+    const decorBlob = plant.decorId ? decorModels.get(plant.decorId) : undefined
+    if (decorBlob) {
+      const url = URL.createObjectURL(decorBlob)
+      objectUrls.push(url)
+      const holder = new THREE.Group()
+      holder.position.set(plant.x * W, 0, plant.y * H)
+      holder.userData = { decorPlantId: plant.id }
+      scene.add(holder)
+      tappables.push(holder)
+      const target = S * 0.16
+      loader.load(url, (gltf) => {
+        const obj = gltf.scene
+        const bbox = new THREE.Box3().setFromObject(obj)
+        const dims = bbox.getSize(new THREE.Vector3())
+        const scale = target / Math.max(dims.x, dims.y, dims.z, 1e-6)
+        obj.scale.setScalar(scale)
+        const center = bbox.getCenter(new THREE.Vector3())
+        obj.position.set(-center.x * scale, -bbox.min.y * scale, -center.z * scale)
+        holder.add(obj)
+      })
+      colliders.push({ cx: plant.x * W, cz: plant.y * H, hw: S * 0.02, hd: S * 0.02 })
+      continue
+    }
+
     const def = PLANT_DEFS[plant.kind]
     const growth = plantGrowth(plant)
     const mesh = makePlantMesh(
@@ -373,6 +399,16 @@ export function BuildingWorldPage() {
     const ids = rooms.map((r) => r.id)
     return ids.length ? db.boxes.where('roomId').anyOf(ids).toArray() : []
   }, [rooms])
+  // Gacha decor placeable on the island (plants & exterior pieces).
+  const islandDecor = useLiveQuery(
+    () =>
+      db.decor
+        .where('stage')
+        .equals('ready')
+        .filter((d) => d.kind === 'plant' || d.kind === 'exterior')
+        .toArray(),
+    [],
+  )
 
   const hostRef = useRef<HTMLDivElement>(null)
   const joyRef = useRef<HTMLDivElement>(null)
@@ -389,10 +425,11 @@ export function BuildingWorldPage() {
     pitch: number
     target: THREE.Vector3
   } | null>(null)
-  const plantModeRef = useRef<GardenPlantKind | null>(null)
+  // Either a procedural plant kind, or "decor:<id>" for a gacha pull.
+  const plantModeRef = useRef<GardenPlantKind | `decor:${string}` | null>(null)
 
   const [mode, setMode] = useState<WorldMode>('orbit')
-  const [plantMode, setPlantMode] = useState<GardenPlantKind | null>(null)
+  const [plantMode, setPlantMode] = useState<GardenPlantKind | `decor:${string}` | null>(null)
   const [selectedRoom, setSelectedRoom] = useState<{ id: string; label: string } | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
   plantModeRef.current = plantMode
@@ -411,7 +448,9 @@ export function BuildingWorldPage() {
     if (!host || !building || !rooms || !fixtures || !boxes) return
 
     const objectUrls: string[] = []
-    const refs = buildWorld(host, building, rooms, fixtures, boxes, objectUrls)
+    const decorMap = new Map<string, Blob>()
+    for (const d of islandDecor ?? []) if (d.model3d) decorMap.set(d.id, d.model3d)
+    const refs = buildWorld(host, building, rooms, fixtures, boxes, decorMap, objectUrls)
     worldRef.current = refs
 
     const saved = camSaveRef.current
@@ -502,7 +541,7 @@ export function BuildingWorldPage() {
       for (const url of objectUrls) URL.revokeObjectURL(url)
       worldRef.current = null
     }
-  }, [building, rooms, fixtures, boxes])
+  }, [building, rooms, fixtures, boxes, islandDecor])
 
   /* ------------------------------ interactions ----------------------------- */
 
@@ -540,14 +579,36 @@ export function BuildingWorldPage() {
         setMsg('🚫 That spot is inside a room — plant on the lawn!')
         return
       }
-      const def = PLANT_DEFS[kind]
+
+      // Gacha decor: already paid for in diamonds — placing is free.
+      if (kind.startsWith('decor:')) {
+        const decorId = kind.slice(6)
+        const piece = (islandDecor ?? []).find((d) => d.id === decorId)
+        const plant: GardenPlant = {
+          id: uuid(),
+          kind: 'bush', // fallback renderer if the decor is ever deleted
+          x: nx,
+          y: nz,
+          plantedAt: Date.now(),
+          decorId,
+        }
+        void buildingsRepo.update(building.id, {
+          garden: [...(building.garden ?? []), plant],
+        })
+        emitLoot(`🎁 ${piece?.name ?? 'Decor'} placed!`)
+        setMsg(null)
+        setPlantMode(null)
+        return
+      }
+
+      const def = PLANT_DEFS[kind as GardenPlantKind]
       if (!spendCoins(def.costCoins, game.coins)) {
         setMsg(`Not enough coins — ${def.label.toLowerCase()}s cost ${def.costCoins} 🪙`)
         return
       }
       const plant: GardenPlant = {
         id: uuid(),
-        kind,
+        kind: kind as GardenPlantKind,
         x: nx,
         y: nz,
         color: def.colors[Math.floor(Math.random() * def.colors.length)],
@@ -581,6 +642,10 @@ export function BuildingWorldPage() {
             ? `${PLANT_DEFS[u.kind as GardenPlantKind].emoji} Fully grown!`
             : `${PLANT_DEFS[u.kind as GardenPlantKind].emoji} Growing… ${pct}%`,
         )
+        return
+      }
+      if (u?.decorPlantId) {
+        setMsg('🎁 AI-forged decor — digital cosmetic only')
         return
       }
       node = node.parent
@@ -728,8 +793,9 @@ export function BuildingWorldPage() {
         </div>
       ) : plantMode ? (
         <p className="pointer-events-none absolute inset-x-0 top-16 text-center text-xs font-bold text-white/90">
-          {PLANT_DEFS[plantMode].emoji} Tap the lawn to plant ·{' '}
-          {PLANT_DEFS[plantMode].costCoins} 🪙 each
+          {plantMode.startsWith('decor:')
+            ? '🎁 Tap the lawn to place your decor (free — you own it)'
+            : `${PLANT_DEFS[plantMode as GardenPlantKind].emoji} Tap the lawn to plant · ${PLANT_DEFS[plantMode as GardenPlantKind].costCoins} 🪙 each`}
         </p>
       ) : (
         <p className="pointer-events-none absolute inset-x-0 top-16 text-center text-[11px] font-medium text-white/60">
@@ -740,8 +806,8 @@ export function BuildingWorldPage() {
       )}
 
       {/* Garden bar */}
-      <div className="absolute inset-x-0 bottom-6 flex items-center justify-center gap-2 px-4">
-        <span className="rounded-full bg-slate-900/70 px-3 py-2 text-xs font-bold text-amber-300 backdrop-blur">
+      <div className="no-scrollbar absolute inset-x-0 bottom-6 flex items-center gap-2 overflow-x-auto px-4">
+        <span className="shrink-0 rounded-full bg-slate-900/70 px-3 py-2 text-xs font-bold text-amber-300 backdrop-blur">
           🪙 {game.coins}
         </span>
         {(Object.keys(PLANT_DEFS) as GardenPlantKind[]).map((kind) => (
@@ -749,7 +815,7 @@ export function BuildingWorldPage() {
             key={kind}
             type="button"
             onClick={() => setPlantMode((p) => (p === kind ? null : kind))}
-            className={`rounded-full px-3.5 py-2 text-sm font-bold backdrop-blur transition-colors ${
+            className={`shrink-0 rounded-full px-3.5 py-2 text-sm font-bold backdrop-blur transition-colors ${
               plantMode === kind
                 ? 'bg-emerald-500 text-white'
                 : 'bg-slate-900/70 text-white/85'
@@ -758,6 +824,30 @@ export function BuildingWorldPage() {
             {PLANT_DEFS[kind].emoji} {PLANT_DEFS[kind].costCoins}
           </button>
         ))}
+        {/* Owned gacha decor — place for free. */}
+        {(islandDecor ?? []).map((d) => (
+          <button
+            key={d.id}
+            type="button"
+            onClick={() =>
+              setPlantMode((p) => (p === `decor:${d.id}` ? null : (`decor:${d.id}` as const)))
+            }
+            className={`max-w-36 shrink-0 truncate rounded-full px-3.5 py-2 text-xs font-bold backdrop-blur transition-colors ${
+              plantMode === `decor:${d.id}`
+                ? 'bg-fuchsia-500 text-white'
+                : 'bg-slate-900/70 text-fuchsia-200'
+            }`}
+          >
+            🎁 {d.name}
+          </button>
+        ))}
+        <button
+          type="button"
+          onClick={() => navigate('/decor')}
+          className="shrink-0 rounded-full bg-violet-600/90 px-3.5 py-2 text-xs font-bold text-white backdrop-blur"
+        >
+          🎴 Packs
+        </button>
       </div>
 
       {/* Joystick */}

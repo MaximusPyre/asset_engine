@@ -3,7 +3,6 @@ import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { CheckIcon } from '@/components/ui/Icon'
 import { usePro } from './ProContext'
-import { ProCodeRedeem } from './ProCodeRedeem'
 import { PRO_BENEFITS, PRO_FEATURE_LABELS, type ProFeature } from './config'
 
 interface PaywallModalProps {
@@ -15,7 +14,6 @@ interface PaywallModalProps {
 export function PaywallModal({ open, feature, onClose }: PaywallModalProps) {
   const { isPro, price, busy, purchase, restore } = usePro()
   const [error, setError] = useState<string>()
-  const [showCodeEntry, setShowCodeEntry] = useState(false)
 
   // Close automatically once the unlock succeeds.
   useEffect(() => {
@@ -26,10 +24,7 @@ export function PaywallModal({ open, feature, onClose }: PaywallModalProps) {
   }, [open, isPro, onClose])
 
   useEffect(() => {
-    if (open) {
-      setError(undefined)
-      setShowCodeEntry(false)
-    }
+    if (open) setError(undefined)
   }, [open])
 
   const handlePurchase = async () => {
@@ -43,7 +38,6 @@ export function PaywallModal({ open, feature, onClose }: PaywallModalProps) {
 
   const handleRestore = async () => {
     setError(undefined)
-    setShowCodeEntry(true)
     try {
       await restore()
     } catch (err) {
@@ -65,6 +59,14 @@ export function PaywallModal({ open, feature, onClose }: PaywallModalProps) {
         </div>
       ) : (
         <div className="flex flex-col gap-4">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-lg text-slate-500 active:bg-slate-200"
+          >
+            ✕
+          </button>
           <div className="flex flex-col gap-1 text-center">
             <span className="mx-auto mb-1 inline-flex items-center rounded-full bg-brand-50 px-3 py-1 text-xs font-bold tracking-wide text-brand-700 uppercase">
               Manticore Pro
@@ -76,7 +78,7 @@ export function PaywallModal({ open, feature, onClose }: PaywallModalProps) {
               </p>
             ) : (
               <p className="text-sm text-slate-500">
-                A single one-time purchase. No subscription.
+                Monthly subscription — cancel anytime in Google Play.
               </p>
             )}
           </div>
@@ -103,10 +105,9 @@ export function PaywallModal({ open, feature, onClose }: PaywallModalProps) {
             <Button variant="ghost" block disabled={busy} onClick={handleRestore}>
               Restore purchase
             </Button>
-            {showCodeEntry && <ProCodeRedeem />}
           </div>
           <p className="text-center text-xs text-slate-400">
-            One-time payment, billed through Google Play.
+            Billed monthly through Google Play. Cancel anytime.
           </p>
         </div>
       )}

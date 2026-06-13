@@ -5,6 +5,7 @@ import { ArrivalDetectionProvider } from '@/features/location/ArrivalDetectionPr
 import { AchievementToast } from '@/features/game/AchievementToast'
 import { usePro } from '@/features/pro/ProContext'
 import { startWidgetStatsPublisher } from '@/features/widgets/widgetStats'
+import { useDecorTaskDriver } from '@/features/decor/useDecorTasks'
 import { isNativePlatform } from '@/lib/platform'
 import { cn } from '@/lib/cn'
 import { BottomNav } from './BottomNav'
@@ -26,6 +27,9 @@ export function AppShell() {
   useEffect(() => {
     startWidgetStatsPublisher(isPro)
   }, [isPro])
+
+  // Decor packs keep forging in the cloud wherever the user is.
+  useDecorTaskDriver()
 
   // Widget deep links: manticore://scan|find|items|world → in-app routes.
   useEffect(() => {

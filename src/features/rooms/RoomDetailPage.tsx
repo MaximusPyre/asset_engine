@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { db } from '@/db/database'
 import { containersRepo, fixturesRepo, roomsRepo } from '@/db/repositories'
 import type { Fixture } from '@/types'
 import { TopBar } from '@/components/layout/TopBar'
@@ -72,6 +73,21 @@ export function RoomDetailPage() {
   const fixtures = useLiveQuery(
     () => (roomId ? fixturesRepo.listByRoom(roomId) : []),
     [roomId],
+  )
+  // Items placed loose in this room (shown as map markers).
+  const looseItems = useLiveQuery(
+    () => (roomId ? db.items.where('roomId').equals(roomId).toArray() : []),
+    [roomId],
+  )
+  // Owned decor skins (gacha pulls) applicable to fixtures.
+  const decorSkins = useLiveQuery(
+    () =>
+      db.decor
+        .where('stage')
+        .equals('ready')
+        .filter((d) => d.kind === 'furniture-skin' || d.kind === 'structure-skin')
+        .toArray(),
+    [],
   )
   const referencePhotoUrl = useObjectUrl(room?.referencePhoto ?? null)
   const allRooms = useLiveQuery(() => roomsRepo.list(), [])
@@ -355,6 +371,7 @@ export function RoomDetailPage() {
             room={room}
             boxes={boxes}
             fixtures={fixtures}
+            looseItems={looseItems ?? []}
             placingBoxId={placingBoxId}
             highlightBoxId={placingBox || decorating ? null : locateBoxId}
             decorating={decorating}
@@ -525,6 +542,40 @@ export function RoomDetailPage() {
                     <p className="text-[10px] text-slate-400">
                       Applies in the walkthrough & dollhouse. Size also follows the
                       footprint you drag on the map.
+                    </p>
+                  </div>
+                )}
+
+                {/* Decor skin — swap the rendered model for a gacha pull. */}
+                {(decorSkins ?? []).some(
+                  (d) => d.skinFor === '*' || d.skinFor === selectedFixture.kind,
+                ) && (
+                  <div className="flex flex-col gap-1">
+                    <label className="text-xs font-semibold text-slate-600">
+                      🎨 Decor skin
+                    </label>
+                    <select
+                      value={selectedFixture.skinDecorId ?? ''}
+                      onChange={(e) =>
+                        void fixturesRepo.update(selectedFixture.id, {
+                          skinDecorId: e.target.value || undefined,
+                        })
+                      }
+                      className="rounded-xl border border-border bg-white px-3 py-2 text-sm"
+                    >
+                      <option value="">No skin (default look)</option>
+                      {(decorSkins ?? [])
+                        .filter(
+                          (d) => d.skinFor === '*' || d.skinFor === selectedFixture.kind,
+                        )
+                        .map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.name} ({d.rarity})
+                          </option>
+                        ))}
+                    </select>
+                    <p className="text-[11px] text-slate-400">
+                      Skins come from 🎴 Decor Packs and show in the 3D walkthrough.
                     </p>
                   </div>
                 )}

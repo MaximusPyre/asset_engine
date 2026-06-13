@@ -3,12 +3,16 @@ import { Card } from '@/components/ui/Card'
 import { TextField } from '@/components/ui/Field'
 import { openExternal } from '@/lib/openExternal'
 import {
+  CLOUD_ENGINES,
   MESH3D_PROVIDERS,
+  getCloudEngine,
   getMesh3DProvider,
   getProviderKey,
+  setCloudEngine,
   setMesh3DProvider,
   setProviderKey,
   testProviderKey,
+  type CloudEngine,
   type Mesh3DProvider,
 } from '@/features/scan3d/mesh3d'
 import { getAppraiserKey, setAppraiserKey } from '@/features/valuation/aiAppraise'
@@ -31,6 +35,7 @@ export function AiCloudSettings() {
   const [keyTest, setKeyTest] = useState<{ ok: boolean; message: string } | null>(null)
   const [testing, setTesting] = useState(false)
   const [openaiDraft, setOpenaiDraft] = useState(getAppraiserKey)
+  const [engine, setEngine] = useState<CloudEngine>(getCloudEngine)
   const [savedMsg, setSavedMsg] = useState<string | null>(null)
 
   const providerInfo = MESH3D_PROVIDERS.find((p) => p.id === provider) ?? MESH3D_PROVIDERS[0]!
@@ -53,6 +58,7 @@ export function AiCloudSettings() {
 
   const save = () => {
     setMesh3DProvider(provider)
+    setCloudEngine(engine)
     if (providerInfo.needsKey) setProviderKey(provider, keyDraft)
     setAppraiserKey(openaiDraft)
     setSavedMsg('✓ Saved.')
@@ -72,6 +78,37 @@ export function AiCloudSettings() {
           per {APPRAISE_ITEMS_PER_DIAMOND_BASE} items (
           {APPRAISE_ITEMS_PER_DIAMOND_PRO} with Pro).
         </p>
+
+        {/* Cloud engine — which AI builds the mesh (same diamond price). */}
+        <div className="flex flex-col gap-1.5">
+          <p className="text-xs font-bold uppercase tracking-wide text-slate-400">
+            3D scan engine
+          </p>
+          <div className="grid grid-cols-2 gap-1.5">
+            {CLOUD_ENGINES.map((e) => (
+              <button
+                key={e.id}
+                type="button"
+                onClick={() => {
+                  setEngine(e.id)
+                  setCloudEngine(e.id)
+                }}
+                className={`rounded-xl border px-3 py-2 text-left transition-colors ${
+                  engine === e.id
+                    ? 'border-violet-400 bg-violet-50'
+                    : 'border-slate-200 bg-white'
+                }`}
+              >
+                <span className="block text-sm font-semibold text-slate-800">
+                  {e.name}
+                </span>
+                <span className="mt-0.5 block text-[11px] leading-snug text-slate-500">
+                  {e.blurb}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
 
         <button
           type="button"
