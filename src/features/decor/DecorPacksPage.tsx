@@ -11,6 +11,8 @@ import { MANTICORE_3D_ENDPOINT } from '@/features/scan3d/mesh3d'
 import { decorPackDiamondCost, type DecorPackSize } from '@/features/game/economy'
 import { useWallet, emitLoot } from '@/features/game/wallet'
 import { PACK_THEMES, RARITY_INFO, buyDecorPack, type PackTheme } from './decorPacks'
+import { buildListingDraftForDecor } from '@/features/resell/listingDraft'
+import { ResellListSheet } from '@/features/resell/ResellListSheet'
 import type { DecorItem } from '@/types'
 
 /**
@@ -27,6 +29,9 @@ export function DecorPacksPage() {
   const [openingPack, setOpeningPack] = useState<string | null>(null)
   const [viewing, setViewing] = useState<DecorItem | null>(null)
   const [deleting, setDeleting] = useState<DecorItem | null>(null)
+  const [exporting, setExporting] = useState(false)
+  const [resellOpen, setResellOpen] = useState(false)
+  const [resellDecor, setResellDecor] = useState<DecorItem | null>(null)
 
 
   const packs = useMemo(() => {
@@ -242,27 +247,82 @@ export function DecorPacksPage() {
                 `🚪 Apply as a skin to a ${viewing.skinFor ?? 'structure'}`}
             </p>
             {viewing.model3d && <Model3DViewer glb={viewing.model3d} />}
-            <div className="mt-3 flex gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setDeleting(viewing)
-                  setViewing(null)
-                }}
-                className="rounded-xl border border-red-200 px-3 py-2 text-xs font-semibold text-red-600"
-              >
-                Delete
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewing(null)}
-                className="flex-1 rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white"
-              >
-                Close
-              </button>
+            <div className="mt-3 flex flex-col gap-2">
+              {viewing.model3d && (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={exporting}
+                    onClick={async () => {
+                      setExporting(true)
+                      try {
+                        const { shareOrDownload } = await import('@/lib/labelRender')
+                        const safe = viewing.name.replace(/[^\w-]+/g, '_').slice(0, 40)
+                        await shareOrDownload(
+                          viewing.model3d!,
+                          `${safe}.glb`,
+                          `${viewing.name} — textured 3D model`,
+                        )
+                      } finally {
+                        setExporting(false)
+                      }
+                    }}
+                    className="rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-700"
+                  >
+                    {exporting ? 'Exporting…' : '🧊 Export for 3D print'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResellDecor(viewing)
+                      setResellOpen(true)
+                    }}
+                    className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700"
+                  >
+                    🏷️ Print & list
+                  </button>
+                </div>
+              )}
+              <p className="text-[10px] leading-relaxed text-slate-400">
+                Baby flow: pull → export textured GLB → print → list on eBay.
+              </p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleting(viewing)
+                    setViewing(null)
+                  }}
+                  className="rounded-xl border border-red-200 px-3 py-2 text-xs font-semibold text-red-600"
+                >
+                  Delete
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewing(null)}
+                  className="flex-1 rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white"
+                >
+                  Close
+                </button>
+              </div>
             </div>
           </div>
         </div>
+      )}
+
+      {resellDecor && (
+        <ResellListSheet
+          open={resellOpen}
+          onClose={() => {
+            setResellOpen(false)
+            setResellDecor(null)
+          }}
+          draft={buildListingDraftForDecor(
+            resellDecor.name,
+            RARITY_INFO[resellDecor.rarity].label,
+          )}
+          itemId={resellDecor.id}
+        />
       )}
 
       <ConfirmDialog

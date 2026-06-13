@@ -28,6 +28,14 @@ export const itemsRepo = {
     await db.items.update(id, { ...changes, updatedAt: now() })
   },
 
+  async clearResaleListing(id: Id): Promise<void> {
+    await db.items.update(id, (item) => {
+      delete item.resaleListingUrl
+      delete item.resaleListingSku
+      item.updatedAt = now()
+    })
+  },
+
   async remove(id: Id): Promise<void> {
     await db.items.delete(id)
   },

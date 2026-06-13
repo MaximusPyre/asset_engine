@@ -470,6 +470,10 @@ export interface Item {
   soldAt?: string
   soldPrice?: number
   soldFees?: number
+  /** Active resale listing URL (eBay item link). */
+  resaleListingUrl?: string
+  /** eBay inventory SKU used for the active listing (may differ from item id). */
+  resaleListingSku?: string
   /** Append-only lifecycle log: acquired, moved, lent, returned, sold… */
   history?: ItemEvent[]
   createdAt: Timestamp

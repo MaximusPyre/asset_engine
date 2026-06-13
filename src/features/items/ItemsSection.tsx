@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { itemsRepo } from '@/db/repositories'
 import type { Item } from '@/types'
@@ -34,6 +35,7 @@ interface ItemsSectionProps {
 }
 
 export function ItemsSection({ boxId, autoAddItem, editItemId }: ItemsSectionProps) {
+  const navigate = useNavigate()
   const items = useLiveQuery(() => itemsRepo.listByBox(boxId), [boxId])
   const [editing, setEditing] = useState<Item | 'new' | null>(null)
   const [importing, setImporting] = useState(false)
@@ -49,10 +51,10 @@ export function ItemsSection({ boxId, autoAddItem, editItemId }: ItemsSectionPro
     if (!editItemId || consumedDeepLink || !items) return
     const target = items.find((it) => it.id === editItemId)
     if (target) {
-      setEditing(target)
+      navigate(`/items/${target.id}`)
       setConsumedDeepLink(true)
     }
-  }, [editItemId, items, consumedDeepLink])
+  }, [editItemId, items, consumedDeepLink, navigate])
 
   const total = useMemo(
     () =>
@@ -96,7 +98,7 @@ export function ItemsSection({ boxId, autoAddItem, editItemId }: ItemsSectionPro
       ) : (
         <div className="grid grid-cols-3 gap-2.5">
           {(items ?? []).map((item) => (
-            <ItemTile key={item.id} item={item} onClick={() => setEditing(item)} />
+            <ItemTile key={item.id} item={item} onClick={() => navigate(`/items/${item.id}`)} />
           ))}
         </div>
       )}
@@ -199,9 +201,21 @@ interface ItemFormProps {
   boxId: string
   item: Item | null
   onDone: () => void
+  /** Focus name field on open (off on read-only detail pages). */
+  autoFocus?: boolean
+  /** Hide link when already on the full item page. */
+  hideFullPageLink?: boolean
 }
 
-function ItemForm({ boxId, item, onDone }: ItemFormProps) {
+/** The full item editor — shared by the container modal and the item detail page. */
+export function ItemForm({
+  boxId,
+  item,
+  onDone,
+  autoFocus = true,
+  hideFullPageLink = false,
+}: ItemFormProps) {
+  const navigate = useNavigate()
   const { isPro, openPaywall } = usePro()
   const [name, setName] = useState(item?.name ?? '')
   const [quantity, setQuantity] = useState(String(item?.quantity ?? 1))
@@ -335,6 +349,18 @@ function ItemForm({ boxId, item, onDone }: ItemFormProps) {
 
   return (
     <div className="flex flex-col gap-4">
+      {item && !hideFullPageLink && (
+        <button
+          type="button"
+          onClick={() => {
+            onDone()
+            navigate(`/items/${item.id}`)
+          }}
+          className="rounded-xl border border-brand-200 bg-brand-50 px-3 py-2 text-xs font-semibold text-brand-700"
+        >
+          Open full item page →
+        </button>
+      )}
       {/* Photo */}
       <div className="flex items-center gap-4">
         <div className="h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-border bg-surface-muted">
@@ -436,7 +462,7 @@ function ItemForm({ boxId, item, onDone }: ItemFormProps) {
           setName(e.target.value)
           setError(undefined)
         }}
-        autoFocus
+        autoFocus={autoFocus}
       />
       <div className="grid grid-cols-2 gap-3">
         <TextField

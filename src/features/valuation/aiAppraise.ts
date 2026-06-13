@@ -6,26 +6,30 @@ import { addDiamonds, diamondBalance, spendDiamonds } from '@/features/game/wall
 import { confirmDiamondSpend } from '@/features/game/diamondConfirm'
 import { appraiseDiamondCost } from '@/features/game/economy'
 import type { Item } from '@/types'
+import {
+  APPRAISE_BATCH_SIZE,
+  APPRAISE_RESPONSES_URL,
+  buildAppraiseRequest,
+  parseAppraisalResponse,
+  type ItemPayload,
+  type Valued,
+} from './appraiseApi'
 
 /**
  * AI Appraiser (Pro): estimates resale values for unpriced items so the
  * whole inventory becomes an AI-valued digital twin.
  *
+ * Uses OpenAI Responses API with hosted **web_search** — looks up current
+ * used prices on eBay, Mercari, etc. before estimating.
+ *
  * Two modes:
- * - Manticore Cloud (default once the AI proxy is deployed): zero setup,
- *   charged in diamonds — 1 💎 per 20 items, per 40 with the Pro discount.
- *   Diamonds are charged up front and the unused share is refunded if a
- *   batch fails mid-run.
- * - BYO OpenAI key (advanced, Settings → AI & Cloud): direct calls, free
- *   from us, user pays OpenAI.
+ * - Manticore Cloud (default): zero setup, charged in diamonds.
+ * - BYO OpenAI key (Settings → AI & Cloud): direct calls, user pays OpenAI.
  *
  * Estimates land in `item.value`, so every valuation rollup updates live.
  */
 
 const KEY_STORAGE = 'manticore.appraiser.apiKey'
-const API_URL = 'https://api.openai.com/v1/chat/completions'
-const MODEL = 'gpt-4o-mini'
-const BATCH_SIZE = 20
 
 export class AppraiseError extends Error {}
 
@@ -60,9 +64,6 @@ export function unpricedItems(items: Item[]): Item[] {
   return items.filter((i) => i.value == null || i.value === 0)
 }
 
-type ItemPayload = { id: string; name: string; notes?: string; quantity?: number }
-type Valued = { id?: string; value?: number }
-
 async function httpJson(opts: {
   url: string
   headers: Record<string, string>
@@ -85,7 +86,7 @@ async function httpJson(opts: {
   return { status: res.status, data: await res.json().catch(() => ({})) }
 }
 
-/** One batch via the Manticore AI proxy (our key, server-side prompt). */
+/** One batch via the Manticore AI proxy (our key, server-side web search). */
 async function cloudBatch(items: ItemPayload[]): Promise<Valued[]> {
   const { status, data } = await httpJson({
     url: `${MANTICORE_3D_ENDPOINT}/api/appraise`,
@@ -100,33 +101,12 @@ async function cloudBatch(items: ItemPayload[]): Promise<Valued[]> {
   return Array.isArray(data.values) ? (data.values as Valued[]) : []
 }
 
-/** One batch straight to OpenAI with the user's own key. */
+/** One batch via OpenAI Responses + web_search with the user's own key. */
 async function byoBatch(items: ItemPayload[], key: string): Promise<Valued[]> {
-  const listing = items
-    .map(
-      (i) =>
-        `- id: ${i.id} | name: ${i.name}${i.notes ? ` | notes: ${i.notes.slice(0, 120)}` : ''}${
-          (i.quantity ?? 1) > 1 ? ` | qty: ${i.quantity} (value PER UNIT)` : ''
-        }`,
-    )
-    .join('\n')
-
   const { status, data } = await httpJson({
-    url: API_URL,
+    url: APPRAISE_RESPONSES_URL,
     headers: { Authorization: `Bearer ${key}` },
-    body: {
-      model: MODEL,
-      response_format: { type: 'json_object' },
-      temperature: 0.2,
-      messages: [
-        {
-          role: 'system',
-          content:
-            'You are a secondhand-market appraiser. Estimate fair used resale value in USD for household items based on their names and notes. Be realistic: generic used goods are cheap; only known brands/models carry premiums. Respond ONLY with JSON: {"values": [{"id": "<item id>", "value": <number>}]}. Use 0 if an item is unidentifiable.',
-        },
-        { role: 'user', content: `Appraise these items:\n${listing}` },
-      ],
-    },
+    body: buildAppraiseRequest(items),
   })
 
   if (status === 401 || status === 403) {
@@ -139,15 +119,11 @@ async function byoBatch(items: ItemPayload[], key: string): Promise<Valued[]> {
     const err = data.error as { message?: string } | undefined
     throw new AppraiseError(err?.message ?? `Appraisal request failed (${status}).`)
   }
-  const choices = data.choices as { message?: { content?: string } }[] | undefined
-  const content = choices?.[0]?.message?.content
-  if (!content) throw new AppraiseError('The AI returned an empty response.')
-  try {
-    const parsed = JSON.parse(content)
-    return Array.isArray(parsed.values) ? parsed.values : []
-  } catch {
-    throw new AppraiseError('Could not parse the AI response — try again.')
+  const values = parseAppraisalResponse(data)
+  if (values.length === 0) {
+    throw new AppraiseError('The AI returned an empty response — try again.')
   }
+  return values
 }
 
 export interface AppraiseResult {
@@ -164,6 +140,7 @@ export interface AppraiseResult {
 export async function appraiseItems(
   items: Item[],
   onProgress: (done: number, total: number) => void,
+  isPro = false,
 ): Promise<AppraiseResult> {
   const mode = appraiserMode()
   const key = getAppraiserKey()
@@ -178,7 +155,7 @@ export async function appraiseItems(
   // Cloud mode: charge diamonds for the whole run up front.
   let diamondsSpent = 0
   if (mode === 'manticore') {
-    diamondsSpent = appraiseDiamondCost(items.length)
+    diamondsSpent = appraiseDiamondCost(items.length, isPro)
     if (diamondBalance() < diamondsSpent) {
       throw new AppraiseError(
         `This run costs ${diamondsSpent} 💎 and you have ${diamondBalance()} 💎 — grab a pack in the Coin Store.`,
@@ -198,8 +175,8 @@ export async function appraiseItems(
   let appraised = 0
   let totalValue = 0
 
-  for (let start = 0; start < items.length; start += BATCH_SIZE) {
-    const batch = items.slice(start, start + BATCH_SIZE)
+  for (let start = 0; start < items.length; start += APPRAISE_BATCH_SIZE) {
+    const batch = items.slice(start, start + APPRAISE_BATCH_SIZE)
     const payload: ItemPayload[] = batch.map((i) => ({
       id: i.id,
       name: i.name,
@@ -233,7 +210,7 @@ export async function appraiseItems(
       totalValue += value * (byId.get(v.id)!.quantity ?? 1)
     }
 
-    onProgress(Math.min(start + BATCH_SIZE, items.length), items.length)
+    onProgress(Math.min(start + APPRAISE_BATCH_SIZE, items.length), items.length)
   }
 
   return { appraised, totalValue, diamondsSpent }

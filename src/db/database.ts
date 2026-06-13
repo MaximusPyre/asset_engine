@@ -124,6 +124,27 @@ export class ManticoreDatabase extends Dexie {
       fixtures: 'id, roomId, kind, createdAt',
       decor: 'id, kind, rarity, packId, stage, createdAt',
     })
+
+    // v8: rename mercariListingUrl → resaleListingUrl (eBay pivot).
+    this.version(8)
+      .stores({
+        rooms: 'id, name, buildingId, createdAt',
+        boxes: 'id, code, label, roomId, parentId, parentType, containerType, status, createdAt',
+        items: 'id, boxId, roomId, name, createdAt',
+        buildings: 'id, name, createdAt',
+        arrivalEvents: 'id, buildingId, triggeredAt',
+        tags: 'id, &code, targetType, targetId, status, createdAt',
+        fixtures: 'id, roomId, kind, createdAt',
+        decor: 'id, kind, rarity, packId, stage, createdAt',
+      })
+      .upgrade(async (tx) => {
+        await tx.table('items').toCollection().modify((item: Item & { mercariListingUrl?: string }) => {
+          if (item.mercariListingUrl && !item.resaleListingUrl) {
+            item.resaleListingUrl = item.mercariListingUrl
+            delete item.mercariListingUrl
+          }
+        })
+      })
   }
 }
 

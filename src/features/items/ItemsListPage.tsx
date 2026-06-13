@@ -4,14 +4,17 @@ import { useNavigate } from 'react-router-dom'
 import { db } from '@/db/database'
 import { TopBar } from '@/components/layout/TopBar'
 import { Card } from '@/components/ui/Card'
+import { Button } from '@/components/ui/Button'
+import { Modal } from '@/components/ui/Modal'
 import { PageLoader } from '@/components/ui/Spinner'
-import { SearchIcon } from '@/components/ui/Icon'
+import { PlusIcon, SearchIcon } from '@/components/ui/Icon'
 import { formatCurrency } from '@/lib/format'
 import { useObjectUrl } from '@/lib/useObjectUrl'
 import {
   buildLocationMaps,
   formatLocationPath,
   resolveItemPath,
+  resolveContainerPath,
 } from '@/features/containers/location'
 import { useItemMeshTasks } from '@/features/scan3d/useItemMesh'
 import { STATUS_BADGE } from './provenance'
@@ -26,6 +29,7 @@ export function ItemsListPage() {
   const navigate = useNavigate()
   const inputRef = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState('')
+  const [pickerOpen, setPickerOpen] = useState(false)
 
   const items = useLiveQuery(() => db.items.toArray(), [])
   const containers = useLiveQuery(() => db.boxes.toArray(), [])
@@ -79,20 +83,29 @@ export function ItemsListPage() {
       />
 
       <div className="flex flex-col gap-4 p-4">
-        <div className="relative">
-          <SearchIcon
-            width={18}
-            height={18}
-            className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
-          />
-          <input
-            ref={inputRef}
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search all items…"
-            className="w-full rounded-2xl border border-border bg-white py-3 pl-10 pr-4 text-sm outline-none focus:border-brand-400"
-          />
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <SearchIcon
+              width={18}
+              height={18}
+              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+            />
+            <input
+              ref={inputRef}
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search all items…"
+              className="w-full rounded-2xl border border-border bg-white py-3 pl-10 pr-4 text-sm outline-none focus:border-brand-400"
+            />
+          </div>
+          <Button
+            size="md"
+            leftIcon={<PlusIcon width={18} height={18} />}
+            onClick={() => setPickerOpen(true)}
+          >
+            Add
+          </Button>
         </div>
 
         {filtered.length === 0 ? (
@@ -112,18 +125,61 @@ export function ItemsListPage() {
                     ? `${rooms?.find((r) => r.id === item.roomId)?.name ?? 'Room'} · loose`
                     : formatLocationPath(resolveItemPath(item.boxId, maps), ' › ')
                 }
-                onClick={() =>
-                  item.boxId
-                    ? navigate(`/containers/${item.boxId}?item=${item.id}`)
-                    : item.roomId
-                      ? navigate(`/rooms/${item.roomId}/walk?find=${item.id}`)
-                      : undefined
-                }
+                onClick={() => navigate(`/items/${item.id}`)}
               />
             ))}
           </div>
         )}
       </div>
+
+      {/* "Add item" needs a home: pick which container it goes into. */}
+      <Modal open={pickerOpen} onClose={() => setPickerOpen(false)} title="Add item to…">
+        <div className="flex flex-col gap-1.5">
+          {(containers ?? []).length === 0 ? (
+            <div className="flex flex-col gap-3">
+              <p className="text-sm text-slate-500">
+                You don't have any containers yet — every item lives in one.
+              </p>
+              <Button block onClick={() => navigate('/containers/new')}>
+                📦 Create your first container
+              </Button>
+            </div>
+          ) : (
+            <>
+              {[...(containers ?? [])]
+                .sort((a, b) => a.label.localeCompare(b.label))
+                .map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => navigate(`/containers/${c.id}?add=1`)}
+                    className="flex items-center justify-between rounded-xl border border-border bg-white px-4 py-3 text-left active:bg-surface-muted"
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-semibold text-slate-800">
+                        📦 {c.label}
+                      </span>
+                      <span className="block truncate text-xs text-slate-400">
+                        {maps
+                          ? formatLocationPath(resolveContainerPath(c.id, maps), ' › ') ||
+                            'Unplaced'
+                          : ''}
+                      </span>
+                    </span>
+                    <PlusIcon width={18} height={18} className="shrink-0 text-brand-500" />
+                  </button>
+                ))}
+              <Button
+                variant="ghost"
+                block
+                onClick={() => navigate('/containers/new')}
+              >
+                + New container
+              </Button>
+            </>
+          )}
+        </div>
+      </Modal>
     </>
   )
 }

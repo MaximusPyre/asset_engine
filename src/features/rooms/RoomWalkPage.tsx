@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import * as THREE from 'three'
@@ -153,7 +153,8 @@ export interface WalkSceneProps {
   /** Title pill text; defaults to the room name. */
   title?: string
   onBack: () => void
-  /** Open a tapped container; omit (tours) to hide the Open action. */
+  /** Open a tapped container; omit (tours) to hide the Open action. Legacy — prefer
+   *  the built-in in-world container drawer when `items` is provided. */
   onOpenBox?: (boxId: string) => void
   /** Travel through a linked stairs/door portal. */
   onTravel: (roomId: string) => void
@@ -219,6 +220,8 @@ export function WalkScene({
     fixtureId: string
     fixtureName: string
   } | null>(null)
+  /** In-world container browser — grab items without leaving the walkthrough. */
+  const [browseBox, setBrowseBox] = useState<{ id: string; label: string } | null>(null)
   const findTargetRef = useRef<FindTargetInfo | null>(null)
   findTargetRef.current = findTarget
   const findHudRef = useRef<HTMLDivElement>(null)
@@ -707,6 +710,20 @@ export function WalkScene({
     void finishDrop({ x: nx, y: ny, surface: 'floor' })
   }
 
+  // Items grouped by container (in-world browse drawer).
+  const itemsByBox = useMemo(() => {
+    const map = new Map<string, Item[]>()
+    for (const it of items ?? []) {
+      if (it.status != null && it.status !== 'owned') continue
+      if (!it.boxId) continue
+      ;(map.get(it.boxId) ?? map.set(it.boxId, []).get(it.boxId)!).push(it)
+    }
+    for (const list of map.values()) list.sort((a, b) => a.name.localeCompare(b.name))
+    return map
+  }, [items])
+
+  const browseItems = browseBox ? (itemsByBox.get(browseBox.id) ?? []) : []
+
   // Searchable list for the finder overlay (everything in this room).
   const findables = (() => {
     const seen = new Set<string>()
@@ -949,6 +966,79 @@ export function WalkScene({
         </div>
       )}
 
+      {/* In-world container drawer — browse & grab without leaving. */}
+      {browseBox && (
+        <div className="absolute inset-0 z-10 flex flex-col bg-slate-950/85 backdrop-blur-sm">
+          <div className="flex items-center justify-between gap-2 p-4 pt-[max(1rem,env(safe-area-inset-top))]">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-bold text-white">📦 {browseBox.label}</p>
+              <p className="text-xs text-white/50">
+                {browseItems.length} item{browseItems.length === 1 ? '' : 's'} inside
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setBrowseBox(null)}
+              className="rounded-full bg-white/10 px-3 py-2 text-sm font-bold text-white"
+            >
+              ✕
+            </button>
+          </div>
+          <div className="no-scrollbar flex-1 overflow-y-auto px-4 pb-8">
+            {browseItems.length === 0 ? (
+              <p className="pt-10 text-center text-sm text-white/50">This container is empty.</p>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                {browseItems.map((it) => (
+                  <div
+                    key={it.id}
+                    className="flex items-center justify-between gap-2 rounded-xl bg-white/10 px-4 py-3"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold text-white">
+                        {it.name}
+                        {(it.quantity ?? 1) > 1 ? ` ×${it.quantity}` : ''}
+                      </span>
+                      {it.model3d && (
+                        <span className="text-[10px] font-bold text-violet-300">🧊 3D model</span>
+                      )}
+                    </span>
+                    {onMoveItem && !held && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHeld({ id: it.id, label: it.name })
+                          setBrowseBox(null)
+                          setSelected(null)
+                        }}
+                        className="shrink-0 rounded-full bg-amber-500 px-3 py-1.5 text-xs font-bold text-white"
+                      >
+                        ✋ Grab
+                      </button>
+                    )}
+                    {held && (
+                      <button
+                        type="button"
+                        onClick={() => void placeHeldInto(browseBox.id)}
+                        className="shrink-0 rounded-full bg-emerald-500 px-3 py-1.5 text-xs font-bold text-white"
+                      >
+                        📥 Stash
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          {held && (
+            <p className="border-t border-white/10 px-4 py-3 text-center text-xs font-semibold text-amber-200">
+              ✋ Holding {held.label} — close and tap another container to stash, or put down
+              here.
+            </p>
+          )}
+        </div>
+      )}
+
       {/* Joystick */}
       {mode === 'walk' && (
         <div
@@ -1001,7 +1091,19 @@ export function WalkScene({
                 📥 Stash here
               </button>
             )}
-            {selected.kind === 'box' && onOpenBox && (
+            {selected.kind === 'box' && (items || onMoveItem) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setBrowseBox({ id: selected.id, label: selected.label })
+                  setSelected(null)
+                }}
+                className="rounded-full bg-brand-500 px-3 py-1 text-xs font-bold"
+              >
+                📂 Open
+              </button>
+            )}
+            {selected.kind === 'box' && onOpenBox && !items && (
               <button
                 type="button"
                 onClick={() => onOpenBox(selected.id)}
@@ -1140,7 +1242,6 @@ export function RoomWalkPage() {
       decorModels={decorModels}
       initialFindId={findId}
       onBack={() => navigate(-1)}
-      onOpenBox={(id) => navigate(`/containers/${id}`)}
       onTravel={(id) => navigate(`/rooms/${id}/walk`, { replace: true })}
       onExitOutside={
         room.buildingId
@@ -1228,6 +1329,40 @@ function resolveCollisions(
     p.x = c.cx + lx * cos - lz * sin
     p.z = c.cz + lx * sin + lz * cos
   }
+}
+
+/** Mount an item's scanned GLB at a world spot (matches walk-scene sizing). */
+function mountItemGlb(
+  loader: GLTFLoader,
+  blob: Blob,
+  px: number,
+  baseY: number,
+  pz: number,
+  iSize: number,
+  userData: Record<string, unknown>,
+  scene: THREE.Scene,
+  tappables: THREE.Object3D[],
+  objectUrls: string[],
+  onMount?: (holder: THREE.Group) => void,
+): void {
+  const url = URL.createObjectURL(blob)
+  objectUrls.push(url)
+  const holder = new THREE.Group()
+  holder.userData = userData
+  holder.position.set(px, 0, pz)
+  scene.add(holder)
+  tappables.push(holder)
+  onMount?.(holder)
+  loader.load(url, (gltf) => {
+    const obj = gltf.scene
+    const bbox = new THREE.Box3().setFromObject(obj)
+    const dims = bbox.getSize(new THREE.Vector3())
+    const scale = (iSize * 2.4) / Math.max(dims.x, dims.y, dims.z, 1e-6)
+    obj.scale.setScalar(scale)
+    const center = bbox.getCenter(new THREE.Vector3())
+    obj.position.set(-center.x * scale, baseY - bbox.min.y * scale, -center.z * scale)
+    holder.add(obj)
+  })
 }
 
 function applyMode(
@@ -1600,6 +1735,24 @@ function buildScene(
       const iz = pz + Math.sin(angle) * ringR
       const iSize = size * 0.34
       const userData = { itemId: it.id, label: it.name, boxId: b.id }
+      const itemY = topY + iSize * 0.55
+
+      if (it.model3d) {
+        mountItemGlb(
+          loader,
+          it.model3d,
+          ix,
+          itemY,
+          iz,
+          iSize,
+          userData,
+          scene,
+          tappables,
+          objectUrls,
+          (holder) => track(boxObjs, b.id, holder),
+        )
+        return
+      }
 
       if (it.photo) {
         const url = URL.createObjectURL(it.photo)
@@ -1655,6 +1808,22 @@ function buildScene(
       baseY = iSize * 0.4
     }
     const userData = { itemId: it.id, label: it.name, boxId: '' }
+
+    if (it.model3d) {
+      mountItemGlb(
+        loader,
+        it.model3d,
+        px,
+        baseY,
+        pz,
+        iSize,
+        userData,
+        scene,
+        tappables,
+        objectUrls,
+      )
+      continue
+    }
 
     const photoBlob = it.modelIcon ?? it.photo
     if (photoBlob) {

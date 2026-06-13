@@ -200,6 +200,101 @@ cd android && ./gradlew bundleRelease
 - [x] Share a tour file + (after worker deploy) publish/visit by code.
 - [x] Background location: full opt-in flow, then arrival notification with app killed.
 
+## eBay Sell API (v2.23.0 — Sign in with eBay)
+
+Mercari has no US seller API. We use **eBay OAuth** + Sell Inventory API so each user
+connects their own eBay account in Settings.
+
+### Where RuName comes from (you don’t “find” it — eBay creates it)
+
+On developer.ebay.com → your app → **User Tokens** (the page in your screenshot):
+
+1. Ignore the top **“Get a Token Here”** block (that’s for testing one account manually).
+2. Scroll to **“Get a Token from eBay via Your Application”**.
+3. Click **+ Add eBay Redirect URL** (table is empty until you do this).
+4. Fill the form:
+
+| eBay form field | Value |
+|-----------------|-------|
+| **Display Title** | `Manticore Asset Engine` |
+| **Privacy Policy URL** | your website or tours worker URL |
+| **Auth Accepted URL** | `https://manticore-3d-proxy.manticoreassetengine.workers.dev/api/ebay/oauth/callback` |
+| **Auth Declined URL** | same URL is fine |
+| **OAuth Enabled** | **Yes** |
+
+5. Save. The table now shows a row — copy the **RuName** column (looks like
+   `YourCompany-YourApp-PRD-abc123…`). That short string **is** the RuName.
+   It is **not** the https URL. OAuth uses RuName as `redirect_uri`.
+
+**Sandbox vs Production:** create a RuName in **both** environments if you test
+sandbox keys. Sandbox RuNames and production RuNames are different rows.
+
+### Application keys
+
+developer.ebay.com → **Application Keys** → copy for the environment you use:
+
+- **App ID (Client ID)** → `EBAY_CLIENT_ID`
+- **Cert ID (Client Secret)** → `EBAY_CLIENT_SECRET`
+
+OAuth scopes needed (enable on the app): `sell.inventory`, `sell.account`
+
+### Worker secrets
+
+```bash
+cd server/manticore-3d-proxy
+npx wrangler secret put EBAY_CLIENT_ID      # App ID
+npx wrangler secret put EBAY_CLIENT_SECRET  # Cert ID
+npx wrangler secret put EBAY_RUNAME         # paste the RuName STRING from the table
+# only when using sandbox keys:
+npx wrangler secret put EBAY_SANDBOX        # value: true
+npx wrangler deploy
+```
+
+### Seller account (each user, in eBay)
+
+My eBay → **Business policies** — create shipping, payment, and return policies
+(required before publish).
+
+### In-app flow
+
+Settings → eBay → **Connect eBay account** → browser sign-in → returns to app →
+**Load business policies** → set default **category ID** → item page → **List on eBay**.
+
+### Troubleshooting: `unauthorized client` / `oauth client was not found` (401)
+
+This almost always means **App ID environment mismatch**:
+
+| Your keys from… | Worker must use… | RuName from… |
+|-----------------|------------------|--------------|
+| **Sandbox** tab on Application Keys | `EBAY_SANDBOX=true` | Sandbox → User Tokens |
+| **Production** tab | do **not** set `EBAY_SANDBOX` | Production → User Tokens |
+
+Also check:
+
+- `EBAY_CLIENT_ID` = **App ID (Client ID)**, NOT Cert ID (Client Secret)
+- `EBAY_RUNAME` = the **RuName string** from the table, NOT the https callback URL
+- RuName and App ID must both be from the **same** environment (Sandbox or Production)
+- Sandbox App IDs usually contain `-SBX-` in the name; Production has `-PRD-`
+
+After fixing secrets: `npx wrangler deploy`. Verify:
+
+```bash
+curl -s -H "X-MAE-App: YOUR_APP_SECRET" \
+  https://manticore-3d-proxy.manticoreassetengine.workers.dev/api/ebay/config
+```
+
+Should show `"sandbox": true/false` matching your keys and an `"authHost"` that matches
+(`auth.sandbox.ebay.com` vs `auth.ebay.com`).
+
+After saving the Redirect URL, open this in a browser (replace `YOUR_CLIENT_ID` and `YOUR_RUNAME`):
+
+```
+https://auth.ebay.com/oauth2/authorize?client_id=YOUR_CLIENT_ID&response_type=code&redirect_uri=YOUR_RUNAME&scope=https%3A%2F%2Fapi.ebay.com%2Foauth%2Fapi_scope%2Fsell.inventory%20https%3A%2F%2Fapi.ebay.com%2Foauth%2Fapi_scope%2Fsell.account&prompt=login
+```
+
+After you click Agree, the browser should hit our worker callback, then redirect to
+`manticore://ebay/oauth?pending=…` (on phone) or show a redirect (on desktop).
+
 ## 7. Worker rate caps (RECOMMENDED before launch — 5 minutes)
 
 The AI proxy now supports per-IP daily caps (12 3D submits, 30 appraisals)

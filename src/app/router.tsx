@@ -20,6 +20,7 @@ import { FindPage } from '@/features/find/FindPage'
 import { WorldViewPage } from '@/features/world/WorldViewPage'
 import { WorldHubPage } from '@/features/world/WorldHubPage'
 import { ItemsListPage } from '@/features/items/ItemsListPage'
+import { ItemDetailPage } from '@/features/items/ItemDetailPage'
 import { GuidePage } from '@/features/guide/GuidePage'
 import { TagStorePage } from '@/features/tags/TagStorePage'
 import { ClaimTagPage } from '@/features/tags/ClaimTagPage'
@@ -70,6 +71,7 @@ export const router = createHashRouter([
       { path: 'world', element: <WorldHubPage /> },
       { path: 'tree', element: <WorldViewPage /> },
       { path: 'items', element: <ItemsListPage /> },
+      { path: 'items/:itemId', element: <ItemDetailPage /> },
       { path: 'buildings', element: <BuildingsListPage /> },
       { path: 'buildings/new', element: <BuildingFormPage /> },
       { path: 'buildings/:buildingId', element: <BuildingDetailPage /> },

@@ -11,7 +11,7 @@ import type { Building, Box, Fixture, GardenPlant, GardenPlantKind, Room } from 
 import { PageLoader } from '@/components/ui/Spinner'
 import { usePro } from '@/features/pro/ProContext'
 import { useGame } from '@/features/game/useGame'
-import { spendCoins, emitLoot } from '@/features/game/wallet'
+import { spendCoins, addBonusCoins, emitLoot } from '@/features/game/wallet'
 import { floorStyle, type FloorStyleId } from '@/features/mapping/floorStyles'
 import { fixtureSpec } from '@/features/mapping/fixtureCatalog'
 import { containerEmoji } from '@/features/containers/containerTypes'
@@ -443,6 +443,9 @@ export function BuildingWorldPage() {
     id: string
     label: string
     isDecor: boolean
+    /** Fully grown plant — harvestable for coins. */
+    ready?: boolean
+    kind?: GardenPlantKind
   } | null>(null)
   const [decorSheet, setDecorSheet] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
@@ -670,11 +673,14 @@ export function BuildingWorldPage() {
       if (u?.plantId) {
         const def = PLANT_DEFS[u.kind as GardenPlantKind]
         const pct = Math.round((u.growth as number) * 100)
+        const ready = (u.growth as number) >= 1
         setSelectedRoom(null)
         setSelectedPlant({
           id: u.plantId as string,
-          label: `${def.emoji} ${def.label}${pct >= 100 ? '' : ` · ${pct}%`}`,
+          label: `${def.emoji} ${def.label}${ready ? ' · ready!' : ` · ${pct}%`}`,
           isDecor: false,
+          ready,
+          kind: u.kind as GardenPlantKind,
         })
         return
       }
@@ -721,6 +727,20 @@ export function BuildingWorldPage() {
     })
     setSelectedPlant(null)
     if (plant?.decorId) emitLoot('🎁 Picked up — back in your collection.')
+  }
+
+  /** Harvest a fully grown plant: coins in, plant out. Replant to farm again. */
+  const harvestPlant = (plantId: string) => {
+    if (!building) return
+    const plant = (building.garden ?? []).find((p) => p.id === plantId)
+    if (!plant || plant.decorId) return
+    const def = PLANT_DEFS[plant.kind]
+    void buildingsRepo.update(building.id, {
+      garden: (building.garden ?? []).filter((p) => p.id !== plantId),
+    })
+    addBonusCoins(def.harvestCoins)
+    setSelectedPlant(null)
+    emitLoot(`🌾 ${def.label} harvested! +${def.harvestCoins} 🪙`)
   }
 
   // Tap vs drag-to-look (walk mode).
@@ -1016,13 +1036,34 @@ export function BuildingWorldPage() {
             >
               ➕
             </button>
-            <button
-              type="button"
-              onClick={() => removePlant(selectedPlant.id)}
-              className="rounded-full bg-amber-500 px-3 py-1 text-xs font-bold"
-            >
-              {selectedPlant.isDecor ? '🫳 Pick up' : '🪏 Dig up'}
-            </button>
+            {selectedPlant.isDecor ? (
+              <button
+                type="button"
+                onClick={() => removePlant(selectedPlant.id)}
+                className="rounded-full bg-amber-500 px-3 py-1 text-xs font-bold"
+              >
+                🫳 Pick up
+              </button>
+            ) : selectedPlant.ready ? (
+              <button
+                type="button"
+                onClick={() => harvestPlant(selectedPlant.id)}
+                className="rounded-full bg-emerald-500 px-3 py-1 text-xs font-bold"
+              >
+                🌾 Harvest
+                {selectedPlant.kind
+                  ? ` +${PLANT_DEFS[selectedPlant.kind].harvestCoins} 🪙`
+                  : ''}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => removePlant(selectedPlant.id)}
+                className="rounded-full bg-amber-500 px-3 py-1 text-xs font-bold"
+              >
+                🪏 Dig up
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setSelectedPlant(null)}

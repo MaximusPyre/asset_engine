@@ -31,9 +31,10 @@ import { usePro } from '@/features/pro/ProContext'
 import { ADS_ENABLED } from '@/features/pro/config'
 import { useArrival } from '@/features/location/ArrivalDetectionProvider'
 import { AiCloudSettings } from '@/features/settings/AiCloudSettings'
+import { EbaySettings } from '@/features/settings/EbaySettings'
 import { cn } from '@/lib/cn'
 
-const APP_VERSION = '2.21.0'
+const APP_VERSION = '2.23.3'
 const today = () => new Date().toISOString().slice(0, 10)
 
 export function SettingsPage() {
@@ -542,6 +543,8 @@ export function SettingsPage() {
             </Button>
           </Card>
         </div>
+
+        <EbaySettings />
 
         <AiCloudSettings />
 

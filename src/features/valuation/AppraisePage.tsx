@@ -53,8 +53,10 @@ export function AppraisePage() {
     setResult(null)
     setProgress([0, pending.length])
     try {
-      const res = await appraiseItems(pending, (done, total) =>
-        setProgress([done, total]),
+      const res = await appraiseItems(
+        pending,
+        (done, total) => setProgress([done, total]),
+        isPro,
       )
       setResult(
         `✅ Appraised ${res.appraised} item${res.appraised === 1 ? '' : 's'} — added ${formatCurrency(res.totalValue)} to your tracked net worth${
@@ -88,10 +90,11 @@ export function AppraisePage() {
 
         <Card className="flex flex-col gap-3 p-4">
           <p className="text-sm leading-relaxed text-slate-600">
-            The appraiser reads each unpriced item's name and notes and
-            estimates a fair <strong>used resale value</strong>, in batches.
-            Estimates land on the items instantly, so rooms, buildings, and
-            your net worth all update live.
+            The appraiser <strong>searches the web</strong> for current used prices
+            (eBay sold, Mercari, etc.) from each item's name and notes, then
+            estimates fair <strong>used resale value</strong> per unit. Batches
+            may take a little longer than a plain chat call — it's doing real
+            lookups.
           </p>
           <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">
             Estimates only — name your items well ("DeWalt DCD771 drill" beats

@@ -10,6 +10,7 @@ import {
   setCloudEngine,
   type CloudEngine,
 } from './mesh3d'
+import { CAPTURE_ANGLES, captureGuide } from './captureGuide'
 
 /**
  * Guided 360° "3D scan" capture (Pro). Live camera preview; once started it
@@ -75,30 +76,6 @@ function EnginePicker() {
 /** Minimum angles for a usable manual capture (enough for an AI mesh). */
 const MIN_MANUAL_FRAMES = 4
 
-/** Per-subject camera-pitch sweet spot (° relative to level; down = negative). */
-const PITCH_TARGETS = {
-  item: { center: 0, tolerance: 12, label: 'level — aim straight at it' },
-  furniture: { center: -45, tolerance: 18, label: '45° down — like photographing a table' },
-} as const
-
-/**
- * Live camera pitch from device orientation. 0 = camera pointing straight
- * ahead (level with the object); negative = tilted down.
- */
-function useCameraPitch(active: boolean): number | null {
-  const [pitch, setPitch] = useState<number | null>(null)
-  useEffect(() => {
-    if (!active) return
-    const onOrientation = (e: DeviceOrientationEvent) => {
-      // Portrait, phone upright, camera level → beta ≈ 90.
-      if (e.beta != null) setPitch(e.beta - 90)
-    }
-    window.addEventListener('deviceorientation', onOrientation)
-    return () => window.removeEventListener('deviceorientation', onOrientation)
-  }, [active])
-  return pitch
-}
-
 export function SpinCaptureModal({
   open,
   onClose,
@@ -113,9 +90,6 @@ export function SpinCaptureModal({
   const [mode, setMode] = useState<Mode>('auto')
   const [count, setCount] = useState(0)
   const [error, setError] = useState<string | null>(null)
-  const pitch = useCameraPitch(open && (phase === 'ready' || phase === 'capturing'))
-  const target = PITCH_TARGETS[subject]
-  const offTarget = pitch != null && Math.abs(pitch - target.center) > target.tolerance
 
   const stopStream = useCallback(() => {
     if (timerRef.current != null) {
@@ -258,52 +232,29 @@ export function SpinCaptureModal({
               Starting camera…
             </p>
           )}
-          {/* Live angle meter — the sweet spot depends on what's being scanned. */}
-          {(phase === 'ready' || phase === 'capturing') && pitch != null && (
-            <div className="absolute inset-x-0 bottom-8 flex justify-center">
-              <span
-                className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition-colors ${
-                  offTarget
-                    ? 'bg-amber-500/95 text-white'
-                    : 'bg-emerald-500/90 text-white'
-                }`}
-              >
-                {offTarget
-                  ? pitch < target.center
-                    ? `📐 Tilt UP a bit — aim ${target.label}`
-                    : `📐 Tilt DOWN a bit — aim ${target.label}`
-                  : `✅ Perfect angle (${target.label.split(' — ')[0]})`}
-              </span>
+          {(phase === 'ready' || phase === 'capturing') && (
+            <div className="absolute inset-x-0 bottom-3 flex justify-center gap-1 px-3">
+              {CAPTURE_ANGLES.map((a, i) => (
+                <span
+                  key={a.label}
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    count > i
+                      ? 'bg-emerald-500/95 text-white'
+                      : 'bg-slate-900/75 text-white/80'
+                  }`}
+                >
+                  {a.emoji} {a.label}
+                </span>
+              ))}
             </div>
           )}
         </div>
 
         {phase === 'error' ? (
           <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
-        ) : mode === 'auto' ? (
-          <p className="text-xs leading-relaxed text-slate-500">
-            <strong>
-              {subject === 'furniture'
-                ? 'Aim about 45° down at it'
-                : 'Get level with the object'}
-            </strong>{' '}
-            (the meter on screen keeps you honest). Clear background, object
-            filling most of the frame. Tap start, then{' '}
-            <strong>walk slowly around it</strong> keeping the same height and
-            angle — one full circle in about{' '}
-            {Math.round((SPIN_FRAME_COUNT * CAPTURE_INTERVAL_MS) / 1000)} seconds.
-          </p>
         ) : (
           <p className="text-xs leading-relaxed text-slate-500">
-            <strong>Cramped space? This mode is for you.</strong> Keep the
-            camera{' '}
-            <strong>
-              {subject === 'furniture' ? 'about 45° down' : 'level with the object'}
-            </strong>{' '}
-            (watch the meter) and tap the shutter from every side you can
-            reach — even {MIN_MANUAL_FRAMES} angles makes a usable model; more
-            sides, better model. Can't get behind it? Shots from the front
-            corners beat nothing.
+            {captureGuide(subject, mode)}
           </p>
         )}
 

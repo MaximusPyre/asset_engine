@@ -7,6 +7,7 @@ import { usePro } from '@/features/pro/ProContext'
 import { startWidgetStatsPublisher } from '@/features/widgets/widgetStats'
 import { useDecorTaskDriver } from '@/features/decor/useDecorTasks'
 import { isNativePlatform } from '@/lib/platform'
+import { completeEbayOAuth } from '@/features/resell/ebayApi'
 import { cn } from '@/lib/cn'
 import { BottomNav } from './BottomNav'
 import { ScanFab } from './ScanFab'
@@ -31,10 +32,20 @@ export function AppShell() {
   // Decor packs keep forging in the cloud wherever the user is.
   useDecorTaskDriver()
 
-  // Widget deep links: manticore://scan|find|items|world → in-app routes.
+  // Widget deep links + eBay OAuth return.
   useEffect(() => {
     if (!isNativePlatform()) return
     const sub = CapApp.addListener('appUrlOpen', ({ url }) => {
+      if (url.startsWith('manticore://ebay/oauth')) {
+        const pending = new URL(url).searchParams.get('pending')
+        if (pending) {
+          void completeEbayOAuth(pending)
+            .then(() => window.dispatchEvent(new Event('manticore:ebay-connected')))
+            .catch(() => {})
+        }
+        navigate('/settings')
+        return
+      }
       const match = /^manticore:\/\/([a-z-]+)/.exec(url)
       if (match) navigate(match[1] === 'home' ? '/' : `/${match[1]}`)
     })

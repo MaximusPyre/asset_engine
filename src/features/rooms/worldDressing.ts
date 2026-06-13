@@ -72,20 +72,29 @@ function sunTexture(): THREE.CanvasTexture {
 
 export const PLANT_DEFS: Record<
   GardenPlantKind,
-  { emoji: string; label: string; costCoins: number; growMs: number; colors: string[] }
+  {
+    emoji: string
+    label: string
+    costCoins: number
+    /** Coins gained when harvested fully grown — always > cost, so a tended
+     *  garden is a renewable (slow) coin farm. */
+    harvestCoins: number
+    growMs: number
+    colors: string[]
+  }
 > = {
   flower: {
-    emoji: '🌼', label: 'Flower', costCoins: 25,
+    emoji: '🌼', label: 'Flower', costCoins: 25, harvestCoins: 40,
     growMs: 30 * 60_000, // blooms in 30 min
     colors: ['#f472b6', '#fbbf24', '#f87171', '#a78bfa', '#fb923c', '#f9fafb'],
   },
   bush: {
-    emoji: '🪴', label: 'Bush', costCoins: 60,
+    emoji: '🪴', label: 'Bush', costCoins: 60, harvestCoins: 100,
     growMs: 4 * 3_600_000, // fills out in 4 h
     colors: ['#22c55e', '#16a34a', '#4ade80'],
   },
   tree: {
-    emoji: '🌳', label: 'Tree', costCoins: 150,
+    emoji: '🌳', label: 'Tree', costCoins: 150, harvestCoins: 260,
     growMs: 24 * 3_600_000, // a real tree takes a day
     colors: ['#16a34a', '#15803d', '#65a30d'],
   },
@@ -95,6 +104,11 @@ export const PLANT_DEFS: Record<
 export function plantGrowth(plant: GardenPlant): number {
   const t = (Date.now() - plant.plantedAt) / PLANT_DEFS[plant.kind].growMs
   return Math.min(1, Math.max(0.05, 1 - Math.pow(1 - Math.min(1, t), 2)))
+}
+
+/** Fully grown = harvestable. */
+export function plantReady(plant: GardenPlant): boolean {
+  return Date.now() - plant.plantedAt >= PLANT_DEFS[plant.kind].growMs
 }
 
 /**

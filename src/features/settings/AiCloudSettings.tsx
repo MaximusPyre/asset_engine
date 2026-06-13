@@ -209,7 +209,7 @@ export function AiCloudSettings() {
               value={openaiDraft}
               onChange={(e) => setOpenaiDraft(e.target.value)}
               autoCapitalize="none"
-              hint="Leave empty to use Manticore Cloud (diamonds). With a key, appraisals run on your own OpenAI account."
+              hint="Leave empty to use Manticore Cloud (diamonds). With a key, appraisals use your OpenAI account with web search enabled."
             />
 
             <button
