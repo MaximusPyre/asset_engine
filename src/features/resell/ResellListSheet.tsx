@@ -19,8 +19,9 @@ interface ResellListSheetProps {
   open: boolean
   onClose: () => void
   draft: ListingDraft
-  photo?: Blob | null
+  photos?: Blob[]
   itemId?: string
+  weightLb?: number
   onListed?: (result: EbayListingResult) => void | Promise<void>
 }
 
@@ -29,8 +30,9 @@ export function ResellListSheet({
   open,
   onClose,
   draft,
-  photo,
+  photos = [],
   itemId,
+  weightLb,
   onListed,
 }: ResellListSheetProps) {
   const navigate = useNavigate()
@@ -57,12 +59,18 @@ export function ResellListSheet({
   const [err, setErr] = useState<string | null>(null)
 
   const savePhoto = async () => {
-    if (!photo) return
+    if (photos.length === 0) return
     setSavingPhoto(true)
     try {
       const { shareOrDownload } = await import('@/lib/labelRender')
       const safe = draft.title.replace(/[^\w-]+/g, '_').slice(0, 40) || 'item'
-      await shareOrDownload(photo, `${safe}.jpg`, `${draft.title} — listing photo`)
+      for (let i = 0; i < photos.length; i++) {
+        await shareOrDownload(
+          photos[i]!,
+          `${safe}-${i + 1}.jpg`,
+          `${draft.title} — photo ${i + 1}`,
+        )
+      }
     } finally {
       setSavingPhoto(false)
     }
@@ -90,8 +98,9 @@ export function ResellListSheet({
       const result = await createEbayListing({
         sku: itemId,
         draft,
-        photo,
+        photos,
         conn: current,
+        weightLb,
       })
       setConn(getEbayConnection())
       await onListed?.(result)
@@ -167,6 +176,7 @@ export function ResellListSheet({
 
             <div className="flex flex-col gap-1 rounded-xl border border-border bg-surface-muted p-3">
               <p className="text-sm font-bold text-slate-900">{draft.title}</p>
+              <p className="text-[10px] text-slate-400">{draft.title.length}/80 characters · copy & edit on eBay if needed</p>
               <p className="whitespace-pre-wrap text-xs text-slate-600">{draft.description}</p>
               {draft.price != null && (
                 <p className="mt-1 text-sm font-semibold text-emerald-700">
@@ -176,13 +186,17 @@ export function ResellListSheet({
             </div>
 
             {connected && itemId && (
-              <Button block disabled={apiBusy || !photo} onClick={() => void listOnEbay()}>
+              <Button block disabled={apiBusy || photos.length === 0 || !weightLb} onClick={() => void listOnEbay()}>
                 {apiBusy ? (
                   <span className="flex items-center justify-center gap-2">
                     <Spinner className="h-4 w-4" /> Publishing to eBay…
                   </span>
+                ) : photos.length === 0 ? (
+                  'Add at least one photo'
+                ) : !weightLb ? (
+                  'Set ship weight on item first'
                 ) : (
-                  '🚀 List on eBay'
+                  `🚀 List on eBay (${photos.length} photo${photos.length === 1 ? '' : 's'})`
                 )}
               </Button>
             )}
@@ -201,10 +215,10 @@ export function ResellListSheet({
               <Button
                 size="sm"
                 variant="secondary"
-                disabled={savingPhoto || !photo}
+                disabled={savingPhoto || photos.length === 0}
                 onClick={() => void savePhoto()}
               >
-                {savingPhoto ? 'Saving…' : '🖼️ Save photo'}
+                {savingPhoto ? 'Saving…' : `🖼️ Save photo${photos.length > 1 ? 's' : ''}`}
               </Button>
             </div>
 

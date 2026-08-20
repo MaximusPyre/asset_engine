@@ -19,6 +19,8 @@
  *   POST /api/ebay/oauth/claim { pending } -> tokens
  *   POST /api/ebay/policies  { refreshToken } -> policy lists
  *   POST /api/ebay/list      { refreshToken, sku, title, … } -> { listingUrl }
+ *   POST /api/ebay/update-price { refreshToken, sku, listingUrl?, price } -> { price }
+ *   POST /api/ebay/sync-images { refreshToken, sku, images } -> { imageCount }
  *   POST /api/ebay/delist    { refreshToken, sku?, listingUrl? } -> { withdrawn }
  *   GET  /api/resell/media/:id  -> staged listing photo (public)
  *   POST /api/receipt-parse  { text }  (OCR text from the device)
@@ -39,7 +41,7 @@
  */
 
 /** Per-IP requests per UTC day. Submit is the expensive one (~$0.05+/call). */
-const DAILY_LIMITS = { submit: 12, appraise: 30, receipt: 40, decor: 12 }
+const DAILY_LIMITS = { submit: 12, appraise: 30, receipt: 40, identify: 40, decor: 12 }
 
 /**
  * Count + enforce a per-IP daily cap via KV. Fails OPEN (allows) when the
@@ -72,6 +74,16 @@ const APPRAISE_MAX_ITEMS = 60
 
 const RECEIPT_MAX_CHARS = 8000
 
+const IDENTIFY_SYSTEM =
+  'You identify physical items in photos for a home inventory and resale app. ' +
+  'Name the specific product (brand + model when visible). Notes should capture ' +
+  'color, size, visible condition, or model numbers — never invent serial numbers. ' +
+  'Value is fair used resale per unit in USD when you can estimate confidently; ' +
+  'otherwise null. Use itemKind "food" only for groceries or packaged food. ' +
+  'Respond ONLY with JSON: {"name": "<string>", "notes": "<string or null>", ' +
+  '"value": <number or null>, "itemKind": "general" | "food"}. ' +
+  'If the photo is unreadable or not a physical item, return {"name": ""}.'
+
 const RECEIPT_SYSTEM =
   'You extract structured data from retail receipt OCR text. The OCR is noisy: ' +
   'lines may be out of order, prices may detach from their items. Extract only ' +
@@ -90,9 +102,39 @@ const APPRAISE_SYSTEM =
   'on what you find — not list/MSRP. Be realistic: generic used goods are cheap; ' +
   'only known brands/models carry premiums. Appraise EVERY item individually. ' +
   'Use believable price points ($3, $8, $12, $25, $140…), never the same round ' +
-  'default for multiple items. Use 0 ONLY if unidentifiable after searching.'
+  'default for multiple items. Use 0 ONLY if unidentifiable after searching. ' +
+  'Also estimate typical outbound shipping weight in pounds (weightLb) for each ' +
+  'physical item — realistic packed weight for eBay (jewelry ~0.5 lb, books ~2 lb, ' +
+  'small electronics ~1–3 lb, large gear higher). Round to one decimal.'
 
-const APPRAISE_JSON_SCHEMA = {
+const FIXTURE_APPRAISE_SYSTEM =
+  'You are a used-market appraiser for HOME FURNITURE, APPLIANCES, VEHICLES, and ' +
+  'STRUCTURES (fixtures in a home inventory map). Search the web: eBay sold, Facebook ' +
+  'Marketplace, KBB/Edmunds for vehicles (kind=car). Estimate fair used replacement ' +
+  'value in USD per fixture. Appraise EVERY entry individually with distinct prices.'
+
+const APPRAISE_ITEM_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    values: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          value: { type: 'number' },
+          weightLb: { type: 'number' },
+        },
+        required: ['id', 'value', 'weightLb'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['values'],
+  additionalProperties: false,
+}
+
+const APPRAISE_FIXTURE_JSON_SCHEMA = {
   type: 'object',
   properties: {
     values: {
@@ -188,6 +230,45 @@ async function stageResellImage(env, origin, mime, base64) {
     { expirationTtl: 86_400 },
   )
   return `${origin}/api/resell/media/${id}`
+}
+
+async function stageResellImages(env, origin, images) {
+  const urls = []
+  for (const img of (images || []).slice(0, 12)) {
+    if (!img?.base64) continue
+    urls.push(await stageResellImage(env, origin, img.mime, img.base64))
+  }
+  if (urls.length === 0) throw new Error('at least one image required')
+  return urls
+}
+
+async function updateInventoryImages(env, accessToken, safeSku, imageUrls) {
+  let existing = {}
+  try {
+    existing = await ebayJson(
+      env,
+      accessToken,
+      `/sell/inventory/v1/inventory_item/${encodeURIComponent(safeSku)}`,
+    )
+  } catch {
+    throw new Error('No eBay inventory item found for this SKU')
+  }
+  await ebayJson(
+    env,
+    accessToken,
+    `/sell/inventory/v1/inventory_item/${encodeURIComponent(safeSku)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({
+        ...existing,
+        product: {
+          ...(existing.product || {}),
+          imageUrls,
+        },
+      }),
+    },
+  )
+  return { imageCount: imageUrls.length }
 }
 
 async function ebayJson(env, accessToken, path, opts = {}) {
@@ -382,6 +463,54 @@ async function delistListing(env, accessToken, { hintSku, listingUrl, listingId 
   return { withdrawn: true, offerCount: matched.size, listingId: targetId || undefined }
 }
 
+/** Revise live listing price via bulkUpdatePriceQuantity (published offers). */
+async function updateListingPrice(env, accessToken, { safeSku, listingUrl, price }) {
+  const data = await safeGetOffersForSku(env, accessToken, safeSku)
+  const targetId = parseEbayListingId(listingUrl)
+  const offers = data.offers || []
+  let target = offers.find((o) => o.status === 'PUBLISHED')
+  if (targetId) {
+    target =
+      offers.find((o) => String(offerListingId(o)) === String(targetId)) || target
+  }
+  if (!target?.offerId) {
+    throw new Error('No active eBay listing found for this item')
+  }
+  const priceStr = Number(price).toFixed(2)
+  if (target.status === 'PUBLISHED') {
+    await ebayJson(env, accessToken, '/sell/inventory/v1/bulk_update_price_quantity', {
+      method: 'POST',
+      body: JSON.stringify({
+        requests: [
+          {
+            sku: safeSku,
+            offers: [
+              {
+                offerId: target.offerId,
+                price: { currency: 'USD', value: priceStr },
+              },
+            ],
+          },
+        ],
+      }),
+    })
+  } else {
+    await ebayJson(
+      env,
+      accessToken,
+      `/sell/inventory/v1/offer/${encodeURIComponent(target.offerId)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({
+          ...target,
+          pricingSummary: { price: { currency: 'USD', value: priceStr } },
+        }),
+      },
+    )
+  }
+  return { offerId: target.offerId, price: priceStr }
+}
+
 async function createAndPublishOffer(env, accessToken, safeSku, offerBody) {
   const created = await ebayJson(env, accessToken, '/sell/inventory/v1/offer', {
     method: 'POST',
@@ -447,6 +576,24 @@ async function publishListingForSku(env, accessToken, baseSku, inventoryBody, of
 }
 
 const DEFAULT_EBAY_CATEGORY = '88433'
+
+/** eBay error 25020 — package weight required on inventory items before publish. */
+function buildPackageWeightAndSize(input = {}) {
+  const weightLb = Number(input.weightLb ?? input.weight ?? 2)
+  const safeWeight = Number.isFinite(weightLb) ? Math.min(Math.max(weightLb, 0.1), 150) : 2
+  const length = Number(input.length ?? 10)
+  const width = Number(input.width ?? 8)
+  const height = Number(input.height ?? 6)
+  return {
+    weight: { value: safeWeight, unit: 'POUND' },
+    dimensions: {
+      length: Number.isFinite(length) ? Math.max(length, 1) : 10,
+      width: Number.isFinite(width) ? Math.max(width, 1) : 8,
+      height: Number.isFinite(height) ? Math.max(height, 1) : 6,
+      unit: 'INCH',
+    },
+  }
+}
 
 function mapFulfillmentList(data) {
   return (data.fulfillmentPolicies || []).map((p) => ({
@@ -616,7 +763,13 @@ async function ensureMerchantLocation(env, accessToken) {
 }
 
 /** Run one appraisal batch via Responses API + hosted web_search. */
-async function appraiseWithWebSearch(openaiKey, listing) {
+async function appraiseWithWebSearch(
+  openaiKey,
+  listing,
+  instructions = APPRAISE_SYSTEM,
+  includeWeight = false,
+) {
+  const schema = includeWeight ? APPRAISE_ITEM_JSON_SCHEMA : APPRAISE_FIXTURE_JSON_SCHEMA
   const res = await fetch(OPENAI_RESPONSES, {
     method: 'POST',
     headers: {
@@ -625,17 +778,20 @@ async function appraiseWithWebSearch(openaiKey, listing) {
     },
     body: JSON.stringify({
       model: APPRAISE_MODEL,
-      instructions: APPRAISE_SYSTEM,
+      instructions,
       input:
-        'Search the web for current used-market prices, then return JSON appraising ' +
-        `each item PER UNIT in USD:\n\n${listing}`,
+        (includeWeight
+          ? 'Search the web for current used-market prices, then return JSON appraising ' +
+            'each item PER UNIT in USD and outbound shipping weightLb in pounds:\n\n'
+          : 'Search the web for current used-market prices, then return JSON appraising ' +
+            'each item PER UNIT in USD:\n\n') + listing,
       tools: [{ type: 'web_search', search_context_size: 'low' }],
       text: {
         format: {
           type: 'json_schema',
           name: 'appraisal',
           strict: true,
-          schema: APPRAISE_JSON_SCHEMA,
+          schema,
         },
       },
     }),
@@ -781,6 +937,61 @@ export default {
       return json({ status: data.status === 'PENDING' ? 'IN_QUEUE' : 'IN_PROGRESS' })
     }
 
+    if (request.method === 'POST' && url.pathname === '/api/identify-item') {
+      if (await overLimit(env, request, 'identify')) {
+        return json({ error: 'daily limit reached — try again tomorrow' }, 429)
+      }
+      const body = await request.json().catch(() => ({}))
+      const { imageBase64, mime } = body
+      if (typeof imageBase64 !== 'string' || imageBase64.length < 100) {
+        return json({ error: 'imageBase64 is required' }, 400)
+      }
+      if (imageBase64.length > 6_000_000) {
+        return json({ error: 'image too large (max ~4 MB)' }, 400)
+      }
+      const contentType =
+        typeof mime === 'string' && mime.startsWith('image/') ? mime : 'image/jpeg'
+      const dataUrl = `data:${contentType};base64,${imageBase64}`
+
+      const res = await fetch(OPENAI_CHAT, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${env.OPENAI_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: APPRAISE_MODEL,
+          response_format: { type: 'json_object' },
+          temperature: 0,
+          messages: [
+            { role: 'system', content: IDENTIFY_SYSTEM },
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: 'Identify this item for my inventory.' },
+                { type: 'image_url', image_url: { url: dataUrl, detail: 'low' } },
+              ],
+            },
+          ],
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        return json({ error: data.error?.message ?? 'identify failed' }, res.status)
+      }
+      try {
+        const parsed = JSON.parse(data.choices?.[0]?.message?.content ?? '{}')
+        const name = typeof parsed.name === 'string' ? parsed.name.trim().slice(0, 120) : ''
+        const notes =
+          typeof parsed.notes === 'string' ? parsed.notes.trim().slice(0, 500) : null
+        const value = typeof parsed.value === 'number' ? parsed.value : null
+        const itemKind = parsed.itemKind === 'food' ? 'food' : 'general'
+        return json({ name, notes, value, itemKind })
+      } catch {
+        return json({ error: 'model returned malformed JSON' }, 502)
+      }
+    }
+
     if (request.method === 'POST' && url.pathname === '/api/receipt-parse') {
       if (await overLimit(env, request, 'receipt')) {
         return json({ error: 'daily limit reached — try again tomorrow' }, 429)
@@ -827,9 +1038,34 @@ export default {
       if (await overLimit(env, request, 'appraise')) {
         return json({ error: 'daily limit reached — try again tomorrow' }, 429)
       }
-      const { items } = await request.json().catch(() => ({}))
+      const body = await request.json().catch(() => ({}))
+      const { items, fixtures } = body
+
+      if (Array.isArray(fixtures) && fixtures.length > 0) {
+        if (fixtures.length > APPRAISE_MAX_ITEMS) {
+          return json({ error: `max ${APPRAISE_MAX_ITEMS} fixtures per request` }, 400)
+        }
+        const listing = fixtures
+          .map(
+            (f) =>
+              `- id: ${String(f.id).slice(0, 64)} | kind: ${String(f.kind ?? '').slice(0, 32)}` +
+              ` | name: ${String(f.name ?? '').slice(0, 120)}` +
+              (f.notes ? ` | notes: ${String(f.notes).slice(0, 120)}` : ''),
+          )
+          .join('\n')
+        const result = await appraiseWithWebSearch(
+          env.OPENAI_KEY,
+          listing,
+          FIXTURE_APPRAISE_SYSTEM,
+        )
+        if (result.error) {
+          return json({ error: result.error }, result.status ?? 502)
+        }
+        return json({ values: result.values })
+      }
+
       if (!Array.isArray(items) || items.length === 0) {
-        return json({ error: 'items array is required' }, 400)
+        return json({ error: 'items or fixtures array is required' }, 400)
       }
       if (items.length > APPRAISE_MAX_ITEMS) {
         return json({ error: `max ${APPRAISE_MAX_ITEMS} items per request` }, 400)
@@ -844,7 +1080,12 @@ export default {
         )
         .join('\n')
 
-      const result = await appraiseWithWebSearch(env.OPENAI_KEY, listing)
+      const result = await appraiseWithWebSearch(
+        env.OPENAI_KEY,
+        listing,
+        APPRAISE_SYSTEM,
+        true,
+      )
       if (result.error) {
         return json({ error: result.error }, result.status ?? 502)
       }
@@ -988,12 +1229,22 @@ export default {
         price,
         mime,
         base64,
+        images,
         categoryId,
         condition,
         policies,
+        packageWeight,
       } = body
-      if (!refreshToken || !sku || !title || !price || !base64) {
-        return json({ error: 'refreshToken, sku, title, price and base64 required' }, 400)
+      if (!refreshToken || !sku || !title || !price) {
+        return json({ error: 'refreshToken, sku, title and price required' }, 400)
+      }
+      const imagePayload = Array.isArray(images)
+        ? images.filter((i) => i?.base64)
+        : base64
+          ? [{ mime, base64 }]
+          : []
+      if (imagePayload.length === 0) {
+        return json({ error: 'at least one image required' }, 400)
       }
       try {
         const tokens = await ebayRefreshAccess(env, refreshToken)
@@ -1012,7 +1263,7 @@ export default {
         ) {
           return json({ error: 'Could not resolve eBay business policies for this account' }, 502)
         }
-        const imageUrl = await stageResellImage(env, url.origin, mime, base64)
+        const imageUrls = await stageResellImages(env, url.origin, imagePayload)
         const safeSku = String(sku).replace(/[^\w-]/g, '_').slice(0, 50)
         const cat = categoryId || DEFAULT_EBAY_CATEGORY
         const merchantLocationKey = await ensureMerchantLocation(env, accessToken)
@@ -1020,10 +1271,11 @@ export default {
         const inventoryBody = {
           availability: { shipToLocationAvailability: { quantity: 1 } },
           condition: condition || 'USED_EXCELLENT',
+          packageWeightAndSize: buildPackageWeightAndSize(packageWeight),
           product: {
             title: String(title).slice(0, 80),
             description: String(description).slice(0, 4000),
-            imageUrls: [imageUrl],
+            imageUrls,
           },
         }
 
@@ -1060,6 +1312,55 @@ export default {
         })
       } catch (e) {
         return json({ error: e.message || 'listing failed' }, 502)
+      }
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/ebay/update-price') {
+      const body = await request.json().catch(() => ({}))
+      const { refreshToken, sku, listingUrl, price } = body
+      if (!refreshToken || !sku || !price) {
+        return json({ error: 'refreshToken, sku and price required' }, 400)
+      }
+      try {
+        const tokens = await ebayRefreshAccess(env, refreshToken)
+        const safeSku = String(sku).replace(/[^\w-]/g, '_').slice(0, 50)
+        const result = await updateListingPrice(env, tokens.access_token, {
+          safeSku,
+          listingUrl,
+          price,
+        })
+        return json({
+          ...result,
+          accessToken: tokens.access_token,
+          expiresIn: tokens.expires_in,
+        })
+      } catch (e) {
+        return json({ error: e.message || 'price update failed' }, 502)
+      }
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/ebay/sync-images') {
+      const body = await request.json().catch(() => ({}))
+      const { refreshToken, sku, images } = body
+      if (!refreshToken || !sku) {
+        return json({ error: 'refreshToken and sku required' }, 400)
+      }
+      const imagePayload = Array.isArray(images) ? images.filter((i) => i?.base64) : []
+      if (imagePayload.length === 0) {
+        return json({ error: 'images array required' }, 400)
+      }
+      try {
+        const tokens = await ebayRefreshAccess(env, refreshToken)
+        const safeSku = String(sku).replace(/[^\w-]/g, '_').slice(0, 50)
+        const imageUrls = await stageResellImages(env, url.origin, imagePayload)
+        const result = await updateInventoryImages(env, tokens.access_token, safeSku, imageUrls)
+        return json({
+          ...result,
+          accessToken: tokens.access_token,
+          expiresIn: tokens.expires_in,
+        })
+      } catch (e) {
+        return json({ error: e.message || 'image sync failed' }, 502)
       }
     }
 

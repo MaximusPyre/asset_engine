@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { itemsRepo } from '@/db/repositories'
-import type { Item } from '@/types'
+import type { Item, ItemKind } from '@/types'
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
@@ -21,9 +21,17 @@ import { createMesh3DTask, Mesh3DError } from '@/features/scan3d/mesh3d'
 import { useItemMeshTasks } from '@/features/scan3d/useItemMesh'
 import { emitLoot } from '@/features/game/wallet'
 import { captureReceipt, isReceiptScanSupported } from './receiptOcr'
+import { scanDocumentPage } from '@/features/documents/documentScanner'
+import { displayNameFromFile, pickLocalFiles, pickedFileToScanResult } from '@/features/documents/filePicker'
+import { FileBlobThumb } from '@/features/documents/FileBlobThumb'
+import { isNativePlatform } from '@/lib/platform'
 import { STATUS_BADGE, isOwned, markItemStatus, netGain } from './provenance'
 import { ReceiptImportSheet } from './ReceiptImportSheet'
 import { receiptImportEnabled } from './receiptImport'
+import { identifyItemEnabled, identifyItemFromPhoto, IdentifyError } from './aiIdentify'
+import { identifyItemDiamondCost } from '@/features/game/economy'
+import { syncEbayListingPriceForItem, syncEbayListingPhotosForItem, EbayError } from '@/features/resell/ebayApi'
+import { itemPhotoList, MAX_ITEM_PHOTOS, primaryItemPhoto } from './itemPhotos'
 import type { ItemStatus } from '@/types'
 
 interface ItemsSectionProps {
@@ -128,7 +136,7 @@ export function ItemsSection({ boxId, autoAddItem, editItemId }: ItemsSectionPro
 
 function ItemTile({ item, onClick }: { item: Item; onClick: () => void }) {
   // The scan cutout beats the raw photo as a thumbnail (clean background).
-  const url = useObjectUrl(item.modelIcon ?? item.photo)
+  const url = useObjectUrl(primaryItemPhoto(item) ?? item.modelIcon)
   return (
     <button
       type="button"
@@ -218,12 +226,19 @@ export function ItemForm({
   const navigate = useNavigate()
   const { isPro, openPaywall } = usePro()
   const [name, setName] = useState(item?.name ?? '')
+  const [itemKind, setItemKind] = useState<ItemKind>(item?.itemKind ?? 'general')
   const [quantity, setQuantity] = useState(String(item?.quantity ?? 1))
+  const [servingsTotal, setServingsTotal] = useState(
+    String(item?.servingsTotal ?? item?.quantity ?? 1),
+  )
   const [value, setValue] = useState(item?.value != null ? String(item.value) : '')
   const [notes, setNotes] = useState(item?.notes ?? '')
-  const [photo, setPhoto] = useState<Blob | null>(item?.photo ?? null)
-  const [busy, setBusy] = useState<null | 'photo' | 'bg' | 'receipt' | 'save'>(null)
+  const [photos, setPhotos] = useState<Blob[]>(() => itemPhotoList(item))
+  const [busy, setBusy] = useState<null | 'photo' | 'bg' | 'receipt' | 'document' | 'identify' | 'scan3d' | 'save'>(null)
   const [error, setError] = useState<string>()
+  /** New-item flow: auto-saved record so 3D scan can attach before "Add item". */
+  const [savedDraft, setSavedDraft] = useState<Item | null>(null)
+  const [identifyMsg, setIdentifyMsg] = useState<string>()
   const [lendOpen, setLendOpen] = useState(false)
   const [lendTo, setLendTo] = useState('')
   const [lendDue, setLendDue] = useState('')
@@ -232,9 +247,14 @@ export function ItemForm({
   const [purchaseCost, setPurchaseCost] = useState(
     item?.purchaseCost != null ? String(item.purchaseCost) : '',
   )
+  const [weightLb, setWeightLb] = useState(item?.weightLb != null ? String(item.weightLb) : '')
   const [receipt, setReceipt] = useState<Blob | null>(item?.receipt ?? null)
+  const [fileBlob, setFileBlob] = useState<Blob | null>(item?.fileBlob ?? null)
+  const [fileName, setFileName] = useState(item?.fileName ?? '')
+  const [ocrText, setOcrText] = useState(item?.ocrText ?? '')
   const [receiptMsg, setReceiptMsg] = useState<string>()
   const [sellOpen, setSellOpen] = useState(false)
+  const [ebaySyncMsg, setEbaySyncMsg] = useState<string | null>(null)
   const [sellPrice, setSellPrice] = useState('')
   const [sellFees, setSellFees] = useState('')
   // Item 3D scan (Pro): orbit capture → AI mesh, like containers & furniture.
@@ -242,21 +262,74 @@ export function ItemForm({
   const [show3d, setShow3d] = useState(false)
   const [scanMsg, setScanMsg] = useState<string | null>(null)
 
-  const photoUrl = useObjectUrl(photo)
+  const leadPhoto = photos[0] ?? null
   const receiptUrl = useObjectUrl(receipt)
+  const activeItem = item ?? savedDraft
+  const identifyCost = identifyItemDiamondCost(isPro)
+
+  const buildPayload = (itemName: string) => {
+    const qty = Math.max(1, Number.parseInt(quantity, 10) || 1)
+    const parsedServings =
+      itemKind === 'food'
+        ? Math.max(qty, Number.parseInt(servingsTotal, 10) || qty)
+        : undefined
+    const parsedValue = value.trim() === '' ? undefined : Number(value)
+    const parsedCost = purchaseCost.trim() === '' ? undefined : Number(purchaseCost)
+    const parsedWeight = weightLb.trim() === '' ? undefined : Number(weightLb)
+    const isDoc = itemKind === 'document' || itemKind === 'digital'
+    return {
+      name: itemName.trim(),
+      itemKind: itemKind === 'general' ? undefined : itemKind,
+      assetMedium:
+        itemKind === 'digital' ? ('digital' as const) : itemKind === 'document' ? ('physical' as const) : undefined,
+      quantity: qty,
+      servingsTotal: parsedServings,
+      value:
+        parsedValue != null && Number.isFinite(parsedValue) && parsedValue >= 0
+          ? parsedValue
+          : undefined,
+      notes: notes.trim() || undefined,
+      photos: photos.length ? photos : undefined,
+      photo: photos[0] ?? (isDoc ? fileBlob ?? undefined : undefined),
+      purchaseDate: purchaseDate || undefined,
+      purchaseCost:
+        parsedCost != null && Number.isFinite(parsedCost) && parsedCost >= 0
+          ? parsedCost
+          : undefined,
+      weightLb:
+        parsedWeight != null && Number.isFinite(parsedWeight) && parsedWeight > 0
+          ? Math.min(parsedWeight, 150)
+          : undefined,
+      receipt: receipt ?? undefined,
+      fileBlob: isDoc ? fileBlob ?? undefined : undefined,
+      fileName: isDoc && fileName.trim() ? fileName.trim() : undefined,
+      mimeType: isDoc && fileBlob?.type ? fileBlob.type : undefined,
+      pageCount: isDoc && fileBlob ? 1 : undefined,
+      ocrText: isDoc && ocrText.trim() ? ocrText.trim() : undefined,
+    }
+  }
+
+  const ensureSaved = async (): Promise<Item | null> => {
+    if (activeItem) return activeItem
+    const draftName = name.trim() || 'Untitled item'
+    if (!name.trim()) setName(draftName)
+    const created = await itemsRepo.create({ boxId, ...buildPayload(draftName) })
+    setSavedDraft(created)
+    return created
+  }
 
   const choosePhoto = async () => {
     setBusy('photo')
     try {
       const blob = await captureItemPhoto()
-      if (blob) setPhoto(blob)
+      if (blob) setPhotos((prev) => [...prev, blob].slice(0, MAX_ITEM_PHOTOS))
     } finally {
       setBusy(null)
     }
   }
 
   const removeBg = async () => {
-    if (!photo) return
+    if (!leadPhoto) return
     if (!isPro) {
       openPaywall('background-removal')
       return
@@ -264,8 +337,8 @@ export function ItemForm({
     setBusy('bg')
     setError(undefined)
     try {
-      const out = await removeImageBackground(photo)
-      setPhoto(out)
+      const out = await removeImageBackground(leadPhoto)
+      setPhotos((prev) => [out, ...prev.slice(1)])
     } catch {
       setError('Background removal failed. The photo was kept unchanged.')
     } finally {
@@ -302,33 +375,116 @@ export function ItemForm({
     }
   }
 
+  const scanDocument = async () => {
+    setBusy('document')
+    setError(undefined)
+    try {
+      const scan = await scanDocumentPage(1, name.trim() || 'Document')
+      if (!scan) return
+      setFileBlob(scan.blob)
+      setFileName(scan.fileName)
+      if (scan.ocrText) setOcrText(scan.ocrText)
+      if (!name.trim()) setName(displayNameFromFile(scan))
+      if (!photos.length && scan.mimeType.startsWith('image/')) setPhotos([scan.blob])
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Document scan failed.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const uploadDocument = async () => {
+    setBusy('document')
+    setError(undefined)
+    try {
+      const picked = await pickLocalFiles({ multiple: false })
+      const file = picked[0]
+      if (!file) return
+      const scan = await pickedFileToScanResult(file)
+      setFileBlob(scan.blob)
+      setFileName(scan.fileName)
+      if (scan.ocrText) setOcrText(scan.ocrText)
+      if (!name.trim()) setName(displayNameFromFile(scan))
+      if (!photos.length && scan.mimeType.startsWith('image/')) setPhotos([scan.blob])
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'File upload failed.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const runIdentify = async () => {
+    if (!leadPhoto) {
+      setError('Add a photo first, then tap AI Identify.')
+      return
+    }
+    setBusy('identify')
+    setError(undefined)
+    setIdentifyMsg(undefined)
+    try {
+      const result = await identifyItemFromPhoto(leadPhoto)
+      setName(result.name)
+      if (result.notes) setNotes((prev) => (prev.trim() ? prev : result.notes!))
+      if (result.value != null) setValue(String(result.value))
+      if (result.itemKind) setItemKind(result.itemKind)
+      setIdentifyMsg(
+        `🔍 Identified as “${result.name}”` +
+          (result.diamondsCharged > 0 ? ` · ${result.diamondsCharged} 💎` : '') +
+          ' — review and save.',
+      )
+    } catch (e) {
+      setError(e instanceof IdentifyError ? e.message : 'AI Identify failed.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const save = async () => {
     if (!name.trim()) {
       setError('Please enter an item name.')
       return
     }
     setBusy('save')
-    const qty = Math.max(1, Number.parseInt(quantity, 10) || 1)
-    const parsedValue = value.trim() === '' ? undefined : Number(value)
-    const parsedCost = purchaseCost.trim() === '' ? undefined : Number(purchaseCost)
-    const payload = {
-      name: name.trim(),
-      quantity: qty,
-      value:
-        parsedValue != null && Number.isFinite(parsedValue) && parsedValue >= 0
-          ? parsedValue
-          : undefined,
-      notes: notes.trim() || undefined,
-      photo: photo ?? undefined,
-      purchaseDate: purchaseDate || undefined,
-      purchaseCost:
-        parsedCost != null && Number.isFinite(parsedCost) && parsedCost >= 0
-          ? parsedCost
-          : undefined,
-      receipt: receipt ?? undefined,
-    }
-    if (item) {
-      await itemsRepo.update(item.id, payload)
+    setEbaySyncMsg(null)
+    const payload = buildPayload(name.trim())
+    const prevValue = activeItem?.value
+    const parts: string[] = []
+    if (activeItem) {
+      await itemsRepo.update(activeItem.id, payload)
+      if (
+        activeItem.resaleListingUrl &&
+        payload.value != null &&
+        payload.value > 0 &&
+        payload.value !== prevValue
+      ) {
+        try {
+          const synced = await syncEbayListingPriceForItem({ ...activeItem, ...payload })
+          if (synced) parts.push('price updated')
+        } catch (e) {
+          parts.push(
+            e instanceof EbayError ? `price sync failed: ${e.message}` : 'price sync failed',
+          )
+        }
+      }
+      if (activeItem.resaleListingUrl && payload.photos?.length) {
+        try {
+          const synced = await syncEbayListingPhotosForItem({ ...activeItem, ...payload })
+          if (synced) parts.push(`${payload.photos.length} photo(s) synced`)
+        } catch (e) {
+          parts.push(
+            e instanceof EbayError ? `photo sync failed: ${e.message}` : 'photo sync failed',
+          )
+        }
+      }
+      if (parts.length) {
+        const failed = parts.some((p) => p.includes('failed'))
+        setEbaySyncMsg(
+          failed
+            ? `Saved — eBay: ${parts.join(' · ')}`
+            : `✅ eBay listing ${parts.join(' · ')}`,
+        )
+        await new Promise((r) => setTimeout(r, failed ? 2000 : 1200))
+      }
     } else {
       await itemsRepo.create({ boxId, ...payload })
     }
@@ -336,7 +492,7 @@ export function ItemForm({
   }
 
   const remove = async () => {
-    if (item) await itemsRepo.remove(item.id)
+    if (activeItem) await itemsRepo.remove(activeItem.id)
     onDone()
   }
 
@@ -361,34 +517,40 @@ export function ItemForm({
           Open full item page →
         </button>
       )}
-      {/* Photo */}
-      <div className="flex items-center gap-4">
-        <div className="h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-border bg-surface-muted">
-          {photoUrl ? (
-            <img src={photoUrl} alt="Item" className="h-full w-full object-cover" />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center text-xs text-slate-400">
-              No photo
-            </div>
+      {/* Photos — gallery (first = eBay lead image) */}
+      <div className="flex flex-col gap-2.5">
+        <div className="flex items-center justify-between">
+          <p className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+            Photos {photos.length > 0 ? `(${photos.length}/${MAX_ITEM_PHOTOS})` : ''}
+          </p>
+          {photos.length > 0 && (
+            <p className="text-[10px] text-slate-400">First photo = eBay main image</p>
           )}
         </div>
-        <div className="flex flex-1 flex-col gap-2">
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={busy !== null}
-            onClick={choosePhoto}
-          >
-            {busy === 'photo' ? 'Opening...' : photo ? 'Replace photo' : 'Add photo'}
-          </Button>
-          {photo && (
-            <div className="flex gap-2">
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={busy !== null}
-                onClick={removeBg}
-              >
+        <div className="flex flex-wrap gap-2">
+          {photos.map((blob, idx) => (
+            <ItemPhotoThumb
+              key={`${idx}-${blob.size}`}
+              blob={blob}
+              lead={idx === 0}
+              onRemove={() => setPhotos((prev) => prev.filter((_, i) => i !== idx))}
+            />
+          ))}
+          {photos.length < MAX_ITEM_PHOTOS && (
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => void choosePhoto()}
+              className="flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-border bg-surface-muted text-xs text-slate-500 active:bg-slate-100"
+            >
+              {busy === 'photo' ? <Spinner className="h-4 w-4" /> : '+ Add'}
+            </button>
+          )}
+        </div>
+        {leadPhoto && (
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="ghost" disabled={busy !== null} onClick={removeBg}>
                 {busy === 'bg' ? (
                   <span className="flex items-center gap-1.5">
                     <Spinner className="h-4 w-4" /> Working
@@ -396,63 +558,96 @@ export function ItemForm({
                 ) : (
                   <span className="flex items-center gap-1.5">
                     {!isPro && <LockIcon width={14} height={14} />}
-                    Remove background
+                    Remove background (lead)
                   </span>
                 )}
               </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="text-red-600"
-                disabled={busy !== null}
-                onClick={() => setPhoto(null)}
-              >
-                Clear
-              </Button>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* 3D scan (Pro) — saved items only (the scan attaches to the record). */}
-      {item && (
-        <div className="flex flex-col gap-2">
-          {item.model3dTaskId ? (
-            <p className="rounded-xl bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-700">
-              ✨ Building this item's 3D model… it attaches automatically
-              (1–5 min). You can close this.
-            </p>
-          ) : (
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  if (!isPro) return openPaywall('item-3d')
-                  setScanMsg(null)
-                  setScan3dOpen(true)
-                }}
-                className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-violet-300 bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-700"
-              >
-                {!isPro && <LockIcon width={14} height={14} />}
-                🧊 {item.model3d ? 'Rescan in 3D' : '3D scan this item'}
-              </button>
-              {item.model3d && (
-                <button
-                  type="button"
-                  onClick={() => setShow3d((v) => !v)}
-                  className="rounded-xl border border-violet-300 bg-white px-3 py-2 text-xs font-semibold text-violet-700"
+              {identifyItemEnabled() && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy !== null}
+                  onClick={() => void runIdentify()}
                 >
-                  {show3d ? 'Hide 3D' : 'View 3D'}
-                </button>
+                  {busy === 'identify' ? (
+                    <span className="flex items-center gap-1.5">
+                      <Spinner className="h-4 w-4" /> Identifying…
+                    </span>
+                  ) : (
+                    <span className="flex items-center gap-1.5">
+                      🔍 AI Identify (lead)
+                      {identifyCost > 0 ? ` · ${identifyCost} 💎` : isPro ? '' : ' · PRO'}
+                    </span>
+                  )}
+                </Button>
               )}
             </div>
-          )}
-          {show3d && item.model3d && <Model3DViewer glb={item.model3d} />}
-          {scanMsg && (
-            <p className="rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700">{scanMsg}</p>
-          )}
-        </div>
-      )}
+            {identifyMsg && (
+              <p className="rounded-xl bg-brand-50 px-3 py-2 text-xs text-brand-800">
+                {identifyMsg}
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* 3D scan (Pro) — saves new items first so the mesh attaches to the record. */}
+      <div className="flex flex-col gap-2">
+        {activeItem?.model3dTaskId ? (
+          <p className="rounded-xl bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-700">
+            ✨ Building this item's 3D model… it attaches automatically
+            (1–5 min). You can close this.
+          </p>
+        ) : (
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={async () => {
+                if (!isPro) return openPaywall('item-3d')
+                setScanMsg(null)
+                setBusy('scan3d')
+                try {
+                  await ensureSaved()
+                  setScan3dOpen(true)
+                } catch {
+                  setScanMsg('Could not save this item — fill in a name and try again.')
+                } finally {
+                  setBusy(null)
+                }
+              }}
+              className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-violet-300 bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-700 disabled:opacity-50"
+            >
+              {!isPro && <LockIcon width={14} height={14} />}
+              {busy === 'scan3d' ? (
+                <span className="flex items-center gap-1.5">
+                  <Spinner className="h-4 w-4" /> Saving…
+                </span>
+              ) : (
+                <>🧊 {activeItem?.model3d ? 'Rescan in 3D' : '3D scan this item'}</>
+              )}
+            </button>
+            {activeItem?.model3d && (
+              <button
+                type="button"
+                onClick={() => setShow3d((v) => !v)}
+                className="rounded-xl border border-violet-300 bg-white px-3 py-2 text-xs font-semibold text-violet-700"
+              >
+                {show3d ? 'Hide 3D' : 'View 3D'}
+              </button>
+            )}
+          </div>
+        )}
+        {!activeItem && (
+          <p className="text-[11px] leading-relaxed text-slate-500">
+            New item? 3D scan saves a draft first, then starts the orbit capture.
+          </p>
+        )}
+        {show3d && activeItem?.model3d && <Model3DViewer glb={activeItem.model3d} />}
+        {scanMsg && (
+          <p className="rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700">{scanMsg}</p>
+        )}
+      </div>
 
       <TextField
         label="Item name"
@@ -464,17 +659,82 @@ export function ItemForm({
         }}
         autoFocus={autoFocus}
       />
+
+      <div className="flex flex-col gap-2 rounded-xl border border-border bg-surface-muted p-3">
+        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+          Item type
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          {(
+            [
+              ['general', '📦 General'],
+              ['food', '🍎 Food'],
+              ['document', '📄 Document'],
+              ['digital', '☁️ Digital'],
+            ] as const
+          ).map(([kind, label]) => (
+            <button
+              key={kind}
+              type="button"
+              onClick={() => setItemKind(kind)}
+              className={`rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
+                itemKind === kind
+                  ? 'bg-brand-600 text-white'
+                  : 'bg-white text-slate-600 ring-1 ring-border'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {itemKind === 'food' && (
+          <p className="text-[11px] leading-relaxed text-slate-500">
+            Quantity = servings left. Each bite in the 3D walkthrough logs a provenance event.
+          </p>
+        )}
+        {(itemKind === 'document' || itemKind === 'digital') && (
+          <p className="text-[11px] leading-relaxed text-slate-500">
+            {itemKind === 'document'
+              ? 'Physical paper — scan pages or attach a photo. Store in filing cabinets, binders, or file boxes.'
+              : 'Digital-only record — scanned PDF/image stored as the asset itself.'}
+          </p>
+        )}
+      </div>
+
       <div className="grid grid-cols-2 gap-3">
         <TextField
-          label="Quantity"
+          label={itemKind === 'food' ? 'Servings left' : 'Quantity'}
           type="number"
           inputMode="numeric"
           min={1}
           value={quantity}
           onChange={(e) => setQuantity(e.target.value)}
         />
+        {itemKind === 'food' ? (
+          <TextField
+            label="Original servings"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            value={servingsTotal}
+            onChange={(e) => setServingsTotal(e.target.value)}
+          />
+        ) : (
+          <TextField
+            label="Value (each)"
+            type="number"
+            inputMode="decimal"
+            min={0}
+            step="0.01"
+            placeholder="0.00"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+          />
+        )}
+      </div>
+      {itemKind === 'food' && (
         <TextField
-          label="Value (each)"
+          label="Value (per serving)"
           type="number"
           inputMode="decimal"
           min={0}
@@ -483,7 +743,7 @@ export function ItemForm({
           value={value}
           onChange={(e) => setValue(e.target.value)}
         />
-      </div>
+      )}
       <Button
         variant="ghost"
         block
@@ -493,6 +753,71 @@ export function ItemForm({
       >
         Search in browser
       </Button>
+
+      {(itemKind === 'document' || itemKind === 'digital') && (
+        <div className="flex flex-col gap-2.5 rounded-xl border border-border bg-surface-muted p-3">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+              {itemKind === 'document' ? '📄 Document scan' : '☁️ Digital file'}
+            </p>
+            {fileBlob && (
+              <button
+                type="button"
+                className="text-xs font-medium text-red-600"
+                onClick={() => {
+                  setFileBlob(null)
+                  setFileName('')
+                  setOcrText('')
+                }}
+              >
+                Remove
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-3">
+            {fileBlob && (
+              <FileBlobThumb blob={fileBlob} mimeType={fileBlob.type} />
+            )}
+            <div className="flex min-w-0 flex-1 flex-col gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                block
+                disabled={busy !== null}
+                onClick={uploadDocument}
+              >
+                {busy === 'document' ? (
+                  <span className="flex items-center gap-1.5">
+                    <Spinner className="h-4 w-4" /> Working…
+                  </span>
+                ) : fileBlob ? (
+                  'Replace file'
+                ) : (
+                  '📤 Upload file'
+                )}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                block
+                disabled={busy !== null}
+                onClick={scanDocument}
+              >
+                {isNativePlatform() ? '📷 Scan page' : '📷 Add photo'}
+              </Button>
+            </div>
+          </div>
+          {fileName && <p className="text-xs text-slate-500">{fileName}</p>}
+          {ocrText && (
+            <TextAreaField
+              label="OCR text"
+              hint="Searchable text extracted from the scan"
+              value={ocrText}
+              onChange={(e) => setOcrText(e.target.value)}
+            />
+          )}
+        </div>
+      )}
 
       {/* Provenance: receipt + purchase record. This is the insurance ledger. */}
       <div className="flex flex-col gap-2.5 rounded-xl border border-border bg-surface-muted p-3">
@@ -557,6 +882,18 @@ export function ItemForm({
             onChange={(e) => setPurchaseCost(e.target.value)}
           />
         </div>
+        <TextField
+          label="Ship weight (lb)"
+          hint="Required for eBay listings — package weight in pounds"
+          type="number"
+          inputMode="decimal"
+          min={0.1}
+          max={150}
+          step="0.1"
+          placeholder="e.g. 2"
+          value={weightLb}
+          onChange={(e) => setWeightLb(e.target.value)}
+        />
       </div>
       <TextAreaField
         label="Notes"
@@ -761,9 +1098,10 @@ export function ItemForm({
       ) : null}
 
       {error && <p className="text-xs text-red-600">{error}</p>}
+      {ebaySyncMsg && <p className="text-xs text-emerald-700">{ebaySyncMsg}</p>}
 
       <div className="flex gap-3">
-        {item && (
+        {activeItem && (
           <Button
             variant="danger"
             disabled={busy !== null}
@@ -784,10 +1122,11 @@ export function ItemForm({
         subject="item"
         onClose={() => setScan3dOpen(false)}
         onComplete={async (frames, icon) => {
-          if (!item) return
+          const rec = item ?? savedDraft
+          if (!rec) return
           try {
             const taskId = await createMesh3DTask(frames)
-            await itemsRepo.update(item.id, {
+            await itemsRepo.update(rec.id, {
               model3dTaskId: taskId,
               modelIcon: icon ?? undefined,
             })
@@ -802,6 +1141,40 @@ export function ItemForm({
           }
         }}
       />
+    </div>
+  )
+}
+
+function ItemPhotoThumb({
+  blob,
+  lead,
+  onRemove,
+}: {
+  blob: Blob
+  lead: boolean
+  onRemove: () => void
+}) {
+  const url = useObjectUrl(blob)
+  return (
+    <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-border bg-surface-muted">
+      {url ? (
+        <img src={url} alt="" className="h-full w-full object-cover" />
+      ) : (
+        <div className="flex h-full w-full items-center justify-center text-xs text-slate-400">…</div>
+      )}
+      {lead && (
+        <span className="absolute bottom-0 left-0 right-0 bg-black/50 py-0.5 text-center text-[9px] font-semibold text-white">
+          Lead
+        </span>
+      )}
+      <button
+        type="button"
+        aria-label="Remove photo"
+        onClick={onRemove}
+        className="absolute right-0.5 top-0.5 rounded-md bg-black/55 p-1 text-white"
+      >
+        <TrashIcon width={12} height={12} />
+      </button>
     </div>
   )
 }

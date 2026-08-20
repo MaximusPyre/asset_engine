@@ -51,6 +51,11 @@ export interface Building {
   /** Building-plan canvas dimensions in abstract map units. */
   mapWidth: number
   mapHeight: number
+  /** @deprecated Legacy mirror of the main structure footprint — use `structures`. */
+  shape?: RoomShape
+  /** Published 6-char code friends enter on the Visit tab (MMO Phase 1). */
+  homeVisitCode?: string
+  homeVisitPublishedAt?: string
   /** Street address for this location (from Places or reverse geocode). */
   address?: string
   latitude?: number
@@ -63,6 +68,77 @@ export interface Building {
   locationNotes?: string
   /** Outdoor plants on the world island (cosmetic, bought with coins). */
   garden?: GardenPlant[]
+  /** Position in the universe hub (Phase 3). */
+  universeX?: number
+  universeY?: number
+  universeZ?: number
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
+/** Kinds of forgeable placeholder slots in Manticore World god mode. */
+export type PlaceholderKind =
+  | 'habitat-shell'
+  | 'floor-slab'
+  | 'wall-segment'
+  | 'wall-corner'
+  | 'door-frame'
+  | 'window-frame'
+  | 'ceiling-panel'
+  | 'stairs'
+  | 'fixture-skin'
+  | 'exterior-prop'
+  | 'garden-prop'
+  | 'structure-footprint'
+
+export type PlaceholderStatus = 'empty' | 'generating' | 'ready' | 'failed'
+
+/** A tap-to-forge Meshy slot in the 3D world (god creation mode). */
+export interface WorldPlaceholder {
+  id: Id
+  buildingId: Id
+  roomId?: Id
+  kind: PlaceholderKind
+  fixtureKind?: FixtureKind
+  x: number
+  y: number
+  z: number
+  rotation: number
+  scale?: number
+  meshyPrompt: string
+  referencePhoto?: Blob
+  worldAssetId?: Id
+  status: PlaceholderStatus
+  taskId?: string
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
+/** Server-persisted GLB from god-mode forging. */
+export interface WorldAsset {
+  id: Id
+  buildingId: Id
+  kind: PlaceholderKind
+  prompt: string
+  model3d: Blob
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
+/**
+ * A scanned or drawn footprint at a location (house, garage, barn…). Each
+ * location has one **main** structure that drives Manticore World walls.
+ */
+export interface Structure {
+  id: Id
+  buildingId: Id
+  name: string
+  isMain: boolean
+  /** Placement on the location plan (normalised 0–1). */
+  rect: Rect
+  mapWidth: number
+  mapHeight: number
+  shape?: RoomShape
   createdAt: Timestamp
   updatedAt: Timestamp
 }
@@ -109,12 +185,16 @@ export interface Room {
   floorStyle?: string
   /** Real photo of the room shown as a build-mode reference underlay. */
   referencePhoto?: Blob
+  /** Photo applied as the walkthrough wall texture in 3D mode. */
+  wallTexturePhoto?: Blob
   /** Physical origin points for guided find (QR/NFC markers in the room). */
   anchors?: RoomAnchor[]
   /** Owning building, if the room has been placed in one. */
   buildingId?: Id
   /** Placement of the room on the building map (normalised 0-1). */
   buildingRect?: Rect
+  /** When set, rooms sharing this id move together on the building map. */
+  buildingGroupId?: Id
   /** Accent colour (hex) used for the room throughout the UI. */
   color: string
   /**
@@ -169,6 +249,23 @@ export type FixtureKind =
   | 'fountain'
   | 'statue'
   | 'discoball'
+  | 'printer3d'
+  | 'printer2d'
+  | 'tablesaw'
+  | 'lathe'
+  | 'cncmill'
+  | 'welder'
+  | 'compressor'
+  | 'bandsaw'
+  | 'drillpress'
+  | 'soldering'
+  | 'lasercutter'
+  | 'grinder'
+  | 'planer'
+  | 'router'
+  | 'filingcabinet'
+  | 'filedrawer'
+  | 'folder'
 
 /**
  * A stationary structure placed on a room's map. Fixtures make the map read
@@ -200,8 +297,14 @@ export interface Fixture {
   model3dContrast?: number
   /** Stairs/door link: walking "through" this fixture leads to that room. */
   linkRoomId?: Id
+  /** Wall opening bottom height as fraction of wall (0 = floor, 1 = ceiling). Default ~0.42 windows, ~0 for doors. */
+  sillHeight?: number
+  /** Wall opening height as fraction of total wall height. Default ~0.35 windows, ~0.88 doors. */
+  openingHeight?: number
   /** Equipped decor skin (gacha pack reward) — swaps the rendered 3D model. */
   skinDecorId?: string
+  /** Estimated resale / replacement value (AI appraiser). */
+  estimatedValue?: number
   createdAt: Timestamp
   updatedAt: Timestamp
 }
@@ -261,6 +364,10 @@ export type ContainerType =
   | 'SUITCASE'
   | 'PELICAN_CASE'
   | 'CUSTOM'
+  | 'FILING_CABINET'
+  | 'HANGING_FOLDER'
+  | 'FILE_BOX'
+  | 'BINDER'
 
 /** What kind of place a container currently sits in. */
 export type LocationType = 'building' | 'room' | 'container'
@@ -307,6 +414,9 @@ export interface Container {
   /** Normalised position on the room map (0-1 range), if placed. */
   x?: number
   y?: number
+  /** Normalised footprint on the room map (0-1 of canvas), like fixtures. */
+  w?: number
+  h?: number
   color: string
   /**
    * Photo of the real container (box/bag/shelf), stored locally as an image
@@ -398,7 +508,13 @@ export interface Tag {
  * the historical ledger (provenance) is the product. Only 'owned' items
  * count toward net worth.
  */
-export type ItemStatus = 'owned' | 'sold' | 'lost' | 'stolen' | 'donated'
+export type ItemStatus = 'owned' | 'sold' | 'lost' | 'stolen' | 'donated' | 'consumed'
+
+/** Item category for UX and appraisal hints. */
+export type ItemKind = 'general' | 'food' | 'document' | 'digital'
+
+/** Whether an asset exists physically, digitally, or both (linked). */
+export type AssetMedium = 'physical' | 'digital' | 'both'
 
 /** One entry in an item's append-only provenance log. */
 export interface ItemEvent {
@@ -414,6 +530,7 @@ export interface ItemEvent {
     | 'stolen'
     | 'donated'
     | 'restored'
+    | 'consumed'
   /** Human detail: who it was lent to, what container it moved to, etc. */
   note?: string
   /** Optional entity reference (e.g. destination container id for 'moved'). */
@@ -431,6 +548,8 @@ export interface Item {
   value?: number
   /** Photo of the item, stored locally as an image blob. */
   photo?: Blob
+  /** Gallery photos (first = primary thumbnail + eBay lead image). */
+  photos?: Blob[]
   /** Lending Ledger (Pro): who currently has this item, if lent out. */
   lentTo?: string
   /** When the item was lent out. */
@@ -440,12 +559,29 @@ export interface Item {
   /* ----- Provenance (the insurance ledger) ----- */
   /** Lifecycle status; undefined means 'owned'. */
   status?: ItemStatus
+  /** General inventory vs perishable food (tracked with servings). */
+  itemKind?: ItemKind
+  /** Original serving count when itemKind === 'food' (provenance). */
+  servingsTotal?: number
   /** When the item was purchased/acquired (ISO date). */
   purchaseDate?: string
   /** What was paid per unit (cost basis for gain analytics). */
   purchaseCost?: number
+  /** Shipping weight in pounds — used for eBay package details. */
+  weightLb?: number
   /** Receipt photo — the paper trail insurers love. */
   receipt?: Blob
+  /** Physical or digital asset; default physical for legacy rows. */
+  assetMedium?: AssetMedium
+  /** Scanned document / digital file body (PDF, JPEG scan, etc.). */
+  fileBlob?: Blob
+  fileName?: string
+  mimeType?: string
+  pageCount?: number
+  /** OCR text extracted from a document scan. */
+  ocrText?: string
+  /** Cross-link to the matching row in the digital vault. */
+  linkedDigitalFileId?: Id
   /* ----- 3D scan (Pro) ----- */
   /** AI-reconstructed textured mesh (GLB) from a 3D scan. */
   model3d?: Blob
@@ -491,3 +627,35 @@ export type CreateContainerInput = Omit<
 export type CreateBoxInput = CreateContainerInput
 export type CreateItemInput = Omit<Item, 'id' | 'createdAt' | 'updatedAt'>
 export type CreateFixtureInput = Omit<Fixture, 'id' | 'createdAt' | 'updatedAt'>
+export type CreateStructureInput = Omit<Structure, 'id' | 'createdAt' | 'updatedAt'>
+
+/** A folder in the digital cloud vault (nestable). */
+export interface DigitalFolder {
+  id: Id
+  name: string
+  parentId?: Id
+  color?: string
+  /** Optional link to a physical filing container in the real world. */
+  linkedContainerId?: Id
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
+/** A file stored in the digital cloud vault. */
+export interface DigitalFile {
+  id: Id
+  folderId?: Id
+  name: string
+  mimeType: string
+  size: number
+  blob: Blob
+  pageCount?: number
+  ocrText?: string
+  /** Cross-link to a physical document item in a container. */
+  linkedItemId?: Id
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
+export type CreateDigitalFolderInput = Omit<DigitalFolder, 'id' | 'createdAt' | 'updatedAt'>
+export type CreateDigitalFileInput = Omit<DigitalFile, 'id' | 'createdAt' | 'updatedAt'>

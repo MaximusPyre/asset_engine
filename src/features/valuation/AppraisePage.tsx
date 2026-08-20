@@ -17,16 +17,19 @@ import { formatCurrency } from '@/lib/format'
 import { useValuation } from './useValuation'
 import {
   AppraiseError,
+  appraiseFixtures,
   appraiseItems,
   appraiserMode,
   appraiseCloudEnabled,
+  unpricedFixtures,
   unpricedItems,
 } from './aiAppraise'
 
+type AppraiseTab = 'items' | 'fixtures'
+
 /**
- * AI Appraiser (Pro): batch-values every unpriced item so the whole
- * inventory becomes an AI-valued digital twin. Default: Manticore Cloud,
- * charged in diamonds (Pro discount). Advanced BYO key lives in Settings.
+ * AI Appraiser (Pro): batch-values unpriced items and room fixtures (furniture,
+ * appliances, vehicles) so the whole inventory becomes an AI-valued digital twin.
  */
 export function AppraisePage() {
   const navigate = useNavigate()
@@ -34,16 +37,23 @@ export function AppraisePage() {
   const wallet = useWallet()
   const valuation = useValuation()
   const items = useLiveQuery(() => db.items.toArray())
+  const fixtures = useLiveQuery(() => db.fixtures.toArray())
+  const [tab, setTab] = useState<AppraiseTab>('items')
   const [running, setRunning] = useState(false)
   const [progress, setProgress] = useState<[number, number] | null>(null)
   const [result, setResult] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  if (!items) return <PageLoader />
+  if (!items || !fixtures) return <PageLoader />
 
-  const pending = unpricedItems(items)
+  const pendingItems = unpricedItems(items)
+  const pendingFixtures = unpricedFixtures(fixtures)
+  const pending = tab === 'items' ? pendingItems : pendingFixtures
   const mode = appraiserMode()
-  const cost = mode === 'manticore' ? appraiseDiamondCost(pending.length, isPro) : 0
+  const cost =
+    tab === 'fixtures' || mode === 'manticore'
+      ? appraiseDiamondCost(pending.length, isPro)
+      : 0
   const balance = diamondBalance(wallet)
 
   const run = async () => {
@@ -53,13 +63,21 @@ export function AppraisePage() {
     setResult(null)
     setProgress([0, pending.length])
     try {
-      const res = await appraiseItems(
-        pending,
-        (done, total) => setProgress([done, total]),
-        isPro,
-      )
+      const res =
+        tab === 'items'
+          ? await appraiseItems(
+              pendingItems,
+              (done, total) => setProgress([done, total]),
+              isPro,
+            )
+          : await appraiseFixtures(
+              pendingFixtures,
+              (done, total) => setProgress([done, total]),
+              isPro,
+            )
+      const label = tab === 'items' ? 'item' : 'fixture'
       setResult(
-        `✅ Appraised ${res.appraised} item${res.appraised === 1 ? '' : 's'} — added ${formatCurrency(res.totalValue)} to your tracked net worth${
+        `✅ Appraised ${res.appraised} ${label}${res.appraised === 1 ? '' : 's'} — added ${formatCurrency(res.totalValue)} to tracked value${
           res.diamondsSpent > 0 ? ` (${res.diamondsSpent} 💎)` : ''
         }.`,
       )
@@ -84,27 +102,74 @@ export function AppraisePage() {
           </p>
           <p className="text-sm text-slate-500">
             {valuation?.pricedItems ?? 0} of {items.length} items priced ·{' '}
-            <strong>{pending.length}</strong> waiting for a value
+            <strong>{pendingItems.length}</strong> items waiting ·{' '}
+            <strong>{pendingFixtures.length}</strong> fixtures waiting
           </p>
         </Card>
 
+        <div className="flex gap-2 rounded-2xl bg-slate-100 p-1">
+          {(
+            [
+              ['items', '🧺 Items', pendingItems.length],
+              ['fixtures', '🛋️ Furniture & vehicles', pendingFixtures.length],
+            ] as const
+          ).map(([id, label, count]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => {
+                setTab(id)
+                setResult(null)
+                setError(null)
+              }}
+              className={`flex-1 rounded-xl px-2 py-2.5 text-xs font-semibold transition-colors ${
+                tab === id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
+              }`}
+            >
+              {label}
+              {count > 0 && (
+                <span className="ml-1 rounded-full bg-violet-100 px-1.5 text-[10px] text-violet-700">
+                  {count}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+
         <Card className="flex flex-col gap-3 p-4">
-          <p className="text-sm leading-relaxed text-slate-600">
-            The appraiser <strong>searches the web</strong> for current used prices
-            (eBay sold, Mercari, etc.) from each item's name and notes, then
-            estimates fair <strong>used resale value</strong> per unit. Batches
-            may take a little longer than a plain chat call — it's doing real
-            lookups.
-          </p>
+          {tab === 'fixtures' ? (
+            <p className="text-sm leading-relaxed text-slate-600">
+              Values <strong>furniture, appliances, vehicles, and structures</strong> placed on
+              your room maps — sofas, cars in the garage, washers, etc. Name fixtures clearly
+              on each room's Build mode palette for sharper estimates.
+            </p>
+          ) : (
+            <p className="text-sm leading-relaxed text-slate-600">
+              The appraiser <strong>searches the web</strong> for current used prices
+              (eBay sold, Mercari, etc.) from each item's name and notes, then estimates fair{' '}
+              <strong>used resale value</strong> per unit and <strong>ship weight (lb)</strong>.
+              Listed on eBay? Price updates sync when you change value here or re-appraise.
+            </p>
+          )}
           <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">
-            Estimates only — name your items well ("DeWalt DCD771 drill" beats
-            "drill") for sharper numbers. You can edit any value afterwards.
+            Estimates only — descriptive names win ("DeWalt DCD771 drill", "2018 Honda Civic").
+            Edit any value afterwards.
           </p>
 
-          {mode === 'manticore' ? (
+          {tab === 'fixtures' ? (
             <div className="rounded-xl bg-violet-50 px-3 py-2.5 text-sm text-violet-900">
               <div className="flex items-center justify-between font-semibold">
-                <span>Run cost ({pending.length} items)</span>
+                <span>Run cost ({pendingFixtures.length} fixtures)</span>
+                <span>{appraiseDiamondCost(pendingFixtures.length, isPro)} 💎</span>
+              </div>
+              <p className="mt-1.5 text-[11px] text-violet-600">
+                Uses Manticore Cloud — vehicles use KBB-style web lookups.
+              </p>
+            </div>
+          ) : mode === 'manticore' ? (
+            <div className="rounded-xl bg-violet-50 px-3 py-2.5 text-sm text-violet-900">
+              <div className="flex items-center justify-between font-semibold">
+                <span>Run cost ({pendingItems.length} items)</span>
                 <span>{cost} 💎</span>
               </div>
               <div className="mt-0.5 flex items-center justify-between text-xs text-violet-700">
@@ -139,7 +204,9 @@ export function AppraisePage() {
                 />
               </div>
             </div>
-          ) : mode === 'manticore' && pending.length > 0 && balance < cost ? (
+          ) : (tab === 'fixtures' || mode === 'manticore') &&
+            pending.length > 0 &&
+            balance < cost ? (
             <Button block size="lg" onClick={() => navigate('/game/store')}>
               💎 Get diamonds ({cost} needed)
             </Button>
@@ -151,10 +218,12 @@ export function AppraisePage() {
               onClick={() => void run()}
             >
               {pending.length === 0
-                ? '🎉 Everything is priced'
-                : `🤖 Appraise ${pending.length} item${pending.length === 1 ? '' : 's'}${
-                    mode === 'manticore' ? ` · ${cost} 💎` : ''
-                  }${isPro ? '' : ' · PRO'}`}
+                ? tab === 'fixtures'
+                  ? '🎉 All fixtures priced'
+                  : '🎉 Everything is priced'
+                : `🤖 Appraise ${pending.length} ${tab === 'fixtures' ? 'fixture' : 'item'}${
+                    pending.length === 1 ? '' : 's'
+                  }${cost > 0 ? ` · ${cost} 💎` : ''}${isPro ? '' : ' · PRO'}`}
             </Button>
           )}
 
@@ -167,13 +236,24 @@ export function AppraisePage() {
             <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
           )}
 
-          <button
-            type="button"
-            onClick={() => navigate('/settings')}
-            className="text-center text-[11px] font-semibold text-slate-400"
-          >
-            Advanced: bring your own OpenAI key →
-          </button>
+          {tab === 'items' && (
+            <button
+              type="button"
+              onClick={() => navigate('/settings')}
+              className="text-center text-[11px] font-semibold text-slate-400"
+            >
+              Advanced: bring your own OpenAI key →
+            </button>
+          )}
+          {tab === 'fixtures' && pendingFixtures.length > 0 && (
+            <button
+              type="button"
+              onClick={() => navigate('/rooms')}
+              className="text-center text-[11px] font-semibold text-slate-400"
+            >
+              Add furniture on room maps first →
+            </button>
+          )}
         </Card>
       </div>
     </>

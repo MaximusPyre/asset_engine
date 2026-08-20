@@ -2,18 +2,21 @@ import { CapacitorHttp } from '@capacitor/core'
 import { isNativePlatform } from '@/lib/platform'
 import { db } from '@/db/database'
 import { MANTICORE_3D_ENDPOINT, MANTICORE_3D_APP_KEY } from '@/features/scan3d/mesh3d'
-import { addDiamonds, diamondBalance, spendDiamonds } from '@/features/game/wallet'
+import { effectiveDiamondBalance, grantDiamondsSecure, spendDiamondsSecure } from '@/features/account/walletCloud'
 import { confirmDiamondSpend } from '@/features/game/diamondConfirm'
 import { appraiseDiamondCost } from '@/features/game/economy'
-import type { Item } from '@/types'
+import type { Fixture, Item } from '@/types'
 import {
   APPRAISE_BATCH_SIZE,
   APPRAISE_RESPONSES_URL,
   buildAppraiseRequest,
   parseAppraisalResponse,
+  type FixturePayload,
   type ItemPayload,
   type Valued,
 } from './appraiseApi'
+import { fixturesRepo } from '@/db/repositories/fixtures'
+import { syncEbayListingPriceForItem } from '@/features/resell/ebayApi'
 
 /**
  * AI Appraiser (Pro): estimates resale values for unpriced items so the
@@ -130,6 +133,7 @@ export interface AppraiseResult {
   appraised: number
   totalValue: number
   diamondsSpent: number
+  ebaySynced: number
 }
 
 /**
@@ -156,9 +160,9 @@ export async function appraiseItems(
   let diamondsSpent = 0
   if (mode === 'manticore') {
     diamondsSpent = appraiseDiamondCost(items.length, isPro)
-    if (diamondBalance() < diamondsSpent) {
+    if (effectiveDiamondBalance() < diamondsSpent) {
       throw new AppraiseError(
-        `This run costs ${diamondsSpent} 💎 and you have ${diamondBalance()} 💎 — grab a pack in the Coin Store.`,
+        `This run costs ${diamondsSpent} 💎 and you have ${effectiveDiamondBalance()} 💎 — grab a pack in the Coin Store.`,
       )
     }
     if (
@@ -169,11 +173,14 @@ export async function appraiseItems(
     ) {
       throw new AppraiseError('Cancelled — no diamonds were spent.')
     }
-    spendDiamonds(diamondsSpent)
+    if (!(await spendDiamondsSecure(diamondsSpent))) {
+      throw new AppraiseError('Could not charge diamonds.')
+    }
   }
 
   let appraised = 0
   let totalValue = 0
+  let ebaySynced = 0
 
   for (let start = 0; start < items.length; start += APPRAISE_BATCH_SIZE) {
     const batch = items.slice(start, start + APPRAISE_BATCH_SIZE)
@@ -193,7 +200,7 @@ export async function appraiseItems(
         const unprocessed = items.length - start
         const refund = Math.min(diamondsSpent, appraiseDiamondCost(unprocessed))
         if (refund > 0) {
-          addDiamonds(refund)
+          void grantDiamondsSecure(refund, 'appraise_refund', `refund:${Date.now()}:${refund}`)
           diamondsSpent -= refund
         }
       }
@@ -205,13 +212,110 @@ export async function appraiseItems(
       if (!v.id || typeof v.value !== 'number' || !byId.has(v.id)) continue
       const value = Math.max(0, Math.round(v.value * 100) / 100)
       if (value <= 0) continue
-      await db.items.update(v.id, { value })
+      const patch: Partial<Item> = { value }
+      if (typeof v.weightLb === 'number' && v.weightLb > 0) {
+        patch.weightLb = Math.min(Math.round(v.weightLb * 10) / 10, 150)
+      }
+      await db.items.update(v.id, patch)
       appraised++
       totalValue += value * (byId.get(v.id)!.quantity ?? 1)
+
+      const listed = byId.get(v.id)!
+      if (listed.resaleListingUrl && value !== listed.value) {
+        try {
+          await syncEbayListingPriceForItem({ ...listed, ...patch })
+          ebaySynced++
+        } catch {
+          // listing may be stale — local value still saved
+        }
+      }
     }
 
     onProgress(Math.min(start + APPRAISE_BATCH_SIZE, items.length), items.length)
   }
 
-  return { appraised, totalValue, diamondsSpent }
+  return { appraised, totalValue, diamondsSpent, ebaySynced }
+}
+
+export function unpricedFixtures(fixtures: Fixture[]): Fixture[] {
+  return fixtures.filter((f) => f.estimatedValue == null || f.estimatedValue === 0)
+}
+
+async function cloudFixtureBatch(payload: FixturePayload[]): Promise<Valued[]> {
+  const { status, data } = await httpJson({
+    url: `${MANTICORE_3D_ENDPOINT}/api/appraise`,
+    headers: { 'X-MAE-App': MANTICORE_3D_APP_KEY },
+    body: { fixtures: payload },
+  })
+  if (status >= 400) {
+    throw new AppraiseError(
+      typeof data.error === 'string' ? data.error : `Appraisal failed (${status}).`,
+    )
+  }
+  return Array.isArray(data.values) ? (data.values as Valued[]) : []
+}
+
+/** Appraise furniture, appliances, vehicles, and structures on room maps. */
+export async function appraiseFixtures(
+  fixtures: Fixture[],
+  onProgress: (done: number, total: number) => void,
+  isPro = false,
+): Promise<AppraiseResult> {
+  if (!isPro) throw new AppraiseError('Pro subscription required.')
+  const mode = appraiserMode()
+  if (mode !== 'manticore') {
+    throw new AppraiseError('Fixture appraisal uses Manticore Cloud — remove your BYO key in Settings.')
+  }
+
+  const diamondsSpent = appraiseDiamondCost(fixtures.length, isPro)
+  if (effectiveDiamondBalance() < diamondsSpent) {
+    throw new AppraiseError(`This run costs ${diamondsSpent} 💎 — grab a pack in the Coin Store.`)
+  }
+  if (
+    !(await confirmDiamondSpend(
+      diamondsSpent,
+      `Appraise ${fixtures.length} fixture${fixtures.length === 1 ? '' : 's'}`,
+    ))
+  ) {
+    throw new AppraiseError('Cancelled — no diamonds were spent.')
+  }
+  if (!(await spendDiamondsSecure(diamondsSpent))) {
+    throw new AppraiseError('Could not charge diamonds.')
+  }
+
+  let appraised = 0
+  let totalValue = 0
+
+  for (let start = 0; start < fixtures.length; start += APPRAISE_BATCH_SIZE) {
+    const batch = fixtures.slice(start, start + APPRAISE_BATCH_SIZE)
+    const payload: FixturePayload[] = batch.map((f) => ({
+      id: f.id,
+      name: f.name,
+      kind: f.kind,
+    }))
+
+    let values: Valued[]
+    try {
+      values = await cloudFixtureBatch(payload)
+    } catch (err) {
+      const unprocessed = fixtures.length - start
+      const refund = Math.min(diamondsSpent, appraiseDiamondCost(unprocessed))
+      if (refund > 0) {
+        void grantDiamondsSecure(refund, 'appraise_refund', `refund-fix:${Date.now()}:${refund}`)
+      }
+      throw err
+    }
+
+    for (const v of values) {
+      if (!v.id || typeof v.value !== 'number') continue
+      const value = Math.max(0, Math.round(v.value * 100) / 100)
+      if (value <= 0) continue
+      await fixturesRepo.update(v.id, { estimatedValue: value })
+      appraised++
+      totalValue += value
+    }
+    onProgress(Math.min(start + APPRAISE_BATCH_SIZE, fixtures.length), fixtures.length)
+  }
+
+  return { appraised, totalValue, diamondsSpent, ebaySynced: 0 }
 }

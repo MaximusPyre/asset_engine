@@ -3,12 +3,16 @@ import { isNativePlatform } from '@/lib/platform'
 import { openExternal } from '@/lib/openExternal'
 import { MANTICORE_3D_ENDPOINT, MANTICORE_3D_APP_KEY } from '@/features/scan3d/mesh3d'
 import type { ListingDraft } from './listingDraft'
+import { suggestListingPrice } from './listingDraft'
+import type { Item } from '@/types'
 import {
   getEbayConnection,
+  isEbayConnected,
   saveEbayConnection,
   type EbayConnection,
 } from './ebayAccount'
 import { DEFAULT_EBAY_CATEGORY_ID, pickDefaultPolicies } from './ebayPolicies'
+import { itemPhotoList } from '@/features/items/itemPhotos'
 
 export class EbayError extends Error {}
 
@@ -143,26 +147,39 @@ async function blobToBase64(blob: Blob): Promise<string> {
   return btoa(binary)
 }
 
+async function photosToPayload(photos: Blob[]) {
+  return Promise.all(
+    photos.map(async (blob) => ({
+      mime: blob.type || 'image/jpeg',
+      base64: await blobToBase64(blob),
+    })),
+  )
+}
+
 /** Create a live eBay listing via Sell Inventory API. */
 export async function createEbayListing(opts: {
   sku: string
   draft: ListingDraft
-  photo?: Blob | null
+  photos: Blob[]
   conn: EbayConnection
+  weightLb?: number
 }): Promise<EbayListingResult> {
-  const { sku, draft, photo, conn: inputConn } = opts
+  const { sku, draft, photos, conn: inputConn, weightLb } = opts
   const conn = await ensureEbayReady(inputConn)
   if (!conn.policies?.fulfillmentPolicyId) {
     throw new EbayError(
       'Could not load eBay business policies. Sign in to eBay on the web and create shipping, payment, and return policies under My eBay → Business policies.',
     )
   }
-  if (!photo) throw new EbayError('Add a photo to this item before listing on eBay.')
+  if (photos.length === 0) throw new EbayError('Add at least one photo before listing on eBay.')
   if (draft.price == null || draft.price <= 0) {
     throw new EbayError('Set a value or purchase cost so we can suggest a listing price.')
   }
+  if (weightLb == null || weightLb <= 0) {
+    throw new EbayError('Set ship weight on the item first (Edit item → Ship weight).')
+  }
 
-  const base64 = await blobToBase64(photo)
+  const images = await photosToPayload(photos)
   const data = await cloudJson<{
     listingUrl: string
     listingId: string
@@ -177,11 +194,11 @@ export async function createEbayListing(opts: {
       title: draft.title,
       description: draft.description,
       price: draft.price.toFixed(2),
-      mime: photo.type || 'image/jpeg',
-      base64,
+      images,
       categoryId: conn.categoryId || DEFAULT_EBAY_CATEGORY_ID,
       condition: conn.condition ?? 'USED_EXCELLENT',
       policies: conn.policies,
+      packageWeight: { weightLb },
     },
   )
 
@@ -194,6 +211,80 @@ export async function createEbayListing(opts: {
   }
 
   return { listingUrl: data.listingUrl, listingId: data.listingId, sku: data.sku }
+}
+
+/** Push a new ask price to a live eBay listing from the item's current value. */
+export async function updateEbayListingPrice(opts: {
+  conn: EbayConnection
+  sku: string
+  listingUrl?: string
+  price: number
+}): Promise<void> {
+  const conn = opts.conn
+  if (!conn.refreshToken) throw new EbayError('Connect eBay in Settings first.')
+  if (opts.price <= 0) throw new EbayError('Set a value before syncing eBay price.')
+
+  const data = await cloudJson<{ accessToken?: string; expiresIn?: number; price?: string }>(
+    '/api/ebay/update-price',
+    {
+      refreshToken: conn.refreshToken,
+      sku: opts.sku.replace(/[^\w-]/g, '_').slice(0, 50),
+      listingUrl: opts.listingUrl,
+      price: opts.price.toFixed(2),
+    },
+  )
+
+  if (data.accessToken && data.expiresIn) {
+    saveEbayConnection({
+      ...conn,
+      accessToken: data.accessToken,
+      expiresAt: Date.now() + data.expiresIn * 1000,
+    })
+  }
+}
+
+/** Sync eBay listing price when item value changes (best-effort). */
+export async function syncEbayListingPriceForItem(item: Item): Promise<boolean> {
+  if (!item.resaleListingUrl) return false
+  const conn = getEbayConnection()
+  if (!conn || !isEbayConnected(conn)) return false
+  const price = suggestListingPrice(item)
+  if (price == null || price <= 0) return false
+  await updateEbayListingPrice({
+    conn,
+    sku: item.resaleListingSku || item.id,
+    listingUrl: item.resaleListingUrl,
+    price,
+  })
+  return true
+}
+
+/** Push gallery photos to a live eBay listing. */
+export async function syncEbayListingPhotosForItem(item: Item): Promise<boolean> {
+  if (!item.resaleListingUrl) return false
+  const conn = getEbayConnection()
+  if (!conn || !isEbayConnected(conn)) return false
+  const photos = itemPhotoList(item)
+  if (photos.length === 0) return false
+
+  const images = await photosToPayload(photos)
+  const data = await cloudJson<{ accessToken?: string; expiresIn?: number }>(
+    '/api/ebay/sync-images',
+    {
+      refreshToken: conn.refreshToken,
+      sku: (item.resaleListingSku || item.id).replace(/[^\w-]/g, '_').slice(0, 50),
+      images,
+    },
+  )
+
+  if (data.accessToken && data.expiresIn) {
+    saveEbayConnection({
+      ...conn,
+      accessToken: data.accessToken,
+      expiresAt: Date.now() + data.expiresIn * 1000,
+    })
+  }
+  return true
 }
 
 /** End a live eBay listing (withdraw + remove offer). */

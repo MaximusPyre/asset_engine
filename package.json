@@ -1,13 +1,15 @@
 {
   "name": "manticore-asset-engine",
   "private": true,
-  "version": "2.23.4",
+  "version": "3.0.5",
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:pc": "VITE_USE_POLLING=1 vite --host",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "android:install": "npm run build && bash scripts/android-install.sh"
   },
   "dependencies": {
     "@capacitor-community/admob": "^8.0.0",

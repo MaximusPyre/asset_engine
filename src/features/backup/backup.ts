@@ -5,9 +5,12 @@ import type {
   Container,
   Building,
   DecorItem,
+  DigitalFile,
+  DigitalFolder,
   Fixture,
   Item,
   Room,
+  Structure,
   Tag,
 } from '@/types'
 import {
@@ -32,7 +35,7 @@ import {
  * Restore accepts BOTH this zip format and the legacy v≤7 single-JSON
  * backups (where blobs were inlined as base64 data URLs).
  */
-const BACKUP_VERSION = 8
+const BACKUP_VERSION = 9
 const APP_TAG = 'manticore-asset-engine'
 
 /**
@@ -40,11 +43,13 @@ const APP_TAG = 'manticore-asset-engine'
  * (e.g. "models/items/helmet-1a2b3c4d.glb"); in legacy JSON backups they
  * were base64 data URLs. Restore handles both.
  */
-type SerializedItem = Omit<Item, 'photo' | 'receipt' | 'model3d' | 'modelIcon'> & {
+type SerializedItem = Omit<Item, 'photo' | 'photos' | 'receipt' | 'model3d' | 'modelIcon' | 'fileBlob'> & {
   photo?: string
+  photos?: string[]
   receipt?: string
   model3d?: string
   modelIcon?: string
+  fileBlob?: string
 }
 
 type SerializedRoom = Omit<Room, 'referencePhoto'> & { referencePhoto?: string }
@@ -67,11 +72,20 @@ type SerializedFixture = Omit<Fixture, 'model3d' | 'icon'> & {
 /** Gacha decor (paid AI cosmetics — definitely worth backing up). */
 type SerializedDecor = Omit<DecorItem, 'model3d'> & { model3d?: string }
 
+type SerializedDigitalFile = Omit<DigitalFile, 'blob'> & { blob?: string }
+
 interface BackupFile {
   app: string
   version: number
   exportedAt: string
-  counts: { buildings: number; rooms: number; boxes: number; items: number }
+  counts: {
+    buildings: number
+    rooms: number
+    boxes: number
+    items: number
+    digitalFolders?: number
+    digitalFiles?: number
+  }
   buildings: Building[]
   rooms: SerializedRoom[]
   boxes: SerializedContainer[]
@@ -84,6 +98,12 @@ interface BackupFile {
   arrivalEvents?: ArrivalEvent[]
   /** Gacha decor collection; absent before v7. */
   decor?: SerializedDecor[]
+  /** AR footprints; absent before v9. */
+  structures?: Structure[]
+  /** Digital cloud folders; absent before v9. */
+  digitalFolders?: DigitalFolder[]
+  /** Digital cloud files; absent before v9. */
+  digitalFiles?: SerializedDigitalFile[]
 }
 
 /** Apply defaults so backups written before v1.3 still restore. */
@@ -160,6 +180,20 @@ function zipAll(files: Zippable): Promise<Uint8Array> {
   })
 }
 
+/** Yield so Android WebView can breathe — avoids renderer kills mid-backup. */
+function yieldToMain(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0))
+}
+
+async function mapSequential<T, R>(items: T[], fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = []
+  for (const item of items) {
+    out.push(await fn(item))
+    await yieldToMain()
+  }
+  return out
+}
+
 function unzipAll(data: Uint8Array): Promise<Record<string, Uint8Array>> {
   return new Promise((resolve, reject) => {
     unzip(data, (err, files) => (err ? reject(err) : resolve(files)))
@@ -219,9 +253,12 @@ Coins/diamonds are not in backups — they live in Google Play.
 
 /* ------------------------------- create ------------------------------- */
 
-/** Build the complete backup zip (photos, receipts, and every GLB). */
-export async function createBackup(): Promise<Blob> {
-  const [buildings, rooms, boxes, items, fixtures, tags, arrivalEvents, decor] =
+export type BackupProgress = (message: string) => void
+
+/** Build zip bytes — processes blobs one-at-a-time to limit peak RAM. */
+export async function createBackupBytes(onProgress?: BackupProgress): Promise<Uint8Array> {
+  onProgress?.('Reading vault…')
+  const [buildings, rooms, boxes, items, fixtures, tags, arrivalEvents, decor, structures, digitalFolders, digitalFiles] =
     await Promise.all([
       db.buildings.toArray(),
       db.rooms.toArray(),
@@ -231,76 +268,102 @@ export async function createBackup(): Promise<Blob> {
       db.tags.toArray(),
       db.arrivalEvents.toArray(),
       db.decor.toArray(),
+      db.structures.toArray(),
+      db.digitalFolders.toArray(),
+      db.digitalFiles.toArray(),
     ])
 
   const bag = new FileBag()
   const tag8 = (id: string) => id.slice(0, 8)
 
-  const serializedItems: SerializedItem[] = await Promise.all(
-    items.map(async ({ photo, receipt, model3d, modelIcon, ...rest }) => {
+  onProgress?.(`Packing ${items.length} items…`)
+  const serializedItems: SerializedItem[] = await mapSequential(items, async ({ photo, photos, receipt, model3d, modelIcon, fileBlob, ...rest }) => {
+    const label = `${rest.name}-${tag8(rest.id)}`
+    const gallery = photos?.length ? photos : photo ? [photo] : []
+    const photoPaths = await Promise.all(
+      gallery.map((blob, i) => bag.addOpt(blob, 'photos/items', `${label}-${i + 1}`, 'jpg')),
+    )
+    return {
+      ...rest,
+      photos: photoPaths.filter((p): p is string => Boolean(p)),
+      photo: photoPaths[0],
+      receipt: await bag.addOpt(receipt, 'receipts', label, 'jpg'),
+      model3d: await bag.addOpt(model3d, 'models/items', label, 'glb'),
+      modelIcon: await bag.addOpt(modelIcon, 'icons/items', label, 'png'),
+      fileBlob: await bag.addOpt(fileBlob, 'vault/documents', label, 'jpg'),
+    }
+  })
+
+  onProgress?.(`Packing ${rooms.length} rooms…`)
+  const serializedRooms: SerializedRoom[] = await mapSequential(rooms, async ({ referencePhoto, ...rest }) => ({
+    ...rest,
+    referencePhoto: await bag.addOpt(
+      referencePhoto,
+      'photos/rooms',
+      `${rest.name}-${tag8(rest.id)}`,
+      'jpg',
+    ),
+  }))
+
+  onProgress?.(`Packing ${boxes.length} containers…`)
+  const serializedBoxes: SerializedContainer[] = await mapSequential(boxes, async ({ photo, spinFrames, modelIcon, model3d, ...rest }) => {
+    const label = `${rest.label || rest.code}-${tag8(rest.id)}`
+    return {
+      ...rest,
+      photo: await bag.addOpt(photo, 'photos/containers', label, 'jpg'),
+      spinFrames: spinFrames?.length
+        ? await (async () => {
+            const paths: string[] = []
+            for (let i = 0; i < spinFrames.length; i++) {
+              paths.push(
+                await bag.add(
+                  spinFrames[i]!,
+                  'photos/spin-frames',
+                  `${label}-frame${i + 1}`,
+                  'jpg',
+                ),
+              )
+            }
+            return paths
+          })()
+        : undefined,
+      modelIcon: await bag.addOpt(modelIcon, 'icons/containers', label, 'png'),
+      model3d: await bag.addOpt(model3d, 'models/containers', label, 'glb'),
+    }
+  })
+
+  onProgress?.(`Packing ${fixtures.length} fixtures…`)
+  const serializedFixtures: SerializedFixture[] = await mapSequential(fixtures, async ({ model3d, icon, ...rest }) => {
+    const label = `${rest.kind}-${tag8(rest.id)}`
+    return {
+      ...rest,
+      model3d: await bag.addOpt(model3d, 'models/fixtures', label, 'glb'),
+      icon: await bag.addOpt(icon, 'icons/fixtures', label, 'png'),
+    }
+  })
+
+  onProgress?.(`Packing ${decor.length} decor models…`)
+  const serializedDecor: SerializedDecor[] = await mapSequential(decor, async ({ model3d, ...rest }) => ({
+    ...rest,
+    model3d: await bag.addOpt(
+      model3d,
+      'models/decor',
+      `${rest.rarity}-${rest.name}-${tag8(rest.id)}`,
+      'glb',
+    ),
+  }))
+
+  onProgress?.(`Packing ${digitalFiles.length} digital files…`)
+  const serializedDigitalFiles: SerializedDigitalFile[] = await mapSequential(
+    digitalFiles,
+    async ({ blob, ...rest }) => {
+      const ext = rest.mimeType.includes('pdf') ? 'pdf' : rest.mimeType.includes('png') ? 'png' : 'jpg'
       const label = `${rest.name}-${tag8(rest.id)}`
       return {
         ...rest,
-        photo: await bag.addOpt(photo, 'photos/items', label, 'jpg'),
-        receipt: await bag.addOpt(receipt, 'receipts', label, 'jpg'),
-        model3d: await bag.addOpt(model3d, 'models/items', label, 'glb'),
-        modelIcon: await bag.addOpt(modelIcon, 'icons/items', label, 'png'),
+        blob: await bag.addOpt(blob, 'vault/files', label, ext),
       }
-    }),
-  )
-
-  const serializedRooms: SerializedRoom[] = await Promise.all(
-    rooms.map(async ({ referencePhoto, ...rest }) => ({
-      ...rest,
-      referencePhoto: await bag.addOpt(
-        referencePhoto,
-        'photos/rooms',
-        `${rest.name}-${tag8(rest.id)}`,
-        'jpg',
-      ),
-    })),
-  )
-
-  const serializedBoxes: SerializedContainer[] = await Promise.all(
-    boxes.map(async ({ photo, spinFrames, modelIcon, model3d, ...rest }) => {
-      const label = `${rest.label || rest.code}-${tag8(rest.id)}`
-      return {
-        ...rest,
-        photo: await bag.addOpt(photo, 'photos/containers', label, 'jpg'),
-        spinFrames: spinFrames?.length
-          ? await Promise.all(
-              spinFrames.map((f, i) =>
-                bag.add(f, 'photos/spin-frames', `${label}-frame${i + 1}`, 'jpg'),
-              ),
-            )
-          : undefined,
-        modelIcon: await bag.addOpt(modelIcon, 'icons/containers', label, 'png'),
-        model3d: await bag.addOpt(model3d, 'models/containers', label, 'glb'),
-      }
-    }),
-  )
-
-  const serializedFixtures: SerializedFixture[] = await Promise.all(
-    fixtures.map(async ({ model3d, icon, ...rest }) => {
-      const label = `${rest.kind}-${tag8(rest.id)}`
-      return {
-        ...rest,
-        model3d: await bag.addOpt(model3d, 'models/fixtures', label, 'glb'),
-        icon: await bag.addOpt(icon, 'icons/fixtures', label, 'png'),
-      }
-    }),
-  )
-
-  const serializedDecor: SerializedDecor[] = await Promise.all(
-    decor.map(async ({ model3d, ...rest }) => ({
-      ...rest,
-      model3d: await bag.addOpt(
-        model3d,
-        'models/decor',
-        `${rest.rarity}-${rest.name}-${tag8(rest.id)}`,
-        'glb',
-      ),
-    })),
+    },
   )
 
   const backup: BackupFile = {
@@ -312,6 +375,8 @@ export async function createBackup(): Promise<Blob> {
       rooms: rooms.length,
       boxes: boxes.length,
       items: items.length,
+      digitalFolders: digitalFolders.length,
+      digitalFiles: digitalFiles.length,
     },
     buildings,
     rooms: serializedRooms,
@@ -321,16 +386,86 @@ export async function createBackup(): Promise<Blob> {
     tags,
     arrivalEvents,
     decor: serializedDecor,
+    structures,
+    digitalFolders,
+    digitalFiles: serializedDigitalFiles,
   }
 
-  // Compress only the text entries; media/GLBs are already compressed.
+  onProgress?.('Compressing archive…')
   const files: Zippable = {
     'data.json': [strToU8(JSON.stringify(backup)), { level: 6 }],
     'README.txt': [strToU8(ZIP_README), { level: 6 }],
     ...bag.files,
   }
-  const bytes = await zipAll(files)
+  return zipAll(files)
+}
+
+/** Build the complete backup zip (photos, receipts, and every GLB). */
+export async function createBackup(onProgress?: BackupProgress): Promise<Blob> {
+  const bytes = await createBackupBytes(onProgress)
   return new Blob([bytes as BlobPart], { type: 'application/zip' })
+}
+
+function todayStamp(): string {
+  return new Date().toISOString().slice(0, 10)
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = ''
+  const step = 0x8000
+  for (let i = 0; i < bytes.length; i += step) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + step))
+  }
+  return btoa(binary)
+}
+
+/** Write large zip to Documents in chunks — avoids one giant base64 string. */
+async function writeBytesToDocuments(relPath: string, bytes: Uint8Array): Promise<string> {
+  const { Filesystem, Directory } = await import('@capacitor/filesystem')
+  const chunkSize = 384 * 1024
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    const slice = bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length))
+    const data = bytesToBase64(slice)
+    if (offset === 0) {
+      await Filesystem.writeFile({
+        path: relPath,
+        data,
+        directory: Directory.Documents,
+        recursive: true,
+      })
+    } else {
+      await Filesystem.appendFile({
+        path: relPath,
+        data,
+        directory: Directory.Documents,
+      })
+    }
+    await yieldToMain()
+  }
+  return `Documents/${relPath}`
+}
+
+/**
+ * Safer backup export — saves straight to Documents on Android (no share sheet
+ * memory spike). Web still downloads / shares.
+ */
+export async function exportBackupSafely(
+  onProgress?: BackupProgress,
+): Promise<{ savedTo?: string }> {
+  const { isNativePlatform } = await import('@/lib/platform')
+  const { shareOrDownload } = await import('@/lib/labelRender')
+  const bytes = await createBackupBytes(onProgress)
+  const filename = `manticore-backup-${todayStamp()}.zip`
+
+  if (isNativePlatform()) {
+    onProgress?.('Saving to Documents…')
+    const savedTo = await writeBytesToDocuments(`Manticore/backups/${filename}`, bytes)
+    return { savedTo }
+  }
+
+  const blob = new Blob([bytes as BlobPart], { type: 'application/zip' })
+  await shareOrDownload(blob, filename, 'Backup')
+  return {}
 }
 
 /* ------------------------------- restore ------------------------------- */
@@ -420,13 +555,22 @@ export async function restoreBackup(file: File): Promise<RestoreResult> {
   )
   const items: Item[] = await Promise.all(
     (parsed.items as SerializedItem[]).map(
-      async ({ photo, receipt, model3d, modelIcon, ...rest }) => ({
-        ...rest,
-        photo: await hydrate(photo),
-        receipt: await hydrate(receipt),
-        model3d: await hydrate(model3d),
-        modelIcon: await hydrate(modelIcon),
-      }),
+      async ({ photo, photos, receipt, model3d, modelIcon, fileBlob, ...rest }) => {
+        const hydratedPhotos = photos?.length
+          ? (await Promise.all(photos.map((p) => hydrate(p)))).filter((b): b is Blob => b != null)
+          : []
+        const legacyPhoto = await hydrate(photo)
+        const merged = hydratedPhotos.length ? hydratedPhotos : legacyPhoto ? [legacyPhoto] : []
+        return {
+          ...rest,
+          photos: merged.length ? merged : undefined,
+          photo: merged[0],
+          receipt: await hydrate(receipt),
+          model3d: await hydrate(model3d),
+          modelIcon: await hydrate(modelIcon),
+          fileBlob: await hydrate(fileBlob),
+        }
+      },
     ),
   )
   const tags = (parsed.tags ?? []) as Tag[]
@@ -435,6 +579,14 @@ export async function restoreBackup(file: File): Promise<RestoreResult> {
     ((parsed.decor ?? []) as SerializedDecor[]).map(async ({ model3d, ...rest }) => ({
       ...rest,
       model3d: await hydrate(model3d),
+    })),
+  )
+  const structures = (parsed.structures ?? []) as Structure[]
+  const digitalFolders = (parsed.digitalFolders ?? []) as DigitalFolder[]
+  const digitalFiles: DigitalFile[] = await Promise.all(
+    ((parsed.digitalFiles ?? []) as SerializedDigitalFile[]).map(async ({ blob, ...rest }) => ({
+      ...rest,
+      blob: (await hydrate(blob)) ?? new Blob(),
     })),
   )
 
@@ -449,6 +601,9 @@ export async function restoreBackup(file: File): Promise<RestoreResult> {
       db.tags,
       db.arrivalEvents,
       db.decor,
+      db.structures,
+      db.digitalFolders,
+      db.digitalFiles,
     ],
     async () => {
       await Promise.all([
@@ -460,6 +615,9 @@ export async function restoreBackup(file: File): Promise<RestoreResult> {
         db.tags.clear(),
         db.arrivalEvents.clear(),
         db.decor.clear(),
+        db.structures.clear(),
+        db.digitalFolders.clear(),
+        db.digitalFiles.clear(),
       ])
       await Promise.all([
         db.buildings.bulkAdd(buildings),
@@ -470,6 +628,9 @@ export async function restoreBackup(file: File): Promise<RestoreResult> {
         db.tags.bulkAdd(tags),
         db.arrivalEvents.bulkAdd(arrivalEvents),
         db.decor.bulkAdd(decor),
+        structures.length ? db.structures.bulkAdd(structures) : Promise.resolve(),
+        digitalFolders.length ? db.digitalFolders.bulkAdd(digitalFolders) : Promise.resolve(),
+        digitalFiles.length ? db.digitalFiles.bulkAdd(digitalFiles) : Promise.resolve(),
       ])
     },
   )

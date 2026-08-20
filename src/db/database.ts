@@ -1,13 +1,19 @@
 import Dexie, { type EntityTable } from 'dexie'
+import { markVaultDirty } from '@/features/account/vaultDirty'
 import type {
   ArrivalEvent,
   Container,
   Building,
   DecorItem,
+  DigitalFile,
+  DigitalFolder,
   Fixture,
   Item,
   Room,
+  Structure,
   Tag,
+  WorldAsset,
+  WorldPlaceholder,
 } from '@/types'
 
 /**
@@ -29,6 +35,16 @@ export class ManticoreDatabase extends Dexie {
   fixtures!: EntityTable<Fixture, 'id'>
   /** Digital-only cosmetic decor from gacha packs (AI-generated models). */
   decor!: EntityTable<DecorItem, 'id'>
+  /** Scanned footprints at a location (house, garage, barn…). */
+  structures!: EntityTable<Structure, 'id'>
+  /** God-mode forge placeholders in Manticore World. */
+  worldPlaceholders!: EntityTable<WorldPlaceholder, 'id'>
+  /** Forged GLB assets cached locally (mirrors server world-assets). */
+  worldAssets!: EntityTable<WorldAsset, 'id'>
+  /** Digital cloud vault folders. */
+  digitalFolders!: EntityTable<DigitalFolder, 'id'>
+  /** Digital cloud vault files. */
+  digitalFiles!: EntityTable<DigitalFile, 'id'>
 
   constructor() {
     super('manticore-asset-engine')
@@ -145,7 +161,137 @@ export class ManticoreDatabase extends Dexie {
           }
         })
       })
+
+    // v9: multiple structures per location + home visit codes on buildings.
+    this.version(9)
+      .stores({
+        rooms: 'id, name, buildingId, createdAt',
+        boxes: 'id, code, label, roomId, parentId, parentType, containerType, status, createdAt',
+        items: 'id, boxId, roomId, name, createdAt',
+        buildings: 'id, name, createdAt',
+        arrivalEvents: 'id, buildingId, triggeredAt',
+        tags: 'id, &code, targetType, targetId, status, createdAt',
+        fixtures: 'id, roomId, kind, createdAt',
+        decor: 'id, kind, rarity, packId, stage, createdAt',
+        structures: 'id, buildingId, isMain, createdAt',
+      })
+      .upgrade(async (tx) => {
+        const buildings = await tx.table('buildings').toArray()
+        for (const b of buildings) {
+          const existing = await tx.table('structures').where('buildingId').equals(b.id).count()
+          if (existing > 0) continue
+          const ts = new Date().toISOString()
+          await tx.table('structures').add({
+            id: crypto.randomUUID(),
+            buildingId: b.id,
+            name: 'Main structure',
+            isMain: true,
+            rect: { x: 0.04, y: 0.04, w: 0.92, h: 0.92 },
+            mapWidth: b.mapWidth ?? 1400,
+            mapHeight: b.mapHeight ?? 900,
+            shape: b.shape,
+            createdAt: ts,
+            updatedAt: ts,
+          })
+        }
+      })
+
+    // v10: digital cloud vault + document assets on items.
+    this.version(10).stores({
+      rooms: 'id, name, buildingId, createdAt',
+      boxes: 'id, code, label, roomId, parentId, parentType, containerType, status, createdAt',
+      items: 'id, boxId, roomId, name, itemKind, createdAt',
+      buildings: 'id, name, createdAt',
+      arrivalEvents: 'id, buildingId, triggeredAt',
+      tags: 'id, &code, targetType, targetId, status, createdAt',
+      fixtures: 'id, roomId, kind, createdAt',
+      decor: 'id, kind, rarity, packId, stage, createdAt',
+      structures: 'id, buildingId, isMain, createdAt',
+      digitalFolders: 'id, parentId, name, linkedContainerId, createdAt',
+      digitalFiles: 'id, folderId, name, linkedItemId, createdAt',
+    })
+
+    // v11: Manticore World v3 — god-mode placeholders + universe coords + world assets.
+    this.version(11)
+      .stores({
+        rooms: 'id, name, buildingId, createdAt',
+        boxes: 'id, code, label, roomId, parentId, parentType, containerType, status, createdAt',
+        items: 'id, boxId, roomId, name, itemKind, createdAt',
+        buildings: 'id, name, createdAt',
+        arrivalEvents: 'id, buildingId, triggeredAt',
+        tags: 'id, &code, targetType, targetId, status, createdAt',
+        fixtures: 'id, roomId, kind, createdAt',
+        decor: 'id, kind, rarity, packId, stage, createdAt',
+        structures: 'id, buildingId, isMain, createdAt',
+        digitalFolders: 'id, parentId, name, linkedContainerId, createdAt',
+        digitalFiles: 'id, folderId, name, linkedItemId, createdAt',
+        worldPlaceholders: 'id, buildingId, roomId, kind, status, createdAt',
+        worldAssets: 'id, buildingId, kind, createdAt',
+      })
+
+    // v12: item ship weight for eBay package details.
+    this.version(12)
+      .stores({
+        rooms: 'id, name, buildingId, createdAt',
+        boxes: 'id, code, label, roomId, parentId, parentType, containerType, status, createdAt',
+        items: 'id, boxId, roomId, name, itemKind, createdAt',
+        buildings: 'id, name, createdAt',
+        arrivalEvents: 'id, buildingId, triggeredAt',
+        tags: 'id, &code, targetType, targetId, status, createdAt',
+        fixtures: 'id, roomId, kind, createdAt',
+        decor: 'id, kind, rarity, packId, stage, createdAt',
+        structures: 'id, buildingId, isMain, createdAt',
+        digitalFolders: 'id, parentId, name, linkedContainerId, createdAt',
+        digitalFiles: 'id, folderId, name, linkedItemId, createdAt',
+        worldPlaceholders: 'id, buildingId, roomId, kind, status, createdAt',
+        worldAssets: 'id, buildingId, kind, createdAt',
+      })
+
+    // v13: multi-photo gallery on items (migrates legacy single photo).
+    this.version(13)
+      .stores({
+        rooms: 'id, name, buildingId, createdAt',
+        boxes: 'id, code, label, roomId, parentId, parentType, containerType, status, createdAt',
+        items: 'id, boxId, roomId, name, itemKind, createdAt',
+        buildings: 'id, name, createdAt',
+        arrivalEvents: 'id, buildingId, triggeredAt',
+        tags: 'id, &code, targetType, targetId, status, createdAt',
+        fixtures: 'id, roomId, kind, createdAt',
+        decor: 'id, kind, rarity, packId, stage, createdAt',
+        structures: 'id, buildingId, isMain, createdAt',
+        digitalFolders: 'id, parentId, name, linkedContainerId, createdAt',
+        digitalFiles: 'id, folderId, name, linkedItemId, createdAt',
+        worldPlaceholders: 'id, buildingId, roomId, kind, status, createdAt',
+        worldAssets: 'id, buildingId, kind, createdAt',
+      })
+      .upgrade(async (tx) => {
+        await tx.table('items').toCollection().modify((item: Item) => {
+          if ((!item.photos || item.photos.length === 0) && item.photo) {
+            item.photos = [item.photo]
+          }
+        })
+      })
   }
 }
 
 export const db = new ManticoreDatabase()
+
+for (const table of [
+  db.buildings,
+  db.rooms,
+  db.boxes,
+  db.items,
+  db.fixtures,
+  db.tags,
+  db.arrivalEvents,
+  db.decor,
+  db.structures,
+  db.worldPlaceholders,
+  db.worldAssets,
+  db.digitalFolders,
+  db.digitalFiles,
+]) {
+  table.hook('creating', markVaultDirty)
+  table.hook('updating', markVaultDirty)
+  table.hook('deleting', markVaultDirty)
+}

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, Link } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '@/db/database'
 import { TopBar } from '@/components/layout/TopBar'
@@ -27,11 +27,16 @@ import { useItemMeshTasks } from '@/features/scan3d/useItemMesh'
 import { ItemForm } from './ItemsSection'
 import { STATUS_BADGE } from './provenance'
 import { buildListingDraft } from '@/features/resell/listingDraft'
+import { buildingWorldWalkPath } from '@/features/buildings/worldWalkNav'
 import { ResellListSheet } from '@/features/resell/ResellListSheet'
 import { getEbayConnection, isEbayConnected } from '@/features/resell/ebayAccount'
 import { delistEbayListing, EbayError } from '@/features/resell/ebayApi'
 import { itemsRepo } from '@/db/repositories/items'
 import { openExternal } from '@/lib/openExternal'
+import { itemPhotoList, primaryItemPhoto } from '@/features/items/itemPhotos'
+import { itemKindLabel, isImageMime } from '@/features/documents/documentScanner'
+import { FileBlobThumb } from '@/features/documents/FileBlobThumb'
+import { shareOrDownload } from '@/lib/labelRender'
 import type { ItemEvent } from '@/types'
 
 /**
@@ -63,7 +68,9 @@ export function ItemDetailPage() {
   const [delisting, setDelisting] = useState(false)
   const [delistMsg, setDelistMsg] = useState<string | null>(null)
 
-  const photoUrl = useObjectUrl(item?.modelIcon ?? item?.photo)
+  const photoUrl = useObjectUrl(item ? primaryItemPhoto(item) ?? item.modelIcon : undefined)
+  const gallery = itemPhotoList(item)
+  const docUrl = useObjectUrl(item?.fileBlob ?? item?.photo)
 
   const maps = useMemo(
     () =>
@@ -93,15 +100,37 @@ export function ItemDetailPage() {
   const cost = appraiserMode() === 'manticore' ? appraiseDiamondCost(1, isPro) : 0
   const balance = diamondBalance(wallet)
 
+  const openFindIn3D = () => {
+    const walkRoomId =
+      item.roomId ??
+      resolveItemPath(item.boxId, maps).find((n) => n.type === 'room')?.id
+    if (!walkRoomId) {
+      if (item.boxId) navigate(`/containers/${item.boxId}`)
+      return
+    }
+    const walkRoom = maps.rooms.get(walkRoomId)
+    if (walkRoom?.buildingId) {
+      navigate(buildingWorldWalkPath(walkRoom.buildingId), {
+        state: { spawn: { roomId: walkRoomId, find: item.id } },
+      })
+    } else {
+      navigate(`/rooms/${walkRoomId}/walk?find=${item.id}`)
+    }
+  }
+
   const appraiseOne = async () => {
     if (!isPro) return openPaywall('ai-value')
     setAppraising(true)
     setAppraiseMsg(null)
     try {
       const res = await appraiseItems([item], () => {}, isPro)
+      const updated = await db.items.get(item.id)
+      const unit = res.appraised > 0 ? res.totalValue / (item.quantity ?? 1) : 0
       setAppraiseMsg(
         res.appraised > 0
-          ? `✅ Appraised at ${formatCurrency(res.totalValue / (item.quantity ?? 1))} each.`
+          ? `✅ Appraised at ${formatCurrency(unit)} each${
+              updated?.weightLb ? ` · ship weight ${updated.weightLb} lb` : ''
+            }${res.ebaySynced > 0 ? ' · eBay price synced' : ''}.`
           : 'The AI couldn\u2019t price this one — add a brand/model to the name and retry.',
       )
     } catch (err) {
@@ -164,6 +193,13 @@ export function ItemDetailPage() {
               {item.name.charAt(0).toUpperCase()}
             </div>
           )}
+          {gallery.length > 1 && (
+            <div className="flex gap-2 overflow-x-auto border-t border-border p-2">
+              {gallery.map((blob, i) => (
+                <ItemDetailPhotoThumb key={`${i}-${blob.size}`} blob={blob} lead={i === 0} />
+              ))}
+            </div>
+          )}
           <div className="flex flex-col gap-1 p-4">
             <div className="flex items-center justify-between gap-2">
               <p className="text-lg font-bold text-slate-900">{item.name}</p>
@@ -176,13 +212,7 @@ export function ItemDetailPage() {
             <button
               type="button"
               className="text-left text-xs text-slate-500 underline-offset-2 active:underline"
-              onClick={() =>
-                item.roomId
-                  ? navigate(`/rooms/${item.roomId}/walk?find=${item.id}`)
-                  : item.boxId
-                    ? navigate(`/containers/${item.boxId}`)
-                    : undefined
-              }
+              onClick={openFindIn3D}
             >
               📍 {path}
             </button>
@@ -209,21 +239,52 @@ export function ItemDetailPage() {
           </div>
         </Card>
 
+        {(item.itemKind === 'document' ||
+          item.itemKind === 'digital' ||
+          item.fileBlob ||
+          item.ocrText) && (
+          <Card className="flex flex-col gap-3 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-semibold text-slate-900">
+                {itemKindLabel(item.itemKind) || '📄 Document'}
+              </p>
+              <Link to="/files" className="text-xs font-semibold text-brand-600">
+                Open vault →
+              </Link>
+            </div>
+            {docUrl && isImageMime(item.mimeType ?? item.fileBlob?.type) ? (
+              <img src={docUrl} alt="" className="max-h-48 w-full rounded-lg object-contain" />
+            ) : (
+              item.fileBlob && (
+                <FileBlobThumb
+                  blob={item.fileBlob}
+                  mimeType={item.mimeType}
+                  className="mx-auto h-20 w-20 rounded-xl"
+                />
+              )
+            )}
+            {item.fileName && <p className="text-xs text-slate-500">{item.fileName}</p>}
+            {item.fileBlob && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => void shareOrDownload(item.fileBlob!, item.fileName ?? `${item.name}.bin`, item.name)}
+              >
+                Open / download file
+              </Button>
+            )}
+            {item.ocrText && (
+              <p className="max-h-32 overflow-y-auto rounded-lg bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">
+                {item.ocrText}
+              </p>
+            )}
+          </Card>
+        )}
+
         {/* Locate / quick actions */}
         <div className="grid grid-cols-2 gap-2">
           {(item.roomId || item.boxId) && (
-            <Button
-              variant="secondary"
-              onClick={() => {
-                if (item.roomId) {
-                  navigate(`/rooms/${item.roomId}/walk?find=${item.id}`)
-                } else {
-                  const box = containers?.find((b) => b.id === item.boxId)
-                  if (box?.roomId) navigate(`/rooms/${box.roomId}/walk?find=${item.id}`)
-                  else navigate(`/containers/${item.boxId}`)
-                }
-              }}
-            >
+            <Button variant="secondary" onClick={openFindIn3D}>
               🔎 Find it
             </Button>
           )}
@@ -329,8 +390,9 @@ export function ItemDetailPage() {
         open={resellOpen}
         onClose={() => setResellOpen(false)}
         draft={buildListingDraft(item)}
-        photo={item.photo ?? item.modelIcon}
+        photos={gallery}
         itemId={item.id}
+        weightLb={item.weightLb}
         onListed={async (result) => {
           await itemsRepo.update(item.id, {
             resaleListingUrl: result.listingUrl,
@@ -351,6 +413,7 @@ const EVENT_EMOJI: Record<ItemEvent['type'], string> = {
   lost: '❓',
   stolen: '🚨',
   donated: '🎁',
+  consumed: '🍽️',
   restored: '🔄',
 }
 
@@ -363,6 +426,20 @@ function HistoryRow({ ev }: { ev: ItemEvent }) {
         {ev.note ? ` — ${ev.note}` : ''}
       </span>
       <span className="shrink-0 text-slate-400">{formatDate(ev.at)}</span>
+    </div>
+  )
+}
+
+function ItemDetailPhotoThumb({ blob, lead }: { blob: Blob; lead: boolean }) {
+  const url = useObjectUrl(blob)
+  return (
+    <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-border">
+      {url && <img src={url} alt="" className="h-full w-full object-cover" />}
+      {lead && (
+        <span className="absolute bottom-0 left-0 right-0 bg-black/50 text-center text-[8px] text-white">
+          Lead
+        </span>
+      )}
     </div>
   )
 }
