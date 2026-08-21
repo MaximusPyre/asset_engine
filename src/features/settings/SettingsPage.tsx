@@ -44,7 +44,7 @@ import {
   setDailyReappraiseEnabled,
 } from '@/features/valuation/dailyReappraise'
 
-const APP_VERSION = '3.2.3'
+const APP_VERSION = '3.2.4'
 const today = () => new Date().toISOString().slice(0, 10)
 
 export function SettingsPage() {

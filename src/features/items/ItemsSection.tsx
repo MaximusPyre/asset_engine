@@ -600,7 +600,7 @@ export function ItemForm({
             <p className="text-[10px] text-slate-400">First photo = eBay main image</p>
           )}
         </div>
-        {!item && photos.length === 0 && (
+        {photos.length === 0 && (
           <button
             type="button"
             disabled={busy !== null}
@@ -612,9 +612,13 @@ export function ItemForm({
             ) : (
               <>
                 <span className="text-3xl">📷</span>
-                <span className="text-sm font-bold text-brand-800">Take a photo</span>
+                <span className="text-sm font-bold text-brand-800">
+                  {item ? 'Add photo' : 'Take a photo'}
+                </span>
                 <span className="text-xs text-brand-700/80">
-                  Then AI Identify → edit if needed → optional Appraise → save
+                  {item
+                    ? 'Photo of the item itself — receipts stay under Proof of purchase'
+                    : 'Then AI Identify → edit if needed → optional Appraise → save'}
                 </span>
               </>
             )}
