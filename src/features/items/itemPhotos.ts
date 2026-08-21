@@ -20,3 +20,14 @@ export function primaryItemPhoto(
 ): Blob | null {
   return itemPhotoList(item)[0] ?? null
 }
+
+/**
+ * What lists and avatars should show: a 3D-scan cutout beats a raw photo
+ * when one exists (clean background, matches the model view).
+ */
+export function displayItemPhoto(
+  item: Pick<Item, 'photos' | 'photo' | 'modelIcon'> | null | undefined,
+): Blob | null {
+  if (!item) return null
+  return item.modelIcon ?? primaryItemPhoto(item)
+}

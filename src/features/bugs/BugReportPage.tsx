@@ -14,7 +14,7 @@ import {
   submitBugReport,
 } from './bugsApi'
 
-const APP_VERSION = '3.2.3'
+const APP_VERSION = '3.2.5'
 
 /**
  * Submit a bug with optional screenshot. Tickets land on the manticore-bugs

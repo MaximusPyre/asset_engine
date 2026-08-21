@@ -6,10 +6,13 @@ import { Button } from '@/components/ui/Button'
 import { TextField, TextAreaField } from '@/components/ui/Field'
 import { ColorPicker, DEFAULT_COLOR } from '@/components/ui/ColorPicker'
 import { PageLoader } from '@/components/ui/Spinner'
+import { PhotoEditor } from '@/components/PhotoEditor'
+import { LockIcon } from '@/components/ui/Icon'
 import { cn } from '@/lib/cn'
-import { captureItemPhoto } from '@/lib/photo'
+import { captureItemPhoto, removeImageBackground } from '@/lib/photo'
 import { useObjectUrl } from '@/lib/useObjectUrl'
 import { useCapacity } from '@/features/pro/useCapacity'
+import { usePro } from '@/features/pro/ProContext'
 import { CapacityLimitSheet } from '@/features/pro/CapacityLimitSheet'
 import { CONTAINER_TYPES, containerEmoji, defaultMobileFor } from './containerTypes'
 import { LocationPicker } from './LocationPicker'
@@ -21,6 +24,7 @@ export function ContainerFormPage() {
   const [searchParams] = useSearchParams()
   const isEdit = Boolean(containerId)
   const { atLimit } = useCapacity()
+  const { isPro, openPaywall } = usePro()
   // When arriving from the tag claim flow, bind the tag to the new container.
   const pendingTagCode = !containerId ? searchParams.get('tag') : null
   const pendingTagMaterial = (searchParams.get('material') as TagMaterial | null) ?? undefined
@@ -43,20 +47,42 @@ export function ContainerFormPage() {
   })
   const [color, setColor] = useState<string>(DEFAULT_COLOR)
   const [photo, setPhoto] = useState<Blob | null>(null)
-  const [photoBusy, setPhotoBusy] = useState(false)
+  const [modelIcon, setModelIcon] = useState<Blob | null>(null)
+  const [photoBusy, setPhotoBusy] = useState<null | 'pick' | 'bg'>(null)
+  const [editingPhoto, setEditingPhoto] = useState(false)
   const [error, setError] = useState<string>()
   // Track whether the user manually toggled mobility so type changes don't stomp it.
   const [mobileTouched, setMobileTouched] = useState(false)
 
-  const photoUrl = useObjectUrl(photo)
+  const photoUrl = useObjectUrl(photo ?? modelIcon)
 
   const choosePhoto = async () => {
-    setPhotoBusy(true)
+    setPhotoBusy('pick')
     try {
       const blob = await captureItemPhoto()
-      if (blob) setPhoto(blob)
+      if (blob) {
+        setPhoto(blob)
+        setEditingPhoto(true)
+      }
     } finally {
-      setPhotoBusy(false)
+      setPhotoBusy(null)
+    }
+  }
+
+  const removeBg = async () => {
+    if (!photo) return
+    if (!isPro) {
+      openPaywall('background-removal')
+      return
+    }
+    setPhotoBusy('bg')
+    setError(undefined)
+    try {
+      setPhoto(await removeImageBackground(photo))
+    } catch {
+      setError('Background removal failed. The photo was kept unchanged.')
+    } finally {
+      setPhotoBusy(null)
     }
   }
 
@@ -73,6 +99,7 @@ export function ContainerFormPage() {
         setMobileTouched(true)
         setColor(container.color)
         setPhoto(container.photo ?? null)
+        setModelIcon(container.modelIcon ?? null)
         if (container.parentType && container.parentId) {
           setLocation({ type: container.parentType, id: container.parentId })
         } else if (container.roomId) {
@@ -193,35 +220,72 @@ export function ContainerFormPage() {
         />
 
         <div className="flex items-center gap-4">
-          <div
+          <button
+            type="button"
+            disabled={!photo && !modelIcon}
+            onClick={() => photo && setEditingPhoto(true)}
             className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border"
             style={{ backgroundColor: `${color}1a` }}
+            aria-label={photo ? 'Edit photo' : 'Container photo'}
           >
             {photoUrl ? (
               <img src={photoUrl} alt="Container" className="h-full w-full object-cover" />
             ) : (
               <span className="text-3xl leading-none">{containerEmoji(containerType)}</span>
             )}
-          </div>
+          </button>
           <div className="flex flex-1 flex-col gap-2">
             <p className="text-xs text-slate-500">
-              A photo makes it easy to recognise — no tag needed.
+              A photo makes it easy to recognise — tap it to crop or remove the background.
             </p>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button
                 size="sm"
                 variant="secondary"
-                disabled={photoBusy}
-                onClick={choosePhoto}
+                disabled={photoBusy !== null}
+                onClick={() => void choosePhoto()}
               >
-                {photoBusy ? 'Opening…' : photo ? 'Replace photo' : 'Add photo'}
+                {photoBusy === 'pick' ? 'Opening…' : photo ? 'Replace photo' : 'Add photo'}
               </Button>
+              {photo && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={photoBusy !== null}
+                  onClick={() => setEditingPhoto(true)}
+                >
+                  Crop / edit
+                </Button>
+              )}
+              {photo && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={photoBusy !== null}
+                  onClick={() => void removeBg()}
+                >
+                  <span className="flex items-center gap-1.5">
+                    {!isPro && <LockIcon width={14} height={14} />}
+                    {photoBusy === 'bg' ? 'Removing…' : 'Remove background'}
+                  </span>
+                </Button>
+              )}
+              {modelIcon && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={photoBusy !== null}
+                  onClick={() => setPhoto(modelIcon)}
+                >
+                  🧊 Use 3D as photo
+                </Button>
+              )}
               {photo && (
                 <Button
                   size="sm"
                   variant="ghost"
                   className="text-red-600"
-                  disabled={photoBusy}
+                  disabled={photoBusy !== null}
                   onClick={() => setPhoto(null)}
                 >
                   Clear
@@ -314,6 +378,12 @@ export function ContainerFormPage() {
         open={capacityOpen}
         entity="containers"
         onClose={() => setCapacityOpen(false)}
+      />
+      <PhotoEditor
+        open={editingPhoto}
+        blob={photo}
+        onClose={() => setEditingPhoto(false)}
+        onSave={(out) => setPhoto(out)}
       />
     </>
   )

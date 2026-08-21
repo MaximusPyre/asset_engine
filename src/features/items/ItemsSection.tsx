@@ -11,6 +11,7 @@ import { Spinner } from '@/components/ui/Spinner'
 import { ExternalLinkIcon, LockIcon, PlusIcon, TrashIcon } from '@/components/ui/Icon'
 import { formatCurrency, formatDate } from '@/lib/format'
 import { useObjectUrl } from '@/lib/useObjectUrl'
+import { PhotoEditor } from '@/components/PhotoEditor'
 import { captureItemPhoto, removeImageBackground } from '@/lib/photo'
 import { openExternal } from '@/lib/openExternal'
 import { usePro } from '@/features/pro/ProContext'
@@ -37,7 +38,7 @@ import { receiptImportEnabled } from './receiptImport'
 import { identifyItemEnabled, identifyItemFromPhoto, IdentifyError } from './aiIdentify'
 import { identifyItemDiamondCost } from '@/features/game/economy'
 import { syncEbayListingPriceForItem, syncEbayListingPhotosForItem, EbayError } from '@/features/resell/ebayApi'
-import { itemPhotoList, MAX_ITEM_PHOTOS, primaryItemPhoto } from './itemPhotos'
+import { displayItemPhoto, itemPhotoList, MAX_ITEM_PHOTOS } from './itemPhotos'
 import type { ItemStatus } from '@/types'
 
 interface ItemsSectionProps {
@@ -158,7 +159,7 @@ export function ItemsSection({ boxId, autoAddItem, editItemId }: ItemsSectionPro
 
 function ItemTile({ item, onClick }: { item: Item; onClick: () => void }) {
   // The scan cutout beats the raw photo as a thumbnail (clean background).
-  const url = useObjectUrl(primaryItemPhoto(item) ?? item.modelIcon)
+  const url = useObjectUrl(displayItemPhoto(item))
   return (
     <button
       type="button"
@@ -288,6 +289,9 @@ export function ItemForm({
   const [scan3dOpen, setScan3dOpen] = useState(false)
   const [show3d, setShow3d] = useState(false)
   const [scanMsg, setScanMsg] = useState<string | null>(null)
+  const [editingPhoto, setEditingPhoto] = useState<{ blob: Blob; index: number | 'new' } | null>(
+    null,
+  )
 
   const leadPhoto = photos[0] ?? null
   const receiptUrl = useObjectUrl(receipt)
@@ -349,10 +353,24 @@ export function ItemForm({
     setBusy('photo')
     try {
       const blob = await captureItemPhoto()
-      if (blob) setPhotos((prev) => [...prev, blob].slice(0, MAX_ITEM_PHOTOS))
+      if (blob) setEditingPhoto({ blob, index: 'new' })
     } finally {
       setBusy(null)
     }
+  }
+
+  const applyEditedPhoto = (out: Blob) => {
+    if (!editingPhoto) return
+    if (editingPhoto.index === 'new') {
+      setPhotos((prev) => [...prev, out].slice(0, MAX_ITEM_PHOTOS))
+    } else {
+      const idx = editingPhoto.index
+      setPhotos((prev) => prev.map((b, i) => (i === idx ? out : b)))
+    }
+  }
+
+  const use3dAsLead = (blob: Blob) => {
+    setPhotos((prev) => [blob, ...prev.filter((b) => b !== blob)].slice(0, MAX_ITEM_PHOTOS))
   }
 
   const removeBg = async () => {
@@ -600,7 +618,7 @@ export function ItemForm({
             <p className="text-[10px] text-slate-400">First photo = eBay main image</p>
           )}
         </div>
-        {!item && photos.length === 0 && (
+        {photos.length === 0 && (
           <button
             type="button"
             disabled={busy !== null}
@@ -612,9 +630,13 @@ export function ItemForm({
             ) : (
               <>
                 <span className="text-3xl">📷</span>
-                <span className="text-sm font-bold text-brand-800">Take a photo</span>
+                <span className="text-sm font-bold text-brand-800">
+                  {item ? 'Add photo' : 'Take a photo'}
+                </span>
                 <span className="text-xs text-brand-700/80">
-                  Then AI Identify → edit if needed → optional Appraise → save
+                  {item
+                    ? 'Crop, rotate, or remove the background after you pick one'
+                    : 'Then crop / remove background → AI Identify → save'}
                 </span>
               </>
             )}
@@ -626,6 +648,7 @@ export function ItemForm({
               key={`${idx}-${blob.size}`}
               blob={blob}
               lead={idx === 0}
+              onEdit={() => setEditingPhoto({ blob, index: idx })}
               onRemove={() => setPhotos((prev) => prev.filter((_, i) => i !== idx))}
             />
           ))}
@@ -640,9 +663,27 @@ export function ItemForm({
             </button>
           )}
         </div>
+        {activeItem?.modelIcon && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy !== null}
+            onClick={() => use3dAsLead(activeItem.modelIcon!)}
+          >
+            🧊 Use 3D view as lead photo
+          </Button>
+        )}
         {leadPhoto && (
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy !== null}
+                onClick={() => setEditingPhoto({ blob: leadPhoto, index: 0 })}
+              >
+                Crop / edit
+              </Button>
               <Button size="sm" variant="ghost" disabled={busy !== null} onClick={removeBg}>
                 {busy === 'bg' ? (
                   <span className="flex items-center gap-1.5">
@@ -762,7 +803,9 @@ export function ItemForm({
             New item? 3D scan saves a draft first, then starts the orbit capture.
           </p>
         )}
-        {show3d && activeItem?.model3d && <Model3DViewer glb={activeItem.model3d} />}
+        {show3d && activeItem?.model3d && (
+          <Model3DViewer glb={activeItem.model3d} onUseAsPhoto={use3dAsLead} />
+        )}
         {scanMsg && (
           <p className="rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700">{scanMsg}</p>
         )}
@@ -1254,6 +1297,9 @@ export function ItemForm({
               await itemsRepo.update(rec.id, {
                 model3dTaskId: taskId,
                 modelIcon: icon ?? undefined,
+                ...(icon && !itemPhotoList(rec).length
+                  ? { photo: icon, photos: [icon] }
+                  : {}),
               })
               emitLoot('✨ 3D model building — check back in a few minutes!')
               onDone()
@@ -1277,6 +1323,12 @@ export function ItemForm({
         entity="items"
         onClose={() => setCapacityOpen(false)}
       />
+      <PhotoEditor
+        open={editingPhoto !== null}
+        blob={editingPhoto?.blob ?? null}
+        onClose={() => setEditingPhoto(null)}
+        onSave={applyEditedPhoto}
+      />
     </div>
   )
 }
@@ -1284,17 +1336,21 @@ export function ItemForm({
 function ItemPhotoThumb({
   blob,
   lead,
+  onEdit,
   onRemove,
 }: {
   blob: Blob
   lead: boolean
+  onEdit: () => void
   onRemove: () => void
 }) {
   const url = useObjectUrl(blob)
   return (
     <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-border bg-surface-muted">
       {url ? (
-        <img src={url} alt="" className="h-full w-full object-cover" />
+        <button type="button" onClick={onEdit} className="h-full w-full" aria-label="Edit photo">
+          <img src={url} alt="" className="h-full w-full object-cover" />
+        </button>
       ) : (
         <div className="flex h-full w-full items-center justify-center text-xs text-slate-400">…</div>
       )}
