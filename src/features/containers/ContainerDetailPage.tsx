@@ -423,6 +423,7 @@ export function ContainerDetailPage() {
         <TagsSection containerId={container.id} />
 
         <ContainerIdentitySection
+          containerId={container.id}
           code={container.code}
           label={container.label}
           roomName={room?.name}

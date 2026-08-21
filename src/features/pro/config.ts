@@ -43,9 +43,22 @@ export const FREE_LIMITS = {
   buildings: 1,
   rooms: 5,
   containers: 25,
+  items: 40,
 } as const
 
 export type LimitedEntity = keyof typeof FREE_LIMITS
+
+/** Rewarded-ad slot packs — grind more capacity without matching Pro. */
+export const SLOT_PACKS: Record<
+  'items' | 'containers',
+  { bonus: number; adsRequired: number; label: string }
+> = {
+  items: { bonus: 5, adsRequired: 3, label: '+5 item slots' },
+  containers: { bonus: 5, adsRequired: 3, label: '+5 container slots' },
+}
+
+/** Soft interstitial: at most one per session, min gap between shows. */
+export const INTERSTITIAL_COOLDOWN_MS = 4 * 60 * 1000
 
 /** Pro-only features, used for paywall messaging. */
 export type ProFeature =
@@ -53,7 +66,6 @@ export type ProFeature =
   | 'label'
   | 'background-removal'
   | 'valuation'
-  | 'backup'
   | 'capacity'
   | 'ar-scan'
   | 'item-3d'
@@ -67,9 +79,8 @@ export const PRO_FEATURE_LABELS: Record<ProFeature, string> = {
   label: 'Label printing & the label designer',
   'background-removal': 'One-tap photo background removal',
   valuation: 'Inventory valuation',
-  backup: 'Full backup, restore & CSV export',
   capacity: 'Unlimited buildings, rooms & containers',
-  'ar-scan': 'AR room scanning & 3D maps',
+  'ar-scan': 'AR structure scanning & 3D maps',
   'item-3d': '3D container scanning (spin models)',
   'guided-find': 'Guided find with origin points',
   'lending': 'Lending Ledger (track lent-out items)',
@@ -79,36 +90,36 @@ export const PRO_FEATURE_LABELS: Record<ProFeature, string> = {
 
 /** Marketing bullet list shown on the paywall. */
 export const PRO_BENEFITS: string[] = [
-  ...(ADS_ENABLED ? ['Remove all ads'] : []),
+  ...(ADS_ENABLED ? ['Remove all ads — stop the grind'] : []),
   `${PRO_MONTHLY_DIAMONDS} 💎 diamonds every month`,
-  'Member pricing on AI: 3D builds 12→8 💎, appraisals 2× cheaper',
-  'Unlimited buildings, rooms & containers',
-  'AR room scanning + 3D room maps',
-  '3D container scans — spin models on your maps',
-  'Guided find — scan an origin point, get walked to the box',
-  'Lending Ledger — track who borrowed what, with due reminders',
-  'AI Appraiser — value your entire inventory automatically',
-  'Insurance Package — one-tap dossier: digital twin, receipts, ledger',
+  'Member pricing on AI: appraisals 2× cheaper',
+  'Unlimited items, buildings, rooms & containers',
+  'Optional daily bulk inventory reappraisal',
+  'Lending Ledger — track who borrowed what',
   'PDF inventory reports (insurance-ready)',
   'Label printing & custom label designer',
   'One-tap photo background removal',
-  'Live inventory valuation',
-  'Full backup, restore & CSV export',
   'All future Pro features included',
 ]
 
 const DEV_OVERRIDE_KEY = 'manticore.pro.devOverride'
 
+import { isNativePlatform } from '@/lib/platform'
+
 /**
  * Web/dev escape hatch so Pro can be toggled without a real purchase while
- * developing in the browser. Never affects native release builds (billing is
- * the source of truth there).
+ * developing in the browser. Defaults to ON in the browser so desktop use
+ * isn't paywalled. Never affects native release builds (billing is the
+ * source of truth there).
  */
 export function getDevOverride(): boolean {
   try {
-    return localStorage.getItem(DEV_OVERRIDE_KEY) === 'true'
+    const stored = localStorage.getItem(DEV_OVERRIDE_KEY)
+    if (stored === 'false') return false
+    if (!isNativePlatform()) return true
+    return stored === 'true'
   } catch {
-    return false
+    return !isNativePlatform()
   }
 }
 

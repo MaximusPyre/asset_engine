@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { db } from '@/db/database'
-import { containersRepo, fixturesRepo, roomsRepo } from '@/db/repositories'
-import type { Fixture } from '@/types'
+import { containersRepo, fixturesRepo, roomsRepo, buildingsRepo } from '@/db/repositories'
+import type { Box, Fixture } from '@/types'
 import { TopBar } from '@/components/layout/TopBar'
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
@@ -26,8 +26,18 @@ import { FloorPlanEditor } from '@/features/mapping/FloorPlanEditor'
 import { FixturePalette } from '@/features/mapping/FixturePalette'
 import { fixtureSpec, type FixtureSpec } from '@/features/mapping/fixtureCatalog'
 import { locationHintSentence } from '@/features/mapping/relativeLocation'
+import { scaleContainerFootprint } from '@/features/containers/containerFootprint'
 import { FLOOR_STYLES } from '@/features/mapping/floorStyles'
+import type { Point } from '@/types'
+import {
+  alignmentDegrees,
+  layoutRotation,
+  refineScanShape,
+  softenCorners,
+  straightenOrthogonalWalls,
+} from '@/features/mapping/refineScanShape'
 import { usePro } from '@/features/pro/ProContext'
+import { isSurfaceEnabled } from '@/features/product/surface'
 import { ManticoreARScan, arAvailable, isArCancel } from '@/features/ar/arScanPlugin'
 import { AnchorsSection, makeAnchor } from '@/features/locate/AnchorsSection'
 import { SpinCaptureModal } from '@/features/scan3d/SpinCaptureModal'
@@ -40,6 +50,7 @@ import { captureItemPhoto } from '@/lib/photo'
 import { useObjectUrl } from '@/lib/useObjectUrl'
 import { cn } from '@/lib/cn'
 import { useValuation } from '@/features/valuation/useValuation'
+import { buildingWorldWalkPath, spawnAtRoomCenter } from '@/features/buildings/worldWalkNav'
 
 export function RoomDetailPage() {
   const { roomId } = useParams()
@@ -50,6 +61,7 @@ export function RoomDetailPage() {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [decorating, setDecorating] = useState(false)
   const [selectedFixtureId, setSelectedFixtureId] = useState<string | null>(null)
+  const [selectedBoxId, setSelectedBoxId] = useState<string | null>(null)
   const [showReference, setShowReference] = useState(true)
   const [capturingPhoto, setCapturingPhoto] = useState(false)
   const [view3d, setView3d] = useState(false)
@@ -65,6 +77,14 @@ export function RoomDetailPage() {
   const room = useLiveQuery(
     () => (roomId ? roomsRepo.get(roomId) : undefined),
     [roomId],
+  )
+  const building = useLiveQuery(
+    () => (room?.buildingId ? buildingsRepo.get(room.buildingId) : undefined),
+    [room?.buildingId],
+  )
+  const buildingRooms = useLiveQuery(
+    () => (room?.buildingId ? roomsRepo.listByBuilding(room.buildingId) : []),
+    [room?.buildingId],
   )
   const boxes = useLiveQuery(
     () => (roomId ? containersRepo.listByRoom(roomId) : []),
@@ -126,6 +146,7 @@ export function RoomDetailPage() {
   const selectedFixture = selectedFixtureId
     ? fixtures.find((f) => f.id === selectedFixtureId)
     : undefined
+  const selectedBox = selectedBoxId ? boxes?.find((b) => b.id === selectedBoxId) : undefined
 
   const handleShareTour = async () => {
     setShareBusy('tour')
@@ -164,6 +185,14 @@ export function RoomDetailPage() {
   const handleMove = (boxId: string, x: number, y: number) => {
     void containersRepo.setPosition(boxId, x, y)
   }
+  const handleBoxChange = (id: string, changes: Partial<Pick<Box, 'x' | 'y' | 'w' | 'h'>>) => {
+    void containersRepo.update(id, changes)
+  }
+  const handleResizeBox = (boxId: string, factor: number) => {
+    const box = boxes?.find((b) => b.id === boxId)
+    if (!box) return
+    void containersRepo.update(boxId, scaleContainerFootprint(box, factor))
+  }
   const handleDeleteRoom = async () => {
     await roomsRepo.remove(room.id)
     navigate('/rooms', { replace: true })
@@ -172,6 +201,7 @@ export function RoomDetailPage() {
   const toggleDecorating = () => {
     setDecorating((d) => !d)
     setSelectedFixtureId(null)
+    setSelectedBoxId(null)
     setPlacingBoxId(null)
     setView3d(false) // building happens on the 2D plan
   }
@@ -194,7 +224,7 @@ export function RoomDetailPage() {
 
   const handleFixtureChange = (
     id: string,
-    changes: Partial<Pick<Fixture, 'x' | 'y' | 'w' | 'h'>>,
+    changes: Partial<Pick<Fixture, 'x' | 'y' | 'w' | 'h' | 'rotation'>>,
   ) => {
     void fixturesRepo.update(id, changes)
   }
@@ -236,11 +266,11 @@ export function RoomDetailPage() {
     setScanMsg(null)
     try {
       const res = await ManticoreARScan.scanRoom()
-      // Inset the polygon slightly so walls render inside the canvas; size the
-      // canvas at 100 map units per meter so proportions stay true to life.
+      // Square up walls while keeping the scanned footprint (L-shapes, bays, etc.).
+      const refined = refineScanShape(res.points)
       const PAD = 0.04
       const SCALE = 100
-      const points = res.points.map((p) => ({
+      const points = refined.map((p) => ({
         x: PAD + p.x * (1 - 2 * PAD),
         y: PAD + p.y * (1 - 2 * PAD),
       }))
@@ -250,7 +280,7 @@ export function RoomDetailPage() {
         shape: { kind: 'poly', points },
       })
       setScanMsg(
-        `Room scanned ✓ ${res.widthMeters.toFixed(1)} m × ${res.depthMeters.toFixed(1)} m`,
+        `Room scanned ✓ ${res.widthMeters.toFixed(1)} m × ${res.depthMeters.toFixed(1)} m · walls straightened`,
       )
     } catch (err) {
       if (!isArCancel(err)) {
@@ -265,6 +295,71 @@ export function RoomDetailPage() {
     if (!isPro) return openPaywall('ar-scan')
     setView3d((v) => !v)
   }
+
+  const applyShapeRefine = async (
+    mode: 'straighten' | 'soften' | 'align' | 'rotate',
+    degrees = 0,
+  ) => {
+    if (room.shape?.kind !== 'poly' || room.shape.points.length < 3) return
+    const pts = room.shape.points
+    let shape = pts
+    let mapPoint = (p: Point) => p
+
+    if (mode === 'straighten' || mode === 'align') {
+      const straight = straightenOrthogonalWalls(pts)
+      const layout = layoutWithMarkers(pts, straight, alignmentDegrees(straight))
+      shape = layout.shape
+      mapPoint = layout.mapPoint
+    } else if (mode === 'soften') {
+      shape = softenCorners(pts)
+    } else if (mode === 'rotate') {
+      const layout = layoutRotation(pts, degrees)
+      shape = layout.shape
+      mapPoint = layout.mapPoint
+    }
+
+    for (const box of boxes) {
+      if (box.x != null && box.y != null) {
+        const p = mapPoint({ x: box.x, y: box.y })
+        await containersRepo.setPosition(box.id, p.x, p.y)
+      }
+    }
+    for (const f of fixtures) {
+      const p = mapPoint({ x: f.x, y: f.y })
+      await fixturesRepo.update(f.id, { x: p.x, y: p.y })
+    }
+    if (room.anchors?.length) {
+      await roomsRepo.update(room.id, {
+        anchors: room.anchors.map((a) => {
+          const p = mapPoint({ x: a.x, y: a.y })
+          return { ...a, x: p.x, y: p.y }
+        }),
+      })
+    }
+    let mapWidth = room.mapWidth
+    let mapHeight = room.mapHeight
+    if (mode === 'rotate' && Math.abs(Math.abs(degrees) % 180) === 90) {
+      mapWidth = room.mapHeight
+      mapHeight = room.mapWidth
+    }
+    await roomsRepo.update(room.id, {
+      shape: { kind: 'poly', points: shape },
+      mapWidth,
+      mapHeight,
+    })
+
+    const msg =
+      mode === 'straighten'
+        ? 'Walls straightened & aligned north ✓'
+        : mode === 'soften'
+          ? 'Corners softened ✓'
+          : mode === 'align'
+            ? 'Aligned to map north ✓'
+            : `Rotated ${Math.abs(degrees)}° ✓`
+    setScanMsg(msg)
+  }
+
+  const hasPolyShape = room.shape?.kind === 'poly' && room.shape.points.length >= 3
 
   return (
     <>
@@ -340,31 +435,43 @@ export function RoomDetailPage() {
               boxes={boxes}
               onMarkerTap={(boxId) => navigate(`/containers/${boxId}`)}
             />
-            <button
-              type="button"
-              onClick={() => navigate(`/rooms/${room.id}/walk`)}
-              className="flex items-center justify-center gap-2 rounded-xl border border-brand-300 bg-gradient-to-r from-brand-50 to-violet-50 px-3 py-2.5 text-sm font-bold text-brand-700 transition-colors hover:bg-brand-100"
-            >
-              🚶 Walk this room in 3D
-            </button>
-            <div className="grid grid-cols-2 gap-2">
+            {isSurfaceEnabled('world') && (
               <button
                 type="button"
-                disabled={shareBusy != null}
-                onClick={() => void handleShareTour()}
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-2 py-2 text-xs font-semibold text-indigo-700"
+                onClick={() => {
+                  if (room.buildingId && building && buildingRooms) {
+                    const idx = buildingRooms.findIndex((r) => r.id === room.id)
+                    const spawn = spawnAtRoomCenter(room, Math.max(0, idx), building, buildingRooms)
+                    navigate(buildingWorldWalkPath(room.buildingId), { state: { spawn } })
+                    return
+                  }
+                  navigate(`/rooms/${room.id}/walk`)
+                }}
+                className="flex items-center justify-center gap-2 rounded-xl border border-brand-300 bg-gradient-to-r from-brand-50 to-violet-50 px-3 py-2.5 text-sm font-bold text-brand-700 transition-colors hover:bg-brand-100"
               >
-                {shareBusy === 'tour' ? 'Packing…' : '🌍 Share walkable tour'}
+                {room.buildingId ? '🏝️ Walk the building' : '🚶 Walk this room in 3D'}
               </button>
-              <button
-                type="button"
-                disabled={shareBusy != null}
-                onClick={() => void handleDollhouse()}
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-cyan-200 bg-cyan-50 px-2 py-2 text-xs font-semibold text-cyan-700"
-              >
-                {shareBusy === 'dollhouse' ? 'Building…' : '🖨️ Print dollhouse'}
-              </button>
-            </div>
+            )}
+            {isSurfaceEnabled('visitTours') && (
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={shareBusy != null}
+                  onClick={() => void handleShareTour()}
+                  className="flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-2 py-2 text-xs font-semibold text-indigo-700"
+                >
+                  {shareBusy === 'tour' ? 'Packing…' : '🌍 Share walkable tour'}
+                </button>
+                <button
+                  type="button"
+                  disabled={shareBusy != null}
+                  onClick={() => void handleDollhouse()}
+                  className="flex items-center justify-center gap-1.5 rounded-xl border border-cyan-200 bg-cyan-50 px-2 py-2 text-xs font-semibold text-cyan-700"
+                >
+                  {shareBusy === 'dollhouse' ? 'Building…' : '🖨️ Print dollhouse'}
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <FloorPlanEditor
@@ -376,6 +483,7 @@ export function RoomDetailPage() {
             highlightBoxId={placingBox || decorating ? null : locateBoxId}
             decorating={decorating}
             selectedFixtureId={selectedFixtureId}
+            selectedBoxId={selectedBoxId}
             referencePhotoUrl={referencePhotoUrl ?? null}
             showReference={showReference}
             anchors={room.anchors ?? []}
@@ -390,9 +498,68 @@ export function RoomDetailPage() {
             onPlace={handlePlace}
             onMove={handleMove}
             onMarkerTap={(boxId) => navigate(`/containers/${boxId}`)}
-            onFixtureSelect={setSelectedFixtureId}
+            onBoxSelect={(id) => {
+              setSelectedBoxId(id)
+              if (id) setSelectedFixtureId(null)
+            }}
+            onBoxChange={handleBoxChange}
+            onFixtureSelect={(id) => {
+              setSelectedFixtureId(id)
+              if (id) setSelectedBoxId(null)
+            }}
             onFixtureChange={handleFixtureChange}
           />
+        )}
+
+        {room.referencePhoto && !view3d && (
+          <div className="flex flex-wrap items-center gap-2 px-1">
+            <Button
+              size="sm"
+              variant={showReference ? 'primary' : 'secondary'}
+              onClick={() => setShowReference((v) => !v)}
+            >
+              {showReference ? '📷 Hide room photo' : '📷 Show room photo'}
+            </Button>
+            {!showReference && (
+              <span className="text-xs text-slate-500">
+                Your reference photo is saved — show it to trace furniture placement.
+              </span>
+            )}
+          </div>
+        )}
+
+        {selectedBox && !decorating && !placingBox && !view3d && (
+          <Card className="flex flex-wrap items-center gap-2 border-brand-200 bg-brand-50/80 p-3">
+            <span className="text-sm font-semibold text-brand-900">
+              📦 {selectedBox.label}
+            </span>
+            <span className="text-xs text-brand-700">Drag to move · corner handle to resize</span>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => void handleResizeBox(selectedBox.id, 1 / 1.15)}
+            >
+              ➖
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => void handleResizeBox(selectedBox.id, 1.15)}
+            >
+              ➕
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              className="ml-auto"
+              onClick={() => navigate(`/containers/${selectedBox.id}`)}
+            >
+              Open
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setSelectedBoxId(null)}>
+              Done
+            </Button>
+          </Card>
         )}
 
         {/* AR scan + 3D map (Pro) */}
@@ -401,15 +568,16 @@ export function RoomDetailPage() {
             <Button
               variant="secondary"
               className="flex-1"
-              disabled={scanning}
+              disabled={scanning || decorating || placingBoxId != null}
               onClick={() => void handleArScan()}
             >
-              {scanning ? 'Scanning…' : `📐 AR room scan${isPro ? '' : ' · PRO'}`}
+              {scanning ? 'Scanning…' : `📐 AR floor plan scan${isPro ? '' : ' · PRO'}`}
             </Button>
           )}
           <Button
             variant={view3d ? 'primary' : 'secondary'}
             className="flex-1"
+            disabled={decorating || placingBoxId != null}
             onClick={toggle3d}
           >
             {view3d ? '🗺️ 2D plan' : `🧊 3D map${isPro ? '' : ' · PRO'}`}
@@ -419,6 +587,62 @@ export function RoomDetailPage() {
           <p className="px-1 text-center text-xs font-medium text-emerald-700">
             {scanMsg}
           </p>
+        )}
+
+        {hasPolyShape && !decorating && !placingBox && (
+          <Card className="flex flex-col gap-2.5 p-3.5">
+            <p className="text-sm font-semibold text-slate-800">Floor plan shape</p>
+            <p className="text-xs text-slate-500">
+              Plan crooked or rotated? Align north squares it to the map. Rotate in 90° steps
+              if a wall should face a different edge.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => void applyShapeRefine('align')}
+              >
+                🧭 Align north
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => void applyShapeRefine('rotate', -90)}
+              >
+                ↺ 90°
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => void applyShapeRefine('rotate', 90)}
+              >
+                ↻ 90°
+              </Button>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => void applyShapeRefine('straighten')}
+              >
+                Straighten walls
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => void applyShapeRefine('soften')}
+              >
+                Soften corners
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => navigate(`/rooms/${room.id}/edit`)}
+              >
+                Edit corners
+              </Button>
+            </div>
+          </Card>
         )}
 
         <Button
@@ -580,12 +804,74 @@ export function RoomDetailPage() {
                   </div>
                 )}
 
-                {/* Stairs / doors can lead to another room. */}
-                {(selectedFixture.kind === 'stairs' || selectedFixture.kind === 'door') && (
-                  <div className="flex flex-col gap-1">
+                {(selectedFixture.kind === 'window' || selectedFixture.kind === 'door') && (
+                  <div className="flex flex-col gap-2">
                     <label className="text-xs font-semibold text-slate-600">
-                      {selectedFixture.kind === 'stairs' ? '🪜 Stairs lead to…' : '🚪 Door leads to…'}
+                      {selectedFixture.kind === 'window' ? '🪟 Sill height' : '🚪 Floor offset'}
                     </label>
+                    <input
+                      type="range"
+                      min={0}
+                      max={80}
+                      value={Math.round((selectedFixture.sillHeight ?? (selectedFixture.kind === 'window' ? 0.42 : 0)) * 100)}
+                      onChange={(e) =>
+                        void fixturesRepo.update(selectedFixture.id, {
+                          sillHeight: Number(e.target.value) / 100,
+                        })
+                      }
+                      className="w-full"
+                    />
+                    <label className="text-xs font-semibold text-slate-600">
+                      Opening height
+                    </label>
+                    <input
+                      type="range"
+                      min={15}
+                      max={95}
+                      value={Math.round(
+                        (selectedFixture.openingHeight ??
+                          (selectedFixture.kind === 'window' ? 0.32 : 0.88)) * 100,
+                      )}
+                      onChange={(e) =>
+                        void fixturesRepo.update(selectedFixture.id, {
+                          openingHeight: Number(e.target.value) / 100,
+                        })
+                      }
+                      className="w-full"
+                    />
+                    <p className="text-[11px] text-slate-400">
+                      Adjust how high the opening sits on the wall. Grab doors/windows in 3D walk to slide along the wall.
+                    </p>
+                  </div>
+                )}
+
+                {selectedFixture.kind === 'door' && room.buildingId && (
+                  <div className="flex flex-col gap-1">
+                    <p className="text-xs font-semibold text-slate-600">🚪 Walk-through door</p>
+                    {selectedFixture.linkRoomId ? (
+                      <p className="text-[11px] text-slate-500">
+                        Auto-linked to{' '}
+                        {(allRooms ?? []).find((r) => r.id === selectedFixture.linkRoomId)?.name ??
+                          'another room'}
+                        . Link rooms on the building map — no manual door linking.
+                      </p>
+                    ) : room.buildingGroupId ? (
+                      <p className="text-[11px] text-slate-500">
+                        Place this door on the shared wall with a linked room to open a walk-through
+                        passage in building world.
+                      </p>
+                    ) : (
+                      <p className="text-[11px] text-slate-500">
+                        Use Link on the building map to group this room with neighbors; doors on
+                        shared walls connect automatically.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {selectedFixture.kind === 'stairs' && (
+                  <div className="flex flex-col gap-1">
+                    <label className="text-xs font-semibold text-slate-600">🪜 Stairs lead to…</label>
                     <select
                       value={selectedFixture.linkRoomId ?? ''}
                       onChange={(e) =>
@@ -605,8 +891,8 @@ export function RoomDetailPage() {
                         ))}
                     </select>
                     <p className="text-[11px] text-slate-400">
-                      Linked stairs become portals in the 3D walkthrough — tap
-                      them to travel between floors.
+                      Linked stairs become portals in the 3D walkthrough — tap them to travel between
+                      floors.
                     </p>
                   </div>
                 )}
@@ -820,4 +1106,15 @@ export function RoomDetailPage() {
       />
     </>
   )
+}
+
+/** Rotate straightened walls to map north; move markers using the same spin on the old outline. */
+function layoutWithMarkers(
+  markerSpace: Point[],
+  workingShape: Point[],
+  degrees: number,
+): { shape: Point[]; mapPoint: (p: Point) => Point } {
+  const { shape } = layoutRotation(workingShape, degrees)
+  const { mapPoint } = layoutRotation(markerSpace, degrees)
+  return { shape, mapPoint }
 }

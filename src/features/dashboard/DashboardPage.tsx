@@ -42,7 +42,8 @@ function CarriedAvatar({ container }: { container: Container }) {
 }
 import { useValuation } from '@/features/valuation/useValuation'
 import { useCarrying } from '@/features/containers/carrying'
-import { PlayerCard } from '@/features/game/PlayerCard'
+import { CloudProtectBanner } from '@/features/account/CloudProtectBanner'
+import { isSurfaceEnabled } from '@/features/product/surface'
 import { containerEmoji } from '@/features/containers/containerTypes'
 import { LocationPicker } from '@/features/containers/LocationPicker'
 import {
@@ -199,12 +200,11 @@ export function DashboardPage() {
         tone: 'slate',
         title: `${unpriced} item${unpriced === 1 ? '' : 's'} have no value set`,
         action: 'Price them',
-        onClick: () => navigate('/find'),
+        onClick: () => navigate(isSurfaceEnabled('ai') ? '/appraise' : '/items'),
       })
     }
 
-    // Soft tag upsell — only once they have a real inventory and some
-    // containers still have no tag. Tags stay an upgrade, never a wall.
+    // Soft tag upsell — keep Tags store available; not flashy chrome.
     if (taggedIds && containers.length >= 5) {
       const untagged = containers.filter((c) => !taggedIds.has(c.id)).length
       if (untagged >= 3) {
@@ -240,7 +240,12 @@ export function DashboardPage() {
         withYouCount={carried.length}
       />
 
-      <PlayerCard />
+      {isSurfaceEnabled('playerCardFlashy') && (
+        // Archived: PlayerCard / spin — import kept out of lean surface
+        null
+      )}
+
+      <CloudProtectBanner />
 
       <SearchButton onClick={() => navigate('/find')} />
 
@@ -272,12 +277,15 @@ export function DashboardPage() {
         </button>
       )}
 
-      {!isEmpty && <InsuranceReadinessCard items={items} onOpen={() => navigate('/insurance')} />}
+      {isSurfaceEnabled('insuranceCard') && !isEmpty && (
+        <InsuranceReadinessCard items={items} onOpen={() => navigate('/insurance')} />
+      )}
 
       {isEmpty ? (
         <GettingStarted
-          onAddLocation={() => navigate('/buildings/new')}
+          onAddItem={() => setPickingForItem(true)}
           onAddContainer={() => navigate('/containers/new')}
+          onAddLocation={() => navigate('/buildings/new')}
           onOpenGuide={() => navigate('/guide')}
         />
       ) : (
@@ -335,14 +343,21 @@ function StatusHeader({
       <p className="mt-2 text-3xl font-bold tracking-tight">
         {formatCurrency(totalValue)}
       </p>
-      <p className="text-xs text-brand-100">tracked</p>
+      <p className="text-xs text-brand-100">net worth tracked</p>
+      <p className="mt-1 text-[11px] text-brand-200/90">
+        Add items with a photo — AI names them, you correct if needed
+      </p>
 
       <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-brand-50">
         <span className="font-semibold">{totalAssets.toLocaleString()}</span>
-        <span className="text-brand-200">assets</span>
+        <span className="text-brand-200">
+          asset{totalAssets === 1 ? '' : 's'}
+        </span>
         <span className="text-brand-300">·</span>
         <span className="font-semibold">{containerCount.toLocaleString()}</span>
-        <span className="text-brand-200">containers</span>
+        <span className="text-brand-200">
+          container{containerCount === 1 ? '' : 's'}
+        </span>
       </div>
       <div className="mt-1 text-sm text-brand-50">
         <span className="font-semibold">{withYouCount}</span>{' '}
@@ -351,18 +366,22 @@ function StatusHeader({
         </span>
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
-        <Link
-          to="/appraise"
-          className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold text-white backdrop-blur transition-colors active:bg-white/25"
-        >
-          🤖 AI Appraiser
-        </Link>
-        <Link
-          to="/visit"
-          className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold text-white backdrop-blur transition-colors active:bg-white/25"
-        >
-          🌍 Visit a home
-        </Link>
+        {isSurfaceEnabled('ai') && (
+          <Link
+            to="/appraise"
+            className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold text-white backdrop-blur transition-colors active:bg-white/25"
+          >
+            AI Appraiser
+          </Link>
+        )}
+        {isSurfaceEnabled('visitTours') && (
+          <Link
+            to="/visit"
+            className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold text-white backdrop-blur transition-colors active:bg-white/25"
+          >
+            Visit a home
+          </Link>
+        )}
       </div>
     </Card>
   )
@@ -448,32 +467,42 @@ function PrimaryActions({
   onTransfer: () => void
 }) {
   return (
-    <div className="grid grid-cols-2 gap-3">
-      <ActionTile
-        label="Find Item"
-        sub="Search & locate"
-        icon={<RadarIcon width={22} height={22} />}
-        primary
-        onClick={onFind}
-      />
-      <ActionTile
-        label="Scan / Find"
-        sub="Written code, QR, NFC"
-        icon={<ScanIcon width={22} height={22} />}
-        onClick={onScan}
-      />
-      <ActionTile
-        label="Add Item"
-        sub="Log something new"
-        icon={<PlusIcon width={22} height={22} />}
+    <div className="flex flex-col gap-3">
+      <button
+        type="button"
         onClick={onAddItem}
-      />
-      <ActionTile
-        label="Transfer Gear"
-        sub="Move between places"
-        icon={<TransferIcon width={22} height={22} />}
-        onClick={onTransfer}
-      />
+        className="flex w-full items-center gap-4 rounded-2xl border-2 border-brand-500 bg-brand-50 px-4 py-4 text-left transition-all active:scale-[0.99]"
+      >
+        <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-brand-600 text-white">
+          <PlusIcon width={24} height={24} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-base font-bold text-slate-900">Add item</span>
+          <span className="block text-xs text-slate-600">
+            Photo → AI Identify → optional value → save to a box
+          </span>
+        </span>
+      </button>
+      <div className="grid grid-cols-3 gap-2">
+        <ActionTile
+          label="Find"
+          sub="Search"
+          icon={<RadarIcon width={20} height={20} />}
+          onClick={onFind}
+        />
+        <ActionTile
+          label="Scan"
+          sub="QR / code"
+          icon={<ScanIcon width={20} height={20} />}
+          onClick={onScan}
+        />
+        <ActionTile
+          label="Move"
+          sub="Transfer"
+          icon={<TransferIcon width={20} height={20} />}
+          onClick={onTransfer}
+        />
+      </div>
     </div>
   )
 }
@@ -482,37 +511,25 @@ function ActionTile({
   label,
   sub,
   icon,
-  primary,
   onClick,
 }: {
   label: string
   sub: string
   icon: React.ReactNode
-  primary?: boolean
   onClick: () => void
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={cn(
-        'flex flex-col gap-2 rounded-2xl border p-4 text-left transition-all active:scale-[0.98]',
-        primary
-          ? 'border-brand-500 bg-brand-50'
-          : 'border-border bg-surface shadow-sm active:bg-surface-muted',
-      )}
+      className="flex flex-col gap-1.5 rounded-2xl border border-border bg-surface p-3 text-left shadow-sm transition-all active:scale-[0.98] active:bg-surface-muted"
     >
-      <span
-        className={cn(
-          'flex h-10 w-10 items-center justify-center rounded-xl',
-          primary ? 'bg-brand-600 text-white' : 'bg-brand-50 text-brand-600',
-        )}
-      >
+      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
         {icon}
       </span>
       <span>
         <span className="block text-sm font-semibold text-slate-900">{label}</span>
-        <span className="block text-xs text-slate-500">{sub}</span>
+        <span className="block text-[11px] text-slate-500">{sub}</span>
       </span>
     </button>
   )
@@ -765,12 +782,14 @@ function SuggestionsCard({ suggestions }: { suggestions: Suggestion[] }) {
 }
 
 function GettingStarted({
-  onAddLocation,
+  onAddItem,
   onAddContainer,
+  onAddLocation,
   onOpenGuide,
 }: {
-  onAddLocation: () => void
+  onAddItem: () => void
   onAddContainer: () => void
+  onAddLocation: () => void
   onOpenGuide: () => void
 }) {
   return (
@@ -780,27 +799,31 @@ function GettingStarted({
           <SparkIcon width={22} height={22} />
         </span>
         <div>
-          <p className="font-semibold text-slate-900">Welcome to mission control</p>
+          <p className="font-semibold text-slate-900">Start your inventory</p>
           <p className="text-xs text-slate-500">
-            Set up a place and a container to start tracking your gear.
+            Make a box, then photo items into it. Net worth builds as you go.
           </p>
         </div>
       </div>
       <div className="flex flex-col gap-2">
-        <Button
-          block
-          leftIcon={<BuildingIcon width={18} height={18} />}
-          onClick={onAddLocation}
-        >
-          Create a location
+        <Button block leftIcon={<BoxIcon width={18} height={18} />} onClick={onAddContainer}>
+          1. Create a container
         </Button>
         <Button
           block
           variant="secondary"
-          leftIcon={<BoxIcon width={18} height={18} />}
-          onClick={onAddContainer}
+          leftIcon={<PlusIcon width={18} height={18} />}
+          onClick={onAddItem}
         >
-          Create a container
+          2. Add your first item
+        </Button>
+        <Button
+          block
+          variant="ghost"
+          leftIcon={<BuildingIcon width={18} height={18} />}
+          onClick={onAddLocation}
+        >
+          Optional: add a location
         </Button>
         <Button block variant="ghost" onClick={onOpenGuide}>
           How does this work?

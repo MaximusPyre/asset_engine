@@ -27,6 +27,8 @@
 
 :root {
   color-scheme: light;
+  --safe-area-top: env(safe-area-inset-top, 0px);
+  --app-top-inset: max(var(--safe-area-top), 0px);
 }
 
 html,
@@ -43,6 +45,12 @@ body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   overscroll-behavior: none;
+}
+
+@media (min-width: 1024px) {
+  body {
+    background: linear-gradient(135deg, #e2e8f0 0%, #cbd5e1 100%);
+  }
 }
 
 /* Respect device safe areas (notches / gesture bars) on Android. */

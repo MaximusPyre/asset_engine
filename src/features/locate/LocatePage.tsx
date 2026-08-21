@@ -21,13 +21,16 @@ import {
 } from '@/features/containers/location'
 import { locationHintSentence } from '@/features/mapping/relativeLocation'
 import { fixtureSpec } from '@/features/mapping/fixtureCatalog'
+import { useViewportPanZoom } from '@/hooks/useViewportPanZoom'
+import { buildingWorldWalkPath } from '@/features/buildings/worldWalkNav'
 import type { Container, Fixture, Room, RoomAnchor } from '@/types'
 import {
   mapBearingDeg,
-  mapDistance,
+  mapDistanceMeters,
   normalizeDeg,
   turnPhrase,
-  useCompass,
+  compassFallbackHint,
+  useCompassPermission,
 } from './compass'
 
 /**
@@ -218,6 +221,19 @@ export function LocatePage() {
                 Just show it on the map
               </Button>
             </Link>
+            {room.buildingId && (
+              <Button
+                block
+                variant="secondary"
+                onClick={() =>
+                  navigate(buildingWorldWalkPath(room.buildingId!), {
+                    state: { spawn: { roomId: room.id, findBox: outer.id } },
+                  })
+                }
+              >
+                🎯 Show in 3D world
+              </Button>
+            )}
           </Card>
         </div>
       </>
@@ -353,6 +369,14 @@ export function LocatePage() {
             nested={nested ? box : null}
             onRescan={() => setStep({ kind: 'scan' })}
             onFound={() => navigate(`/containers/${box.id}`)}
+            onShow3d={
+              room.buildingId
+                ? () =>
+                    navigate(buildingWorldWalkPath(room.buildingId!), {
+                      state: { spawn: { roomId: room.id, findBox: outer.id } },
+                    })
+                : undefined
+            }
           />
         )}
       </div>
@@ -368,6 +392,7 @@ function Guidance({
   nested,
   onRescan,
   onFound,
+  onShow3d,
 }: {
   anchor: RoomAnchor
   room: Room
@@ -376,10 +401,11 @@ function Guidance({
   nested: Container | null
   onRescan: () => void
   onFound: () => void
+  onShow3d?: () => void
 }) {
-  const heading = useCompass()
+  const { heading, requestAccess } = useCompassPermission(true)
 
-  const distance = mapDistance(
+  const distanceM = mapDistanceMeters(
     anchor.x,
     anchor.y,
     outer.x!,
@@ -396,40 +422,46 @@ function Guidance({
     room.mapHeight,
   )
 
-  // Live arrow only when the anchor was direction-calibrated and the device
-  // has a compass; otherwise fall back to map-aligned guidance.
-  const realBearing =
-    anchor.headingDeg != null ? normalizeDeg(anchor.headingDeg + bearingOnMap) : null
-  const arrowDeg =
-    realBearing != null && heading != null
-      ? normalizeDeg(realBearing - heading)
-      : null
+  const calibrated = anchor.headingDeg != null
+  const targetBearing = calibrated
+    ? normalizeDeg(anchor.headingDeg! + bearingOnMap)
+    : bearingOnMap
+  const liveCompass = heading != null
+  const arrowDeg = liveCompass
+    ? normalizeDeg(targetBearing - heading!)
+    : targetBearing
 
   const phrase = locationHintSentence(outer.x!, outer.y!, fixtures, room)
 
   return (
     <>
       <Card className="flex flex-col items-center gap-2 p-6">
-        {arrowDeg != null ? (
-          <>
-            <div
-              className="flex h-28 w-28 items-center justify-center rounded-full bg-brand-50 text-6xl transition-transform duration-200"
-              style={{ transform: `rotate(${arrowDeg}deg)` }}
-            >
-              ⬆️
-            </div>
-            <p className="text-lg font-bold text-slate-900">
-              {distance < 0.5 ? "You're right on top of it!" : turnPhrase(arrowDeg)}
-            </p>
-          </>
-        ) : (
-          <p className="text-center text-sm text-slate-500">
-            Hold your phone flat and line the map up with the room — you're the
-            ⚓ at <span className="font-semibold">{anchor.label}</span>.
+        <div
+          className="flex h-28 w-28 items-center justify-center rounded-full bg-brand-50 text-6xl transition-transform duration-200"
+          style={{ transform: `rotate(${arrowDeg}deg)` }}
+        >
+          ⬆️
+        </div>
+        <p className="text-lg font-bold text-slate-900">
+          {distanceM < 0.5 ? "You're right on top of it!" : turnPhrase(arrowDeg)}
+        </p>
+        {!liveCompass && (
+          <p className="text-center text-xs text-slate-500">
+            {compassFallbackHint(calibrated)}
+          </p>
+        )}
+        {!liveCompass && (
+          <Button size="sm" variant="secondary" onClick={() => void requestAccess()}>
+            Enable live compass arrow
+          </Button>
+        )}
+        {liveCompass && !calibrated && (
+          <p className="text-center text-xs text-slate-500">
+            Tip: calibrate direction at this origin (room map → ⚓ → 🧭) for better accuracy.
           </p>
         )}
         <p className="text-3xl font-black tabular-nums text-brand-600">
-          ~{distance < 10 ? distance.toFixed(1) : Math.round(distance)} m
+          ~{distanceM < 10 ? distanceM.toFixed(1) : Math.round(distanceM)} m
         </p>
         <p className="text-center text-sm font-medium text-emerald-700">
           {phrase} In{' '}
@@ -454,11 +486,16 @@ function Guidance({
         </Button>
         <Button onClick={onFound}>🎉 Found it!</Button>
       </div>
+      {onShow3d && (
+        <Button block variant="secondary" onClick={onShow3d}>
+          🎯 Open 3D world beacon
+        </Button>
+      )}
     </>
   )
 }
 
-/** Tiny static route map: room outline, fixtures, anchor → target line. */
+/** Tiny route map: room outline, fixtures, anchor → target line (pan + zoom). */
 function MiniRouteMap({
   anchor,
   room,
@@ -472,6 +509,7 @@ function MiniRouteMap({
 }) {
   const W = room.mapWidth
   const H = room.mapHeight
+  const { innerStyle, handlers, zoomIn, zoomOut, reset } = useViewportPanZoom()
   const outlinePoints =
     room.shape?.kind === 'poly' && room.shape.points.length >= 3
       ? room.shape.points
@@ -493,62 +531,78 @@ function MiniRouteMap({
   const unit = Math.max(W, H)
 
   return (
-    <Card className="overflow-hidden p-2">
-      <svg viewBox={`${-unit * 0.03} ${-unit * 0.03} ${W + unit * 0.06} ${H + unit * 0.06}`} className="block h-auto w-full">
-        <path d={outline} fill="#f8fafc" stroke="#cbd5e1" strokeWidth={unit * 0.008} />
-        {fixtures.map((f) => {
-          const spec = fixtureSpec(f.kind)
-          return (
-            <g
-              key={f.id}
-              transform={`translate(${f.x * W}, ${f.y * H}) rotate(${f.rotation})`}
-            >
-              <rect
-                x={(-f.w * W) / 2}
-                y={(-f.h * H) / 2}
-                width={f.w * W}
-                height={f.h * H}
-                rx={unit * 0.01}
-                fill={`${spec.color}33`}
-                stroke={`${spec.color}66`}
-                strokeWidth={unit * 0.004}
-              />
-              <text
-                textAnchor="middle"
-                dominantBaseline="central"
-                fontSize={Math.min(f.w * W, f.h * H) * 0.6}
-                style={{ userSelect: 'none' }}
-              >
-                {spec.emoji}
-              </text>
-            </g>
-          )
-        })}
-        <line
-          x1={ax}
-          y1={ay}
-          x2={tx}
-          y2={ty}
-          stroke="#6366f1"
-          strokeWidth={unit * 0.012}
-          strokeDasharray={`${unit * 0.025} ${unit * 0.02}`}
-          strokeLinecap="round"
-        />
-        {/* You (anchor) */}
-        <circle cx={ax} cy={ay} r={unit * 0.028} fill="#0ea5e9" stroke="#ffffff" strokeWidth={unit * 0.008} />
-        <text x={ax} y={ay} textAnchor="middle" dominantBaseline="central" fontSize={unit * 0.035}>
-          ⚓
-        </text>
-        {/* Target */}
-        <circle cx={tx} cy={ty} r={unit * 0.03} fill={outer.color} stroke="#ffffff" strokeWidth={unit * 0.008}>
-          <animate attributeName="r" values={`${unit * 0.03};${unit * 0.05};${unit * 0.03}`} dur="1.6s" repeatCount="indefinite" />
-        </circle>
-        <text x={tx} y={ty} textAnchor="middle" dominantBaseline="central" fontSize={unit * 0.04}>
-          {containerEmoji(outer.containerType)}
-        </text>
-      </svg>
+    <Card className="relative overflow-hidden p-2">
+      <div className="overflow-hidden rounded-xl" style={{ touchAction: 'none' }} {...handlers}>
+        <div style={innerStyle}>
+          <svg
+            viewBox={`${-unit * 0.03} ${-unit * 0.03} ${W + unit * 0.06} ${H + unit * 0.06}`}
+            className="block h-auto w-full min-h-[140px]"
+          >
+            <path d={outline} fill="#f8fafc" stroke="#cbd5e1" strokeWidth={unit * 0.008} />
+            {fixtures.map((f) => {
+              const spec = fixtureSpec(f.kind)
+              return (
+                <g
+                  key={f.id}
+                  transform={`translate(${f.x * W}, ${f.y * H}) rotate(${f.rotation})`}
+                >
+                  <rect
+                    x={(-f.w * W) / 2}
+                    y={(-f.h * H) / 2}
+                    width={f.w * W}
+                    height={f.h * H}
+                    rx={unit * 0.01}
+                    fill={`${spec.color}33`}
+                    stroke={`${spec.color}66`}
+                    strokeWidth={unit * 0.004}
+                  />
+                  <text
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fontSize={Math.min(f.w * W, f.h * H) * 0.6}
+                    style={{ userSelect: 'none' }}
+                  >
+                    {spec.emoji}
+                  </text>
+                </g>
+              )
+            })}
+            <line
+              x1={ax}
+              y1={ay}
+              x2={tx}
+              y2={ty}
+              stroke="#6366f1"
+              strokeWidth={unit * 0.012}
+              strokeDasharray={`${unit * 0.025} ${unit * 0.02}`}
+              strokeLinecap="round"
+            />
+            <circle cx={ax} cy={ay} r={unit * 0.028} fill="#0ea5e9" stroke="#ffffff" strokeWidth={unit * 0.008} />
+            <text x={ax} y={ay} textAnchor="middle" dominantBaseline="central" fontSize={unit * 0.035}>
+              ⚓
+            </text>
+            <circle cx={tx} cy={ty} r={unit * 0.03} fill={outer.color} stroke="#ffffff" strokeWidth={unit * 0.008}>
+              <animate attributeName="r" values={`${unit * 0.03};${unit * 0.05};${unit * 0.03}`} dur="1.6s" repeatCount="indefinite" />
+            </circle>
+            <text x={tx} y={ty} textAnchor="middle" dominantBaseline="central" fontSize={unit * 0.04}>
+              {containerEmoji(outer.containerType)}
+            </text>
+          </svg>
+        </div>
+      </div>
+      <div className="absolute right-3 top-3 flex flex-col gap-1">
+        <button type="button" aria-label="Zoom in" onClick={zoomIn} className="flex h-7 w-7 items-center justify-center rounded-md bg-white/95 text-xs font-bold text-slate-700 shadow">
+          +
+        </button>
+        <button type="button" aria-label="Zoom out" onClick={zoomOut} className="flex h-7 w-7 items-center justify-center rounded-md bg-white/95 text-xs font-bold text-slate-700 shadow">
+          −
+        </button>
+        <button type="button" aria-label="Reset view" onClick={reset} className="flex h-7 w-7 items-center justify-center rounded-md bg-white/95 text-[9px] font-bold text-slate-600 shadow">
+          ⟲
+        </button>
+      </div>
       <p className="pb-1 pt-1.5 text-center text-[10px] font-medium text-slate-400">
-        ⚓ you · {containerEmoji(outer.containerType)} {outer.code} — dashed line is your route
+        Pinch or drag to explore · ⚓ you · {containerEmoji(outer.containerType)} {outer.code}
       </p>
     </Card>
   )

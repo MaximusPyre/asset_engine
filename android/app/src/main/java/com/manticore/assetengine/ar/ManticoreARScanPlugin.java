@@ -41,6 +41,16 @@ public class ManticoreARScanPlugin extends Plugin {
 
     @PluginMethod
     public void scanRoom(PluginCall call) {
+        launchScan(call);
+    }
+
+    /** Building / location footprint scan — same ARCore flow as scanRoom. */
+    @PluginMethod
+    public void scanStructure(PluginCall call) {
+        launchScan(call);
+    }
+
+    private void launchScan(PluginCall call) {
         Intent intent = new Intent(getContext(), ARScanActivity.class);
         startActivityForResult(call, intent, "onScanResult");
     }

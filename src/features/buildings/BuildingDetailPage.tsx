@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { db } from '@/db/database'
-import { buildingsRepo, roomsRepo } from '@/db/repositories'
+import { buildingsRepo, roomsRepo, structuresRepo } from '@/db/repositories'
 import { floorLabel } from './floors'
 import type { Rect } from '@/types'
 import { TopBar } from '@/components/layout/TopBar'
@@ -18,20 +18,25 @@ import {
   RoomsIcon,
   TrashIcon,
 } from '@/components/ui/Icon'
-import { usePro } from '@/features/pro/ProContext'
 import { useCapacity } from '@/features/pro/useCapacity'
+import { CapacityLimitSheet } from '@/features/pro/CapacityLimitSheet'
+import { isSurfaceEnabled } from '@/features/product/surface'
 import { containerEmoji, containerTypeLabel } from '@/features/containers/containerTypes'
-import { BuildingMap } from './BuildingMap'
+import { BuildingMap, type BuildingMapMode } from './BuildingMap'
+import { HomeVisitCard } from './HomeVisitCard'
+import { StructuresSection } from './StructuresSection'
 import { autoTileRect } from './layout'
 
 export function BuildingDetailPage() {
   const { buildingId } = useParams()
   const navigate = useNavigate()
-  const { openPaywall } = usePro()
   const { atLimit } = useCapacity()
   const [addOpen, setAddOpen] = useState(false)
+  const [capacityOpen, setCapacityOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [shareBusy, setShareBusy] = useState<'tour' | 'dollhouse' | null>(null)
+  const [mapMode, setMapMode] = useState<BuildingMapMode>('move')
+  const [linkSelection, setLinkSelection] = useState<string[]>([])
 
   const building = useLiveQuery(
     () => (buildingId ? buildingsRepo.get(buildingId) : undefined),
@@ -44,6 +49,10 @@ export function BuildingDetailPage() {
   const allRooms = useLiveQuery(() => db.rooms.toArray())
   const boxes = useLiveQuery(() => db.boxes.toArray())
   const fixtures = useLiveQuery(() => db.fixtures.toArray())
+  const structures = useLiveQuery(
+    () => (buildingId ? structuresRepo.listByBuilding(buildingId) : []),
+    [buildingId],
+  )
 
   if (building === undefined || rooms === undefined) return <PageLoader />
   if (!building) {
@@ -60,6 +69,30 @@ export function BuildingDetailPage() {
 
   const handleMoveRoom = (roomId: string, rect: Rect) => {
     roomsRepo.setBuildingRect(roomId, rect)
+  }
+
+  const handleMoveRooms = (updates: { roomId: string; rect: Rect }[]) => {
+    void roomsRepo.setBuildingRects(updates.map((u) => ({ id: u.roomId, rect: u.rect })))
+  }
+
+  const handleLinkTap = (roomId: string) => {
+    setLinkSelection((prev) =>
+      prev.includes(roomId) ? prev.filter((id) => id !== roomId) : [...prev, roomId],
+    )
+  }
+
+  const handleConnectRooms = async () => {
+    if (linkSelection.length < 2) return
+    await roomsRepo.linkBuildingGroup(linkSelection)
+    setLinkSelection([])
+    setMapMode('move')
+  }
+
+  const handleDisconnectGroup = async () => {
+    const room = sortedRooms.find((r) => linkSelection.includes(r.id) && r.buildingGroupId)
+    if (!room) return
+    await roomsRepo.unlinkBuildingGroup(room.id)
+    setLinkSelection([])
   }
 
   const handleShareTour = async () => {
@@ -146,6 +179,8 @@ export function BuildingDetailPage() {
           </Card>
         )}
 
+        <StructuresSection building={building} />
+
         {rooms.length === 0 ? (
           <Card className="flex flex-col items-center gap-3 p-6 text-center">
             <RoomsIcon className="text-slate-300" width={32} height={32} />
@@ -155,36 +190,96 @@ export function BuildingDetailPage() {
           </Card>
         ) : (
           <>
+            <div className="flex flex-wrap items-center gap-2">
+              {(
+                [
+                  { id: 'move' as const, label: '✋ Move' },
+                  { id: 'pan' as const, label: '🖐 Pan' },
+                  { id: 'link' as const, label: '🧱 Link' },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => {
+                    setMapMode(m.id)
+                    if (m.id !== 'link') setLinkSelection([])
+                  }}
+                  className={`rounded-xl px-3 py-2 text-xs font-semibold ${
+                    mapMode === m.id
+                      ? 'bg-indigo-600 text-white shadow'
+                      : 'border border-slate-200 bg-white text-slate-600'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+              {mapMode === 'link' && linkSelection.length >= 2 && (
+                <button
+                  type="button"
+                  onClick={() => void handleConnectRooms()}
+                  className="rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white"
+                >
+                  Connect {linkSelection.length} rooms
+                </button>
+              )}
+              {mapMode === 'link' && (
+                <p className="w-full text-[11px] text-slate-500">
+                  Tap rooms to group them. Doors on shared walls auto-connect in building world —
+                  no manual linking.
+                </p>
+              )}
+              {mapMode === 'link' &&
+                linkSelection.some((id) => sortedRooms.find((r) => r.id === id)?.buildingGroupId) && (
+                  <button
+                    type="button"
+                    onClick={() => void handleDisconnectGroup()}
+                    className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700"
+                  >
+                    Ungroup
+                  </button>
+                )}
+            </div>
             <BuildingMap
               building={building}
+              structures={structures ?? []}
               rooms={rooms}
               boxes={boxes ?? []}
               fixtures={fixtures ?? []}
+              mode={mapMode}
+              linkSelection={linkSelection}
               onMoveRoom={handleMoveRoom}
+              onMoveRooms={handleMoveRooms}
               onTapRoom={(id) => navigate(`/rooms/${id}`)}
+              onTapRoomLink={handleLinkTap}
               onTapBox={(id) => navigate(`/containers/${id}`)}
             />
             <p className="-mt-2 text-center text-xs text-slate-400">
-              Drag rooms to arrange them · drag a corner to resize · tap a room or
-              box to open it
+              {mapMode === 'pan'
+                ? 'Drag to pan · pinch or use +/− to zoom'
+                : mapMode === 'link'
+                  ? 'Tap rooms to select · Connect to move them together as a block'
+                  : 'Drag rooms to arrange · corner handle resizes · switch to Pan to explore without moving rooms'}
             </p>
           </>
         )}
 
-        {rooms.length > 0 && (
+        {isSurfaceEnabled('world') && rooms.length > 0 && (
           <button
             type="button"
             onClick={() => navigate(`/buildings/${building.id}/world`)}
             className="flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-sky-500 px-4 py-3.5 text-sm font-extrabold text-white shadow-lg active:opacity-90"
           >
-            🏝️ Enter Manticore World
+            ✨ Enter Habitat
             <span className="rounded-full bg-white/25 px-2 py-0.5 text-[10px] font-bold">
               walk your whole place
             </span>
           </button>
         )}
 
-        {rooms.length > 0 && (
+        {isSurfaceEnabled('visitTours') && <HomeVisitCard building={building} />}
+
+        {isSurfaceEnabled('visitTours') && rooms.length > 0 && (
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -192,7 +287,7 @@ export function BuildingDetailPage() {
               onClick={() => void handleShareTour()}
               className="flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-2 py-2.5 text-xs font-semibold text-indigo-700"
             >
-              {shareBusy === 'tour' ? 'Packing…' : '🌍 Share building tour'}
+              {shareBusy === 'tour' ? 'Packing…' : '📁 Export .maetour file'}
             </button>
             <button
               type="button"
@@ -302,7 +397,7 @@ export function BuildingDetailPage() {
             onClick={() => {
               if (atLimit('rooms')) {
                 setAddOpen(false)
-                openPaywall('capacity')
+                setCapacityOpen(true)
               } else {
                 navigate(`/rooms/new?building=${building.id}`)
               }
@@ -345,6 +440,11 @@ export function BuildingDetailPage() {
         destructive
         onConfirm={handleDelete}
         onCancel={() => setConfirmDelete(false)}
+      />
+      <CapacityLimitSheet
+        open={capacityOpen}
+        entity="rooms"
+        onClose={() => setCapacityOpen(false)}
       />
     </>
   )

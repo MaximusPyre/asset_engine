@@ -1,0 +1,11 @@
+{
+  "name": "manticore-print-station",
+  "private": true,
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "kv:create": "wrangler kv namespace create PACKS"
+  },
+  "devDependencies": {
+    "wrangler": "^4.103.0"
+  }
+}

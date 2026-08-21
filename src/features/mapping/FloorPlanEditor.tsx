@@ -3,6 +3,11 @@ import type { PointerEvent as ReactPointerEvent } from 'react'
 import type { Box, Fixture, Item, Room, RoomAnchor } from '@/types'
 import { cn } from '@/lib/cn'
 import { containerEmoji } from '@/features/containers/containerTypes'
+import {
+  containerFootprint,
+  MAX_CONTAINER_SIZE,
+  MIN_CONTAINER_SIZE,
+} from '@/features/containers/containerFootprint'
 import { useWallet } from '@/features/game/wallet'
 import { pointsToSvg } from './shapeTemplates'
 import { fixtureSpec } from './fixtureCatalog'
@@ -14,8 +19,12 @@ interface Transform {
   ty: number
 }
 
-const MIN_SCALE = 1
-const MAX_SCALE = 5
+const MIN_SCALE = 0.25
+const MAX_SCALE = 6
+/** Room-normalized coords extend beyond the footprint for panning (each side). */
+const MAP_MARGIN = 1.5
+const ROOM_COORD_MIN = -MAP_MARGIN
+const ROOM_COORD_MAX = 1 + MAP_MARGIN
 const TAP_THRESHOLD = 6 // px of movement still treated as a tap
 const MIN_FIXTURE_SIZE = 0.025 // normalized minimum footprint per axis
 
@@ -32,6 +41,7 @@ interface FloorPlanEditorProps {
   /** Sandbox build mode: fixtures editable, container markers frozen. */
   decorating?: boolean
   selectedFixtureId?: string | null
+  selectedBoxId?: string | null
   /** Object URL of the room's reference photo, shown as a build underlay. */
   referencePhotoUrl?: string | null
   showReference?: boolean
@@ -43,14 +53,21 @@ interface FloorPlanEditorProps {
   onPlace: (boxId: string, x: number, y: number) => void
   onMove: (boxId: string, x: number, y: number) => void
   onMarkerTap: (boxId: string) => void
+  onBoxSelect?: (id: string | null) => void
+  onBoxChange?: (id: string, changes: Partial<Pick<Box, 'x' | 'y' | 'w' | 'h'>>) => void
   onFixtureSelect?: (id: string | null) => void
   onFixtureChange?: (
     id: string,
-    changes: Partial<Pick<Fixture, 'x' | 'y' | 'w' | 'h'>>,
+    changes: Partial<Pick<Fixture, 'x' | 'y' | 'w' | 'h' | 'rotation'>>,
   ) => void
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
+
+/** Snap freehand rotation to 15° steps for cleaner maps. */
+const snapRotation = (deg: number) => ((Math.round(deg / 15) * 15) % 360 + 360) % 360
+
+const normalizeDeg = (deg: number) => ((deg % 360) + 360) % 360
 
 export function FloorPlanEditor({
   room,
@@ -61,6 +78,7 @@ export function FloorPlanEditor({
   highlightBoxId,
   decorating = false,
   selectedFixtureId,
+  selectedBoxId,
   referencePhotoUrl,
   showReference = false,
   anchors = [],
@@ -69,6 +87,8 @@ export function FloorPlanEditor({
   onPlace,
   onMove,
   onMarkerTap,
+  onBoxSelect,
+  onBoxChange,
   onFixtureSelect,
   onFixtureChange,
 }: FloorPlanEditorProps) {
@@ -139,11 +159,29 @@ export function FloorPlanEditor({
     w: number
     h: number
   } | null>(null)
+  const [boxResize, setBoxResize] = useState<{
+    id: string
+    w: number
+    h: number
+  } | null>(null)
+  const [fixtureRotate, setFixtureRotate] = useState<{
+    id: string
+    rotation: number
+  } | null>(null)
+  const rotateStart = useRef<{
+    pointerAngle: number
+    startRotation: number
+    moved: boolean
+  } | null>(null)
 
   const placed = boxes.filter((b) => b.x != null && b.y != null)
 
   const W = room.mapWidth
   const H = room.mapHeight
+  const viewX = ROOM_COORD_MIN * W
+  const viewY = ROOM_COORD_MIN * H
+  const viewW = (ROOM_COORD_MAX - ROOM_COORD_MIN) * W
+  const viewH = (ROOM_COORD_MAX - ROOM_COORD_MIN) * H
   const floor = floorStyle(room.floorStyle as FloorStyleId | undefined)
 
   // Auto-focus on the highlighted box (locate flow): centre it and zoom in.
@@ -164,11 +202,13 @@ export function FloorPlanEditor({
   const toNormalised = useCallback((clientX: number, clientY: number) => {
     const rect = svgRef.current?.getBoundingClientRect()
     if (!rect) return { x: 0.5, y: 0.5 }
+    const vbX = viewX + ((clientX - rect.left) / rect.width) * viewW
+    const vbY = viewY + ((clientY - rect.top) / rect.height) * viewH
     return {
-      x: clamp((clientX - rect.left) / rect.width, 0, 1),
-      y: clamp((clientY - rect.top) / rect.height, 0, 1),
+      x: clamp(vbX / W, ROOM_COORD_MIN, ROOM_COORD_MAX),
+      y: clamp(vbY / H, ROOM_COORD_MIN, ROOM_COORD_MAX),
     }
-  }, [])
+  }, [H, W, viewH, viewW, viewX, viewY])
 
   // --- Viewport pan / pinch-zoom -------------------------------------------
   const onViewportPointerDown = (e: ReactPointerEvent) => {
@@ -270,10 +310,45 @@ export function FloorPlanEditor({
     e.stopPropagation()
     if (dragMoved.current) {
       onMove(box.id, dragging.x, dragging.y)
+      onBoxSelect?.(box.id)
+    } else if (onBoxSelect) {
+      onBoxSelect(selectedBoxId === box.id ? null : box.id)
     } else {
       onMarkerTap(box.id)
     }
     setDragging(null)
+    dragMoved.current = false
+  }
+
+  // --- Container resizing (corner handle) ------------------------------------
+  const onBoxResizePointerDown = (e: ReactPointerEvent, box: Box) => {
+    e.stopPropagation()
+    ;(e.target as Element).setPointerCapture?.(e.pointerId)
+    const fp = containerFootprint(box)
+    setBoxResize({ id: box.id, w: fp.w, h: fp.h })
+  }
+
+  const onBoxResizePointerMove = (e: ReactPointerEvent, box: Box) => {
+    if (!boxResize || boxResize.id !== box.id) return
+    e.stopPropagation()
+    const p = toNormalised(e.clientX, e.clientY)
+    const live = dragging?.id === box.id ? dragging : null
+    const cx = (live?.x ?? box.x!) * W
+    const cy = (live?.y ?? box.y!) * H
+    const lx = Math.abs(p.x * W - cx)
+    const ly = Math.abs(p.y * H - cy)
+    setBoxResize({
+      id: box.id,
+      w: clamp((lx * 2) / W, MIN_CONTAINER_SIZE, MAX_CONTAINER_SIZE),
+      h: clamp((ly * 2) / H, MIN_CONTAINER_SIZE, MAX_CONTAINER_SIZE),
+    })
+  }
+
+  const onBoxResizePointerUp = (e: ReactPointerEvent, box: Box) => {
+    if (!boxResize) return
+    e.stopPropagation()
+    onBoxChange?.(box.id, { w: boxResize.w, h: boxResize.h })
+    setBoxResize(null)
   }
 
   // --- Fixture dragging (sandbox mode) --------------------------------------
@@ -299,8 +374,8 @@ export function FloorPlanEditor({
     if (Math.abs(dx) > 0.004 || Math.abs(dy) > 0.004) start.moved = true
     setFixtureDrag({
       id: fixtureDrag.id,
-      x: clamp(start.origin.x + dx, 0, 1),
-      y: clamp(start.origin.y + dy, 0, 1),
+      x: clamp(start.origin.x + dx, ROOM_COORD_MIN, ROOM_COORD_MAX),
+      y: clamp(start.origin.y + dy, ROOM_COORD_MIN, ROOM_COORD_MAX),
     })
   }
 
@@ -332,10 +407,12 @@ export function FloorPlanEditor({
     if (!fixtureResize) return
     e.stopPropagation()
     const p = toNormalised(e.clientX, e.clientY)
+    const liveRotate =
+      fixtureRotate?.id === fixture.id ? fixtureRotate.rotation : fixture.rotation
     // Pointer position in the fixture's rotated local frame (canvas units).
     const px = (p.x - fixture.x) * W
     const py = (p.y - fixture.y) * H
-    const rad = (-fixture.rotation * Math.PI) / 180
+    const rad = (-liveRotate * Math.PI) / 180
     const lx = px * Math.cos(rad) - py * Math.sin(rad)
     const ly = px * Math.sin(rad) + py * Math.cos(rad)
     setFixtureResize({
@@ -351,6 +428,67 @@ export function FloorPlanEditor({
     onFixtureChange?.(fixture.id, { w: fixtureResize.w, h: fixtureResize.h })
     setFixtureResize(null)
   }
+
+  const pointerAngleDeg = (clientX: number, clientY: number, cx: number, cy: number) => {
+    const p = toNormalised(clientX, clientY)
+    const px = p.x * W - cx
+    const py = p.y * H - cy
+    return (Math.atan2(py, px) * 180) / Math.PI
+  }
+
+  const rotateFixtureBy = (fixture: Fixture, delta: number) => {
+    onFixtureChange?.(fixture.id, {
+      rotation: normalizeDeg(fixture.rotation + delta),
+    })
+  }
+
+  // --- Fixture rotation (top handle + toolbar) ------------------------------
+  const onRotatePointerDown = (e: ReactPointerEvent, fixture: Fixture) => {
+    e.stopPropagation()
+    ;(e.target as Element).setPointerCapture?.(e.pointerId)
+    const liveDrag = fixtureDrag?.id === fixture.id ? fixtureDrag : null
+    const cx = (liveDrag?.x ?? fixture.x) * W
+    const cy = (liveDrag?.y ?? fixture.y) * H
+    rotateStart.current = {
+      pointerAngle: pointerAngleDeg(e.clientX, e.clientY, cx, cy),
+      startRotation: fixture.rotation,
+      moved: false,
+    }
+    setFixtureRotate({ id: fixture.id, rotation: fixture.rotation })
+  }
+
+  const onRotatePointerMove = (e: ReactPointerEvent, fixture: Fixture) => {
+    const start = rotateStart.current
+    if (!fixtureRotate || !start || fixtureRotate.id !== fixture.id) return
+    e.stopPropagation()
+    const liveDrag = fixtureDrag?.id === fixture.id ? fixtureDrag : null
+    const cx = (liveDrag?.x ?? fixture.x) * W
+    const cy = (liveDrag?.y ?? fixture.y) * H
+    const angle = pointerAngleDeg(e.clientX, e.clientY, cx, cy)
+    let delta = angle - start.pointerAngle
+    if (delta > 180) delta -= 360
+    if (delta < -180) delta += 360
+    if (Math.abs(delta) > 0.5) start.moved = true
+    setFixtureRotate({
+      id: fixture.id,
+      rotation: normalizeDeg(start.startRotation + delta),
+    })
+  }
+
+  const onRotatePointerUp = (e: ReactPointerEvent, fixture: Fixture) => {
+    const start = rotateStart.current
+    if (!fixtureRotate || !start) return
+    e.stopPropagation()
+    if (start.moved) {
+      onFixtureChange?.(fixture.id, { rotation: snapRotation(fixtureRotate.rotation) })
+    }
+    rotateStart.current = null
+    setFixtureRotate(null)
+  }
+
+  const selectedFixture = selectedFixtureId
+    ? fixtures.find((f) => f.id === selectedFixtureId)
+    : undefined
 
   const resetView = () => setTransform({ scale: 1, tx: 0, ty: 0 })
   const zoomBy = (factor: number) =>
@@ -382,7 +520,7 @@ export function FloorPlanEditor({
 
   const unit = Math.min(W, H)
   const wallWidth = unit * 0.018
-  const showUnderlay = Boolean(referencePhotoUrl && showReference && decorating)
+  const showUnderlay = Boolean(referencePhotoUrl && showReference)
 
   /** Floor texture tile, sized in canvas units. */
   const renderFloorPattern = () => {
@@ -441,11 +579,20 @@ export function FloorPlanEditor({
 
   /** Floor + walls with depth: dark outer wall stroke, accent inner stroke. */
   const renderRoomShell = () => {
+    const lawnX = viewX - W * 6
+    const lawnY = viewY - H * 6
+    const lawnW = viewW + W * 12
+    const lawnH = viewH + H * 12
+    const lawn = (
+      <>
+        <rect x={lawnX} y={lawnY} width={lawnW} height={lawnH} fill={`url(#${lawnPatternId})`} />
+        <rect x={lawnX} y={lawnY} width={lawnW} height={lawnH} fill={`url(#${lawnGlowId})`} />
+      </>
+    )
     if (polyPoints) {
       return (
         <>
-          <rect x={-W} y={-H} width={W * 3} height={H * 3} fill={`url(#${lawnPatternId})`} />
-          <rect x={-W} y={-H} width={W * 3} height={H * 3} fill={`url(#${lawnGlowId})`} />
+          {lawn}
           <g filter={`url(#${roomShadowId})`}>
             <polygon points={polySvg} fill={`url(#${floorPatternId})`} />
           </g>
@@ -488,8 +635,7 @@ export function FloorPlanEditor({
     }
     return (
       <>
-        <rect x={-W} y={-H} width={W * 3} height={H * 3} fill={`url(#${lawnPatternId})`} />
-        <rect x={-W} y={-H} width={W * 3} height={H * 3} fill={`url(#${lawnGlowId})`} />
+        {lawn}
         <g filter={`url(#${roomShadowId})`}>
           <rect x={0} y={0} width={W} height={H} fill={`url(#${floorPatternId})`} />
         </g>
@@ -542,6 +688,8 @@ export function FloorPlanEditor({
     const spec = fixtureSpec(fixture.kind)
     const liveDrag = fixtureDrag?.id === fixture.id ? fixtureDrag : null
     const liveResize = fixtureResize?.id === fixture.id ? fixtureResize : null
+    const liveRotate = fixtureRotate?.id === fixture.id ? fixtureRotate.rotation : null
+    const rotation = liveRotate ?? fixture.rotation
     const cx = (liveDrag?.x ?? fixture.x) * W
     const cy = (liveDrag?.y ?? fixture.y) * H
     const fw = (liveResize?.w ?? fixture.w) * W
@@ -553,7 +701,7 @@ export function FloorPlanEditor({
     return (
       <g key={fixture.id} transform={`translate(${cx}, ${cy})`}>
         <g
-          transform={`rotate(${fixture.rotation})`}
+          transform={`rotate(${rotation})`}
           style={{
             cursor: decorating ? 'move' : 'default',
             pointerEvents: decorating ? 'auto' : 'none',
@@ -576,7 +724,7 @@ export function FloorPlanEditor({
             filter={`url(#${shadowId})`}
           />
           {/* Counter-rotate so the emoji/cutout stays upright. */}
-          <g transform={`rotate(${-fixture.rotation})`}>
+          <g transform={`rotate(${-rotation})`}>
             {fixtureIconUrls.has(fixture.id) ? (
               <image
                 href={fixtureIconUrls.get(fixture.id)}
@@ -604,7 +752,42 @@ export function FloorPlanEditor({
         </g>
 
         {selected && (
-          <g transform={`rotate(${fixture.rotation})`}>
+          <g transform={`rotate(${rotation})`}>
+            {/* Rotation handle — drag to spin; snaps to 15° on release. */}
+            <circle
+              cx={0}
+              cy={-fh / 2 - handleR * 1.35}
+              r={handleR * 0.9}
+              fill="#4f46e5"
+              stroke="#ffffff"
+              strokeWidth={3.5}
+              style={{ cursor: 'grab' }}
+              onPointerDown={(e) => onRotatePointerDown(e, fixture)}
+              onPointerMove={(e) => onRotatePointerMove(e, fixture)}
+              onPointerUp={(e) => onRotatePointerUp(e, fixture)}
+            />
+            <text
+              x={0}
+              y={-fh / 2 - handleR * 1.35}
+              textAnchor="middle"
+              dominantBaseline="central"
+              fontSize={handleR * 0.95}
+              fill="#ffffff"
+              style={{ pointerEvents: 'none', userSelect: 'none' }}
+            >
+              ↻
+            </text>
+            {/* Dashed guide from center to rotation handle. */}
+            <line
+              x1={0}
+              y1={-fh / 2}
+              x2={0}
+              y2={-fh / 2 - handleR * 0.55}
+              stroke="#4f46e5"
+              strokeWidth={2.5}
+              strokeDasharray="6 5"
+              style={{ pointerEvents: 'none' }}
+            />
             <circle
               cx={fw / 2}
               cy={fh / 2}
@@ -626,19 +809,38 @@ export function FloorPlanEditor({
             />
           </g>
         )}
+        {selected && (
+          <text
+            y={fh / 2 + handleR * 1.6}
+            textAnchor="middle"
+            fontSize={handleR * 0.72}
+            fontWeight={700}
+            fill="#4f46e5"
+            stroke="#ffffff"
+            strokeWidth={handleR * 0.18}
+            paintOrder="stroke"
+            style={{ pointerEvents: 'none', userSelect: 'none' }}
+          >
+            {Math.round(rotation)}°
+          </text>
+        )}
       </g>
     )
   }
 
   const renderMarker = (box: Box) => {
     const live = dragging?.id === box.id ? dragging : null
+    const liveResize = boxResize?.id === box.id ? boxResize : null
+    const fp = containerFootprint(box)
     const nx = (live?.x ?? box.x!) * W
     const ny = (live?.y ?? box.y!) * H
-    const r = unit * 0.05
-    const half = r * 1.1
+    const fw = (liveResize?.w ?? fp.w) * W
+    const fh = (liveResize?.h ?? fp.h) * H
     const highlighted = box.id === highlightBoxId
+    const selected = box.id === selectedBoxId
     const label =
       box.label.length > 12 ? `${box.label.slice(0, 11)}…` : box.label
+    const handleR = clamp(unit * 0.028, 14, 40)
     // Coin-store marker cosmetics restyle the tile ring.
     const ringStroke =
       markerStyle === 'marker-gold'
@@ -647,7 +849,9 @@ export function FloorPlanEditor({
           ? '#22d3ee'
           : markerStyle === 'marker-holo'
             ? `url(#fp-holo-${room.id})`
-            : '#ffffff'
+            : selected
+              ? '#4f46e5'
+              : '#ffffff'
     const ringFilter =
       markerStyle === 'marker-neon'
         ? `url(#fp-neon-${room.id})`
@@ -663,10 +867,22 @@ export function FloorPlanEditor({
         onPointerUp={(e) => onMarkerPointerUp(e, box)}
       >
         {highlighted && (
-          <circle r={r} fill="none" stroke={box.color} strokeWidth={r * 0.3}>
+          <ellipse
+            rx={fw * 0.55}
+            ry={fh * 0.55}
+            fill="none"
+            stroke={box.color}
+            strokeWidth={Math.min(fw, fh) * 0.08}
+          >
             <animate
-              attributeName="r"
-              values={`${r};${r * 2.6}`}
+              attributeName="rx"
+              values={`${fw * 0.55};${fw * 0.95}`}
+              dur="1.4s"
+              repeatCount="indefinite"
+            />
+            <animate
+              attributeName="ry"
+              values={`${fh * 0.55};${fh * 0.95}`}
               dur="1.4s"
               repeatCount="indefinite"
             />
@@ -676,26 +892,31 @@ export function FloorPlanEditor({
               dur="1.4s"
               repeatCount="indefinite"
             />
-          </circle>
+          </ellipse>
         )}
         <rect
-          x={-half}
-          y={-half}
-          width={half * 2}
-          height={half * 2}
-          rx={half * 0.34}
+          x={-fw / 2}
+          y={-fh / 2}
+          width={fw}
+          height={fh}
+          rx={Math.min(fw, fh) * 0.18}
           fill={box.color}
           stroke={ringStroke}
-          strokeWidth={highlighted ? r * 0.22 : r * (markerStyle === 'marker-classic' ? 0.14 : 0.18)}
+          strokeWidth={
+            highlighted || selected
+              ? Math.min(fw, fh) * 0.08
+              : Math.min(fw, fh) * (markerStyle === 'marker-classic' ? 0.05 : 0.06)
+          }
+          strokeDasharray={selected ? '14 8' : undefined}
           filter={ringFilter}
         />
         {modelIconUrls.has(box.id) ? (
           <image
             href={modelIconUrls.get(box.id)}
-            x={-half * 0.86}
-            y={-half * 0.86}
-            width={half * 1.72}
-            height={half * 1.72}
+            x={-Math.min(fw, fh) * 0.43}
+            y={-Math.min(fw, fh) * 0.43}
+            width={Math.min(fw, fh) * 0.86}
+            height={Math.min(fw, fh) * 0.86}
             preserveAspectRatio="xMidYMid meet"
             style={{ pointerEvents: 'none' }}
           />
@@ -703,25 +924,48 @@ export function FloorPlanEditor({
           <text
             textAnchor="middle"
             dominantBaseline="central"
-            fontSize={r * 1.18}
-            style={{ userSelect: 'none' }}
+            fontSize={Math.min(fw, fh) * 0.52}
+            style={{ userSelect: 'none', pointerEvents: 'none' }}
           >
             {containerEmoji(box.containerType)}
           </text>
         )}
         <text
-          y={half + r * 0.62}
+          y={fh / 2 + Math.min(fw, fh) * 0.28}
           textAnchor="middle"
-          fontSize={r * 0.56}
+          fontSize={Math.min(fw, fh) * 0.22}
           fontWeight={700}
           fill="#334155"
           stroke="#ffffff"
-          strokeWidth={r * 0.16}
+          strokeWidth={Math.min(fw, fh) * 0.06}
           paintOrder="stroke"
           style={{ userSelect: 'none', pointerEvents: 'none' }}
         >
           {label}
         </text>
+        {selected && (
+          <>
+            <circle
+              cx={fw / 2}
+              cy={fh / 2}
+              r={handleR}
+              fill="#ffffff"
+              stroke="#4f46e5"
+              strokeWidth={3.5}
+              style={{ cursor: 'nwse-resize' }}
+              onPointerDown={(e) => onBoxResizePointerDown(e, box)}
+              onPointerMove={(e) => onBoxResizePointerMove(e, box)}
+              onPointerUp={(e) => onBoxResizePointerUp(e, box)}
+            />
+            <path
+              d={`M ${fw / 2 - handleR * 0.4} ${fh / 2 + handleR * 0.4} L ${fw / 2 + handleR * 0.4} ${fh / 2 - handleR * 0.4}`}
+              stroke="#4f46e5"
+              strokeWidth={3}
+              strokeLinecap="round"
+              style={{ pointerEvents: 'none' }}
+            />
+          </>
+        )}
       </g>
     )
   }
@@ -750,7 +994,7 @@ export function FloorPlanEditor({
         >
           <svg
             ref={svgRef}
-            viewBox={`0 0 ${W} ${H}`}
+            viewBox={`${viewX} ${viewY} ${viewW} ${viewH}`}
             className="h-full w-full"
             preserveAspectRatio="none"
           >
@@ -763,27 +1007,21 @@ export function FloorPlanEditor({
                 height={unit / 7}
                 patternUnits="userSpaceOnUse"
               >
-                <rect width={unit / 7} height={unit / 7} fill="#85ca6b" />
+                <rect width={unit / 7} height={unit / 7} fill="#0f172a" />
                 <path
-                  d={`M ${unit / 28} ${unit / 9} q ${unit / 90} -${unit / 26} 0 -${unit / 20}`}
-                  stroke="#6db657"
-                  strokeWidth={unit * 0.004}
+                  d={`M ${unit / 28} ${unit / 9} l ${unit / 60} ${unit / 40}`}
+                  stroke="#22d3ee"
+                  strokeWidth={unit * 0.003}
                   fill="none"
                   strokeLinecap="round"
+                  opacity="0.45"
                 />
-                <path
-                  d={`M ${unit / 9.5} ${unit / 14} q ${unit / 90} -${unit / 30} 0 -${unit / 22}`}
-                  stroke="#74bf5e"
-                  strokeWidth={unit * 0.004}
-                  fill="none"
-                  strokeLinecap="round"
-                />
-                <circle cx={unit / 8.4} cy={unit / 7.6} r={unit * 0.0035} fill="#a3dd8b" />
+                <circle cx={unit / 8.4} cy={unit / 7.6} r={unit * 0.003} fill="#6366f1" opacity="0.55" />
               </pattern>
               <radialGradient id={lawnGlowId} cx="50%" cy="46%" r="75%">
-                <stop offset="0%" stopColor="#ffffff" stopOpacity="0.22" />
+                <stop offset="0%" stopColor="#6366f1" stopOpacity="0.12" />
                 <stop offset="55%" stopColor="#ffffff" stopOpacity="0" />
-                <stop offset="100%" stopColor="#14532d" stopOpacity="0.28" />
+                <stop offset="100%" stopColor="#020617" stopOpacity="0.32" />
               </radialGradient>
               {polyPoints && (
                 <clipPath id={clipId}>
@@ -918,6 +1156,38 @@ export function FloorPlanEditor({
             </g>
           </svg>
         </div>
+
+        {/* Quick rotate while a fixture is selected (build mode). */}
+        {decorating && selectedFixture && (
+          <div className="pointer-events-none absolute inset-x-0 top-3 flex justify-center px-3">
+            <div className="pointer-events-auto flex items-center gap-1 rounded-full bg-slate-900/90 py-1 pl-2 pr-1 text-xs font-bold text-white shadow-lg backdrop-blur">
+              <span className="max-w-[38vw] truncate pl-1 text-[11px] font-semibold text-white/80">
+                {selectedFixture.name}
+              </span>
+              <button
+                type="button"
+                className="rounded-full bg-white/15 px-2.5 py-1 active:bg-white/25"
+                onClick={() => rotateFixtureBy(selectedFixture, -90)}
+              >
+                ↺ 90°
+              </button>
+              <button
+                type="button"
+                className="rounded-full bg-white/15 px-2.5 py-1 active:bg-white/25"
+                onClick={() => rotateFixtureBy(selectedFixture, 90)}
+              >
+                ↻ 90°
+              </button>
+              <button
+                type="button"
+                className="rounded-full px-2 py-1 text-white/60 active:text-white"
+                onClick={() => onFixtureSelect?.(null)}
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Zoom controls */}
         <div className="absolute bottom-3 right-3 flex flex-col gap-1.5">

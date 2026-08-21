@@ -20,6 +20,8 @@ import {
 import { useItemMeshTasks } from '@/features/scan3d/useItemMesh'
 import { STATUS_BADGE } from './provenance'
 import type { Item } from '@/types'
+import { useCapacity } from '@/features/pro/useCapacity'
+import { CapacityLimitSheet } from '@/features/pro/CapacityLimitSheet'
 
 /**
  * The Items tab: every item you own in one flat, searchable grid — no
@@ -28,9 +30,11 @@ import type { Item } from '@/types'
  */
 export function ItemsListPage() {
   const navigate = useNavigate()
+  const { atLimit } = useCapacity()
   const inputRef = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState('')
   const [pickerOpen, setPickerOpen] = useState(false)
+  const [capacityOpen, setCapacityOpen] = useState(false)
 
   const items = useLiveQuery(() => db.items.toArray(), [])
   const containers = useLiveQuery(() => db.boxes.toArray(), [])
@@ -103,7 +107,10 @@ export function ItemsListPage() {
           <Button
             size="md"
             leftIcon={<PlusIcon width={18} height={18} />}
-            onClick={() => setPickerOpen(true)}
+            onClick={() => {
+              if (atLimit('items')) setCapacityOpen(true)
+              else setPickerOpen(true)
+            }}
           >
             Add
           </Button>
@@ -181,6 +188,11 @@ export function ItemsListPage() {
           )}
         </div>
       </Modal>
+      <CapacityLimitSheet
+        open={capacityOpen}
+        entity="items"
+        onClose={() => setCapacityOpen(false)}
+      />
     </>
   )
 }

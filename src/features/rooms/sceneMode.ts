@@ -1,22 +1,29 @@
-/**
- * Shared camera-mode preference for all 3D scenes (room walkthrough and the
- * world island). If you were walking, every scene you enter starts in walk
- * mode — going through a door or stepping outside never kicks you back to
- * orbit.
- */
+import type { WorldMode } from '@/features/world/worldTypes'
+
+/** @deprecated use WorldMode */
 export type SceneMode = 'orbit' | 'walk'
 
 const KEY = 'mae-scene-mode'
 
-export function getSavedSceneMode(): SceneMode {
+const VALID: WorldMode[] = ['orbit', 'walk', 'fly', 'god']
+
+export function getSavedSceneMode(): WorldMode {
   try {
-    return localStorage.getItem(KEY) === 'walk' ? 'walk' : 'orbit'
+    const v = localStorage.getItem(KEY)
+    if (v && VALID.includes(v as WorldMode)) return v as WorldMode
+    return v === 'walk' ? 'walk' : 'orbit'
   } catch {
     return 'orbit'
   }
 }
 
-export function saveSceneMode(mode: SceneMode): void {
+/** Room walk only supports orbit/walk — map fly/god to orbit. */
+export function getSavedWalkMode(): 'orbit' | 'walk' {
+  const m = getSavedSceneMode()
+  return m === 'walk' ? 'walk' : 'orbit'
+}
+
+export function saveSceneMode(mode: WorldMode): void {
   try {
     localStorage.setItem(KEY, mode)
   } catch {

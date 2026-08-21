@@ -1,4 +1,4 @@
-import { diamondBalance } from './wallet'
+import { effectiveDiamondBalance } from '@/features/account/walletCloud'
 
 /**
  * Mandatory confirmation before ANY diamond spend. Diamonds are bought with
@@ -16,7 +16,7 @@ export function confirmDiamondSpend(
   if (amount <= 0) return Promise.resolve(true)
 
   return new Promise((resolve) => {
-    const balance = diamondBalance()
+    const balance = effectiveDiamondBalance()
     const after = balance - amount
 
     const root = document.createElement('div')

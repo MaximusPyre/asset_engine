@@ -20,6 +20,7 @@ dependencies {
     implementation project(':capacitor-share')
     implementation project(':capgo-capacitor-nfc')
     implementation project(':capgo-capacitor-printer')
+    implementation project(':capgo-capacitor-updater')
     implementation project(':pantrist-capacitor-plugin-ml-kit-text-recognition')
     implementation project(':capacitor-plugin-cdv-purchase')
 

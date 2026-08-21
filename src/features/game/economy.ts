@@ -72,6 +72,17 @@ export function receiptImportDiamondCost(pro: boolean = isProActive()): number {
 }
 
 /**
+ * AI Identify: one product photo → name, notes, and optional resale value.
+ * Vision call on gpt-4o-mini costs us ~$0.001; 1 💎 (free for Pro) mirrors receipt import.
+ */
+export const IDENTIFY_ITEM_COST_BASE = 1
+export const IDENTIFY_ITEM_COST_PRO = 0
+
+export function identifyItemDiamondCost(pro: boolean = isProActive()): number {
+  return pro ? IDENTIFY_ITEM_COST_PRO : IDENTIFY_ITEM_COST_BASE
+}
+
+/**
  * Decor Packs: unique AI-generated cosmetic models (Meshy text-to-3D).
  *
  * REAL unit economics (verified on the Meshy dashboard, Jun 2026):

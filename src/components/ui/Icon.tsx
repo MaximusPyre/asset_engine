@@ -51,6 +51,15 @@ export const BoxIcon = (p: IconProps) => (
   </svg>
 )
 
+export const FilesIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
+    <path d="M14 2v6h6" />
+    <path d="M10 13h4" />
+    <path d="M10 17h6" />
+  </svg>
+)
+
 export const ScanIcon = (p: IconProps) => (
   <svg {...base(p)}>
     <path d="M3 7V5a2 2 0 0 1 2-2h2" />

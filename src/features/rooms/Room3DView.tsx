@@ -3,6 +3,8 @@ import type { Box, Fixture, Point, Room } from '@/types'
 import { fixtureSpec } from '@/features/mapping/fixtureCatalog'
 import { floorStyle, type FloorStyleId } from '@/features/mapping/floorStyles'
 import { containerEmoji } from '@/features/containers/containerTypes'
+import { containerFootprint, containerWorldSpan } from '@/features/containers/containerFootprint'
+import { ROOM_WALL_HEIGHT_RATIO } from '@/features/mapping/roomMapScale'
 
 /**
  * Pro 3D room map: an isometric extrusion of the floor plan. Walls rise from
@@ -31,6 +33,10 @@ const KIND_HEIGHT: Record<string, number> = {
   safe: 0.34, pallet: 0.08, car: 0.6, rug: 0.015, carpet: 0.012,
   plant: 0.45, lamp: 0.65, arcade: 0.78, aquarium: 0.5, piano: 0.45,
   fountain: 0.4, statue: 0.7, discoball: 0.1,
+  printer3d: 0.42, printer2d: 0.38, tablesaw: 0.38, lathe: 0.42, cncmill: 0.45,
+  welder: 0.36, compressor: 0.5, bandsaw: 0.42, drillpress: 0.48, soldering: 0.32,
+  lasercutter: 0.4, grinder: 0.34, planer: 0.38, router: 0.36,
+  filingcabinet: 0.88, filedrawer: 0.34, folder: 0.28,
 }
 
 function shade(hex: string, amount: number): string {
@@ -46,7 +52,7 @@ function shade(hex: string, amount: number): string {
 export function Room3DView({ room, fixtures, boxes, onMarkerTap }: Room3DViewProps) {
   const W = room.mapWidth
   const H = room.mapHeight
-  const wallH = Math.max(W, H) * 0.22
+  const wallH = Math.max(W, H) * ROOM_WALL_HEIGHT_RATIO
   const floor = floorStyle(room.floorStyle as FloorStyleId | undefined)
 
   // 3D-scan cutouts (Pro): containers render their real model as a billboard.
@@ -230,12 +236,15 @@ export function Room3DView({ room, fixtures, boxes, onMarkerTap }: Room3DViewPro
 
     for (const b of boxes) {
       if (b.x == null || b.y == null) continue
-      const size = Math.max(W, H) * 0.055
+      const fp = containerFootprint(b)
+      const sizeW = fp.w * W
+      const sizeD = fp.h * H
+      const size = containerWorldSpan(b, W, H, Math.max(W, H))
       pushBox(
         b.x * W,
         b.y * H,
-        size,
-        size,
+        sizeW,
+        sizeD,
         0,
         size * 0.9,
         b.color || '#6366f1',

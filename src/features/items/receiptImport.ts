@@ -2,7 +2,7 @@ import { CapacitorHttp } from '@capacitor/core'
 import { isNativePlatform } from '@/lib/platform'
 import { MANTICORE_3D_ENDPOINT, MANTICORE_3D_APP_KEY } from '@/features/scan3d/mesh3d'
 import { receiptImportDiamondCost } from '@/features/game/economy'
-import { addDiamonds, diamondBalance, spendDiamonds } from '@/features/game/wallet'
+import { effectiveDiamondBalance, grantDiamondsSecure, spendDiamondsSecure } from '@/features/account/walletCloud'
 import { confirmDiamondSpend } from '@/features/game/diamondConfirm'
 import type { ReceiptScan } from './receiptOcr'
 
@@ -83,15 +83,17 @@ export async function parseReceiptWithAI(scan: ReceiptScan): Promise<ParsedRecei
 
   const cost = receiptImportDiamondCost()
   if (cost > 0) {
-    if (diamondBalance() < cost) {
+    if (effectiveDiamondBalance() < cost) {
       throw new ReceiptImportError(
-        `Receipt import costs ${cost} 💎 and you have ${diamondBalance()} 💎 — grab a pack in the Coin Store (or go Pro: free imports).`,
+        `Receipt import costs ${cost} 💎 and you have ${effectiveDiamondBalance()} 💎 — grab a pack in the Coin Store (or go Pro: free imports).`,
       )
     }
     if (!(await confirmDiamondSpend(cost, 'AI-read this receipt into items'))) {
       throw new ReceiptImportError('Cancelled — no diamonds were spent.')
     }
-    spendDiamonds(cost)
+    if (!(await spendDiamondsSecure(cost))) {
+      throw new ReceiptImportError('Could not charge diamonds.')
+    }
   }
 
   let data: Record<string, unknown>
@@ -106,7 +108,9 @@ export async function parseReceiptWithAI(scan: ReceiptScan): Promise<ParsedRecei
     }
     data = res.data
   } catch (err) {
-    if (cost > 0) addDiamonds(cost) // network/server failure — full refund
+    if (cost > 0) {
+      void grantDiamondsSecure(cost, 'receipt_refund', `receipt-refund:${Date.now()}`)
+    }
     throw err instanceof ReceiptImportError
       ? err
       : new ReceiptImportError('Receipt parse failed — check your connection.')
@@ -114,7 +118,9 @@ export async function parseReceiptWithAI(scan: ReceiptScan): Promise<ParsedRecei
 
   const items = sanitizeItems(data.items)
   if (items.length === 0) {
-    if (cost > 0) addDiamonds(cost) // nothing extracted — don't charge
+    if (cost > 0) {
+      void grantDiamondsSecure(cost, 'receipt_refund', `receipt-empty:${Date.now()}`)
+    }
     throw new ReceiptImportError(
       "The AI couldn't find line items on that receipt. You can still attach it to an item manually.",
     )

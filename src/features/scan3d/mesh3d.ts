@@ -1,6 +1,6 @@
 import { CapacitorHttp } from '@capacitor/core'
 import { isNativePlatform } from '@/lib/platform'
-import { diamondBalance, spendDiamonds } from '@/features/game/wallet'
+import { effectiveDiamondBalance, spendDiamondsSecure } from '@/features/account/walletCloud'
 import { confirmDiamondSpend } from '@/features/game/diamondConfirm'
 import {
   MESH3D_COST_BASE,
@@ -504,9 +504,9 @@ export async function createMesh3DTask(frames: Blob[]): Promise<string> {
   if (provider === 'manticore') {
     const engine = getCloudEngine()
     const cost = mesh3dDiamondCost(undefined, engine)
-    if (diamondBalance() < cost) {
+    if (effectiveDiamondBalance() < cost) {
       throw new Mesh3DError(
-        `You need ${cost} 💎 for a cloud build — grab a pack in the Coin Store, win some on the Lucky Spin, or go Pro for the discount + monthly drop.`,
+        `You need ${cost} 💎 for a cloud build — grab a pack in the Coin Store or go Pro for the discount + monthly drop.`,
       )
     }
     if (
@@ -518,7 +518,9 @@ export async function createMesh3DTask(frames: Blob[]): Promise<string> {
       throw new Mesh3DError('Cancelled — no diamonds were spent.')
     }
     const id = await manticoreCreate(frames)
-    spendDiamonds(cost)
+    if (!(await spendDiamondsSecure(cost))) {
+      throw new Mesh3DError('Could not charge diamonds — check your balance.')
+    }
     return `mae:${id}`
   }
 

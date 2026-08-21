@@ -1,7 +1,7 @@
 {
   "name": "manticore-asset-engine",
   "private": true,
-  "version": "3.0.5",
+  "version": "3.2.3",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,7 +9,8 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "android:install": "npm run build && bash scripts/android-install.sh"
+    "android:install": "npm run build && bash scripts/android-install.sh",
+    "ota:publish": "bash scripts/ota-publish.sh"
   },
   "dependencies": {
     "@capacitor-community/admob": "^8.0.0",
@@ -25,6 +26,7 @@
     "@capacitor/share": "^8.0.1",
     "@capgo/capacitor-nfc": "^8.0.28",
     "@capgo/capacitor-printer": "^8.0.14",
+    "@capgo/capacitor-updater": "^8.51.14",
     "@google/model-viewer": "^4.3.1",
     "@imgly/background-removal": "^1.7.0",
     "@pantrist/capacitor-plugin-ml-kit-text-recognition": "^8.0.0",
@@ -32,6 +34,7 @@
     "dexie": "^4.4.3",
     "dexie-react-hooks": "^4.4.0",
     "fflate": "^0.8.3",
+    "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1",
     "qrcode": "^1.5.4",
     "react": "^19.2.6",

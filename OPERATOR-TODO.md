@@ -75,6 +75,81 @@ export const TOURS_ENDPOINT = 'https://manticore-tours.<acct>.workers.dev'
 export const TOURS_APP_KEY = '<that APP_SECRET>'
 ```
 
+## 2b. Cloudflare — Print Station (PC label printing)
+
+Pro users get a 6-char code on the phone; open the worker URL on a PC and print
+to a wired thermal printer (no DroidPrint).
+
+```bash
+cd server/manticore-print-station
+npm install              # local wrangler — avoids npx ENOTEMPTY errors
+npm run kv:create        # first time only; if "already exists":
+                         #   npx wrangler kv namespace list  → paste PACKS id into wrangler.toml
+npx wrangler secret put APP_SECRET
+npm run deploy
+```
+
+Paste into `src/features/printStation/cloud.ts`:
+
+```ts
+export const PRINT_STATION_ENDPOINT = 'https://manticore-print-station.<acct>.workers.dev'
+export const PRINT_STATION_APP_KEY = '<that APP_SECRET>'
+```
+
+Then rebuild/install the app. PC print URL: `https://…workers.dev/?code=XXXXXX`
+
+## 2c. Cloudflare — Manticore Accounts (Google sign-in + sync)
+
+PC companion and cross-device sync. Users sign in with Google; inventory zip + 💎
+balance live on your worker (D1 + R2). **New accounts start with 0 diamonds** —
+no free ad grants.
+
+### Google Cloud Console
+
+1. [console.cloud.google.com](https://console.cloud.google.com) → **APIs & Services → OAuth consent screen**
+   - User type: **External** (or Internal if Workspace-only)
+   - Fill app name, support email, developer contact
+   - Scopes: only `openid`, `email`, `profile` (non-sensitive)
+   - If status is **Testing**, add your Gmail under **Test users**
+2. **Credentials** → **OAuth 2.0 Client ID** → type **Web application**
+3. **Authorized redirect URIs** (required for Android sign-in):
+   - `https://manticore-accounts.manticoreassetengine.workers.dev/api/auth/google/callback`
+4. Optional **Authorized JavaScript origins** (PC in-app button only):
+   - `http://localhost:5173`
+   - `https://YOUR_PC_DOMAIN`
+5. Copy **Client ID** and **Client secret** (`….apps.googleusercontent.com`)
+
+### Deploy the accounts worker
+
+```bash
+cd server/manticore-accounts
+npx wrangler d1 create manticore-accounts
+# paste database_id into wrangler.toml
+npx wrangler d1 execute manticore-accounts --remote --file=schema.sql
+npx wrangler r2 bucket create manticore-account-sync
+npx wrangler secret put SESSION_SECRET    # long random string
+npx wrangler secret put GOOGLE_CLIENT_ID  # Web client id from Console
+npx wrangler secret put GOOGLE_CLIENT_SECRET  # Web client secret from Console
+# also set GOOGLE_CLIENT_ID in wrangler.toml [vars] for the sign-in page
+npx wrangler deploy
+```
+
+### Paste into the app
+
+Create `.env.local` (gitignored) or rely on the live defaults in `src/features/account/config.ts`:
+
+```bash
+VITE_GOOGLE_CLIENT_ID=151443637859-epjfcn09ivoqosskeseq0g8rijs9ihso.apps.googleusercontent.com
+VITE_ACCOUNTS_ENDPOINT=https://manticore-accounts.manticoreassetengine.workers.dev
+```
+
+Or edit `src/features/account/config.ts` defaults directly for production builds.
+
+Rebuild Android after changing env vars. Users open **Settings → Cloud backup (Google)**
+on phone or PC. On Android, tap **Sign in with Google** — it opens Chrome with the
+account picker, then returns to the app. On PC/web, use the embedded Google button.
+Tap **Sync now** after sign-in — same vault everywhere.
+
 ## 3. Release signing (required before Play upload)
 
 The release build currently falls back to debug signing because

@@ -9,8 +9,8 @@ import { PageLoader } from '@/components/ui/Spinner'
 import { cn } from '@/lib/cn'
 import { captureItemPhoto } from '@/lib/photo'
 import { useObjectUrl } from '@/lib/useObjectUrl'
-import { usePro } from '@/features/pro/ProContext'
 import { useCapacity } from '@/features/pro/useCapacity'
+import { CapacityLimitSheet } from '@/features/pro/CapacityLimitSheet'
 import { CONTAINER_TYPES, containerEmoji, defaultMobileFor } from './containerTypes'
 import { LocationPicker } from './LocationPicker'
 import type { ContainerType, LocationRef, LocationType, TagMaterial } from '@/types'
@@ -20,18 +20,19 @@ export function ContainerFormPage() {
   const { containerId } = useParams()
   const [searchParams] = useSearchParams()
   const isEdit = Boolean(containerId)
-  const { openPaywall } = usePro()
   const { atLimit } = useCapacity()
   // When arriving from the tag claim flow, bind the tag to the new container.
   const pendingTagCode = !containerId ? searchParams.get('tag') : null
   const pendingTagMaterial = (searchParams.get('material') as TagMaterial | null) ?? undefined
+  const presetType = (searchParams.get('type') as ContainerType | null) ?? 'BOX'
 
   const [loading, setLoading] = useState(isEdit)
+  const [capacityOpen, setCapacityOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [label, setLabel] = useState('')
   const [description, setDescription] = useState('')
-  const [containerType, setContainerType] = useState<ContainerType>('BOX')
-  const [isMobile, setIsMobile] = useState(false)
+  const [containerType, setContainerType] = useState<ContainerType>(presetType)
+  const [isMobile, setIsMobile] = useState(defaultMobileFor(presetType))
   const [location, setLocation] = useState<LocationRef | null>(() => {
     const roomId = searchParams.get('roomId')
     if (roomId) return { type: 'room', id: roomId }
@@ -98,7 +99,7 @@ export function ContainerFormPage() {
       return
     }
     if (!containerId && atLimit('containers')) {
-      openPaywall('capacity')
+      setCapacityOpen(true)
       return
     }
     setSaving(true)
@@ -309,6 +310,11 @@ export function ContainerFormPage() {
           {saving ? 'Saving...' : isEdit ? 'Save changes' : 'Create container'}
         </Button>
       </div>
+      <CapacityLimitSheet
+        open={capacityOpen}
+        entity="containers"
+        onClose={() => setCapacityOpen(false)}
+      />
     </>
   )
 }

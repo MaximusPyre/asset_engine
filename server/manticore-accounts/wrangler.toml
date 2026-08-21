@@ -1,0 +1,24 @@
+name = "manticore-accounts"
+main = "worker.js"
+compatibility_date = "2026-06-01"
+
+# First-time setup:
+#   npx wrangler d1 create manticore-accounts
+#   paste database_id below, then:
+#   npx wrangler d1 execute manticore-accounts --remote --file=schema.sql
+#   npx wrangler r2 bucket create manticore-account-sync
+#   npx wrangler secret put GOOGLE_CLIENT_ID
+#   npx wrangler secret put SESSION_SECRET   # long random string
+
+[[d1_databases]]
+binding = "DB"
+database_name = "manticore-accounts"
+database_id = "0ba681f5-20c9-47cc-a403-8988e6a87bef"
+
+[[r2_buckets]]
+binding = "SYNC"
+bucket_name = "manticore-account-sync"
+
+[vars]
+# Public OAuth client id (same as VITE_GOOGLE_CLIENT_ID in the app).
+GOOGLE_CLIENT_ID = "151443637859-epjfcn09ivoqosskeseq0g8rijs9ihso.apps.googleusercontent.com"

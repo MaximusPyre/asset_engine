@@ -1,6 +1,7 @@
 import { db } from '@/db/database'
 import { uuid } from '@/lib/ids'
 import { now } from '@/lib/format'
+import { withEvent } from '@/features/items/provenance'
 import type { CreateItemInput, Id, Item } from '@/types'
 
 export const itemsRepo = {
@@ -47,5 +48,27 @@ export const itemsRepo = {
         await db.items.update(id, { boxId: targetBoxId, updatedAt: timestamp })
       }
     })
+  },
+
+  /** Eat one serving of food — decrements quantity and logs provenance. */
+  async consumeServing(id: Id, note?: string): Promise<Item | null> {
+    const item = await db.items.get(id)
+    if (!item || item.itemKind !== 'food') return null
+    const left = item.quantity ?? 0
+    if (left <= 0) return null
+
+    const nextQty = left - 1
+    const history = withEvent(item.history, 'consumed', note ?? 'Ate 1 serving')
+    const patch: Partial<Item> = {
+      quantity: nextQty,
+      history,
+      updatedAt: now(),
+    }
+    if (nextQty === 0) {
+      patch.status = 'consumed'
+      patch.history = withEvent(history, 'consumed', 'All servings consumed')
+    }
+    await db.items.update(id, patch)
+    return { ...item, ...patch }
   },
 }

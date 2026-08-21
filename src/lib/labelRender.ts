@@ -3,6 +3,20 @@ import { registerPlugin } from '@capacitor/core'
 import { Printer } from '@capgo/capacitor-printer'
 import { encodeBoxPayload } from './qr'
 import { isNativePlatform } from './platform'
+import { getPlatform } from './platform'
+
+/** Native label print with explicit thermal paper dimensions (Android). */
+interface ManticoreLabelPrintPlugin {
+  print(opts: {
+    data: string
+    widthMm: number
+    heightMm: number
+    cupsMediaId?: string
+    ippMediaKeyword?: string
+    name?: string
+  }): Promise<void>
+}
+const ManticoreLabelPrint = registerPlugin<ManticoreLabelPrintPlugin>('ManticoreLabelPrint')
 
 /** Native "Save as…" via Android's Storage Access Framework. */
 interface ManticoreFilesPlugin {
@@ -18,6 +32,8 @@ export interface LabelContent {
   code: string
   label: string
   roomName?: string
+  /** Override QR payload (e.g. `mae:anchor:…`). Defaults to box code. */
+  qrPayload?: string
   showLabel: boolean
   showCode: boolean
   showRoom: boolean
@@ -59,7 +75,7 @@ export async function renderLabelCanvas(
   const contentW = W - pad * 2
   const contentH = H - pad * 2
 
-  const qrUrl = await QRCode.toDataURL(encodeBoxPayload(opts.code), {
+  const qrUrl = await QRCode.toDataURL(opts.qrPayload ?? encodeBoxPayload(opts.code), {
     errorCorrectionLevel: 'M',
     margin: 1,
     scale: 10,
@@ -270,50 +286,179 @@ export async function printLabel(
   widthMm: number,
   heightMm: number,
   name: string,
+  cupsMediaId?: string,
+  ippMediaKeyword?: string,
 ): Promise<void> {
+  const dataUrl = canvas.toDataURL('image/png')
+
   if (isNativePlatform()) {
-    // Print as an image: androidx PrintHelper auto-selects page orientation
-    // from the bitmap's aspect ratio, so wide labels print landscape and tall
-    // labels print portrait (the PDF path defaults to portrait regardless).
-    const data = canvas.toDataURL('image/png').split(',')[1]
-    await Printer.printBase64({
+    const data = dataUrl.split(',')[1]
+    if (getPlatform() === 'android') {
+      // CUPS/DroidPrint: PDF at exact size + PPD media id (e.g. w162h90).
+      await ManticoreLabelPrint.print({
+        data,
+        widthMm,
+        heightMm,
+        cupsMediaId,
+        ippMediaKeyword,
+        name: `${name} label`,
+      })
+      return
+    }
+    // iOS: HTML print with exact @page dimensions.
+    await Printer.printHtml({
       name: `${name} label`,
-      data,
-      mimeType: 'image/png',
+      html: labelPrintHtml(dataUrl, widthMm, heightMm),
     })
     return
   }
-  printViaIframe(canvas.toDataURL('image/png'), widthMm, heightMm)
+  printLabelImages([dataUrl], widthMm, heightMm)
 }
 
-function printViaIframe(dataUrl: string, widthMm: number, heightMm: number): void {
-  const iframe = document.createElement('iframe')
-  iframe.setAttribute('aria-hidden', 'true')
-  iframe.style.cssText =
-    'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;'
-  document.body.appendChild(iframe)
-  const doc = iframe.contentWindow!.document
-  doc.open()
-  doc.write(
-    `<!DOCTYPE html><html><head><meta charset="utf-8"><style>` +
-      `@page{size:${widthMm}mm ${heightMm}mm;margin:0;}` +
-      `html,body{margin:0;padding:0;}` +
-      `img{width:${widthMm}mm;height:${heightMm}mm;display:block;image-rendering:pixelated;}` +
-      `</style></head><body><img src="${dataUrl}"></body></html>`,
+/** Print label images via sized HTML pages (inches). Avoids Chrome PDF-plugin rotation and blank prints. */
+function printLabelImages(imageDataUrls: string[], widthMm: number, heightMm: number): void {
+  openPrintDocument(buildLabelPrintHtml(imageDataUrls, widthMm, heightMm))
+}
+
+function mmToIn(mm: number): string {
+  return (mm / 25.4).toFixed(4)
+}
+
+function buildLabelPrintHtml(imageDataUrls: string[], widthMm: number, heightMm: number): string {
+  const wIn = mmToIn(widthMm)
+  const hIn = mmToIn(heightMm)
+  const pages = imageDataUrls
+    .map((src) => `<div class="label"><img src="${src}" alt=""></div>`)
+    .join('')
+  return (
+    `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Manticore labels</title><style>` +
+    `@page{size:${wIn}in ${hIn}in;margin:0;}` +
+    `*{box-sizing:border-box;margin:0;padding:0;}` +
+    `.label{width:${wIn}in;height:${hIn}in;overflow:hidden;break-after:page;page-break-after:always;}` +
+    `.label:last-child{break-after:auto;page-break-after:auto;}` +
+    `.label img{width:${wIn}in;height:${hIn}in;display:block;object-fit:fill;image-rendering:pixelated;}` +
+    `@media print{html,body{width:${wIn}in;height:${hIn}in;}}` +
+    `</style></head><body>${pages}</body></html>`
   )
-  doc.close()
-  const cleanup = () => setTimeout(() => iframe.remove(), 1500)
-  const run = () => {
-    try {
-      iframe.contentWindow!.focus()
-      iframe.contentWindow!.print()
-    } finally {
+}
+
+/** Open a print window and wait for images before calling print(). */
+function openPrintDocument(html: string): void {
+  const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }))
+  let cleaned = false
+  const cleanup = () => {
+    if (cleaned) return
+    cleaned = true
+    URL.revokeObjectURL(url)
+  }
+
+  const win = window.open(url, '_blank')
+  if (!win) {
+    cleanup()
+    throw new Error('Pop-up blocked — allow pop-ups for this site, or use Download PDF.')
+  }
+
+  const pollClosed = window.setInterval(() => {
+    if (win.closed) {
       cleanup()
+      window.clearInterval(pollClosed)
+    }
+  }, 500)
+  window.setTimeout(() => {
+    cleanup()
+    window.clearInterval(pollClosed)
+  }, 10 * 60 * 1000)
+
+  const imagesReady = () => {
+    try {
+      const imgs = [...win.document.images]
+      return imgs.length > 0 && imgs.every((i) => i.complete && i.naturalWidth > 0)
+    } catch {
+      return false
     }
   }
-  const img = doc.querySelector('img')
-  if (img && !img.complete) img.onload = run
-  else setTimeout(run, 150)
+
+  const runPrint = () => {
+    if (win.closed) return
+    if (!imagesReady()) {
+      window.setTimeout(runPrint, 100)
+      return
+    }
+    win.focus()
+    win.addEventListener(
+      'afterprint',
+      () => {
+        cleanup()
+        try {
+          win.close()
+        } catch {
+          // ignore
+        }
+      },
+      { once: true },
+    )
+    win.print()
+  }
+
+  win.addEventListener('load', () => window.setTimeout(runPrint, 150))
+}
+
+/** Print many labels in one dialog (web / PC print station). */
+export async function printLabelsBatch(
+  items: LabelContent[],
+  widthMm: number,
+  heightMm: number,
+): Promise<void> {
+  if (items.length === 0) return
+  const images: string[] = []
+  for (const item of items) {
+    const canvas = await renderLabelCanvas({ ...item, widthMm, heightMm, dpi: 300 })
+    images.push(canvas.toDataURL('image/png'))
+  }
+  printLabelImages(images, widthMm, heightMm)
+}
+
+/** Multi-label PDF download. */
+export async function labelsPdfBlob(
+  items: LabelContent[],
+  widthMm: number,
+  heightMm: number,
+): Promise<Blob> {
+  const { jsPDF } = await import('jspdf')
+  const orientation = widthMm >= heightMm ? 'landscape' : 'portrait'
+  let doc: InstanceType<typeof jsPDF> | null = null
+  for (const item of items) {
+    const canvas = await renderLabelCanvas({ ...item, widthMm, heightMm, dpi: 300 })
+    if (!doc) {
+      doc = new jsPDF({ orientation, unit: 'mm', format: [widthMm, heightMm] })
+    } else {
+      doc.addPage([widthMm, heightMm], orientation)
+    }
+    doc.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, widthMm, heightMm)
+  }
+  return doc!.output('blob')
+}
+
+/** Share an exact-size PDF — often works better than the system print UI with CUPS Link. */
+export async function shareLabelPdf(
+  canvas: HTMLCanvasElement,
+  widthMm: number,
+  heightMm: number,
+  filename: string,
+  title: string,
+): Promise<void> {
+  const blob = await labelPdfBlob(canvas, widthMm, heightMm)
+  await shareOrDownload(blob, filename, title)
+}
+
+function labelPrintHtml(dataUrl: string, widthMm: number, heightMm: number): string {
+  return (
+    `<!DOCTYPE html><html><head><meta charset="utf-8"><style>` +
+    `@page{size:${widthMm}mm ${heightMm}mm;margin:0;}` +
+    `html,body{margin:0;padding:0;width:${widthMm}mm;height:${heightMm}mm;}` +
+    `img{width:100%;height:100%;display:block;object-fit:fill;}` +
+    `</style></head><body><img src="${dataUrl}"></body></html>`
+  )
 }
 
 /**

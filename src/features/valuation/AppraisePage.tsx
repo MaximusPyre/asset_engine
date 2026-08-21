@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '@/db/database'
 import { TopBar } from '@/components/layout/TopBar'
@@ -7,6 +6,7 @@ import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { PageLoader } from '@/components/ui/Spinner'
 import { usePro } from '@/features/pro/ProContext'
+import { DiamondAdSheet } from '@/features/pro/CapacityLimitSheet'
 import { diamondBalance, useWallet } from '@/features/game/wallet'
 import {
   appraiseDiamondCost,
@@ -24,15 +24,15 @@ import {
   unpricedFixtures,
   unpricedItems,
 } from './aiAppraise'
+import { isSurfaceEnabled } from '@/features/product/surface'
 
 type AppraiseTab = 'items' | 'fixtures'
 
 /**
- * AI Appraiser (Pro): batch-values unpriced items and room fixtures (furniture,
- * appliances, vehicles) so the whole inventory becomes an AI-valued digital twin.
+ * AI Appraiser: batch-values unpriced items (and fixtures when world is on).
+ * Free users spend diamonds (earn via rewarded ads); Pro gets better rates.
  */
 export function AppraisePage() {
-  const navigate = useNavigate()
   const { isPro, openPaywall } = usePro()
   const wallet = useWallet()
   const valuation = useValuation()
@@ -43,11 +43,13 @@ export function AppraisePage() {
   const [progress, setProgress] = useState<[number, number] | null>(null)
   const [result, setResult] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [diamondOpen, setDiamondOpen] = useState(false)
 
   if (!items || !fixtures) return <PageLoader />
 
   const pendingItems = unpricedItems(items)
   const pendingFixtures = unpricedFixtures(fixtures)
+  const showFixtures = isSurfaceEnabled('world')
   const pending = tab === 'items' ? pendingItems : pendingFixtures
   const mode = appraiserMode()
   const cost =
@@ -57,7 +59,6 @@ export function AppraisePage() {
   const balance = diamondBalance(wallet)
 
   const run = async () => {
-    if (!isPro) return openPaywall('ai-value')
     setRunning(true)
     setError(null)
     setResult(null)
@@ -82,7 +83,9 @@ export function AppraisePage() {
         }.`,
       )
     } catch (err) {
-      setError(err instanceof AppraiseError ? err.message : 'Appraisal failed — try again.')
+      const msg = err instanceof AppraiseError ? err.message : 'Appraisal failed — try again.'
+      setError(msg)
+      if (msg.includes('💎')) setDiamondOpen(true)
     } finally {
       setRunning(false)
       setProgress(null)
@@ -102,74 +105,67 @@ export function AppraisePage() {
           </p>
           <p className="text-sm text-slate-500">
             {valuation?.pricedItems ?? 0} of {items.length} items priced ·{' '}
-            <strong>{pendingItems.length}</strong> items waiting ·{' '}
-            <strong>{pendingFixtures.length}</strong> fixtures waiting
+            <strong>{pendingItems.length}</strong> waiting
+            {showFixtures ? (
+              <>
+                {' '}
+                · <strong>{pendingFixtures.length}</strong> fixtures waiting
+              </>
+            ) : null}
           </p>
         </Card>
 
-        <div className="flex gap-2 rounded-2xl bg-slate-100 p-1">
-          {(
-            [
-              ['items', '🧺 Items', pendingItems.length],
-              ['fixtures', '🛋️ Furniture & vehicles', pendingFixtures.length],
-            ] as const
-          ).map(([id, label, count]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => {
-                setTab(id)
-                setResult(null)
-                setError(null)
-              }}
-              className={`flex-1 rounded-xl px-2 py-2.5 text-xs font-semibold transition-colors ${
-                tab === id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
-              }`}
-            >
-              {label}
-              {count > 0 && (
-                <span className="ml-1 rounded-full bg-violet-100 px-1.5 text-[10px] text-violet-700">
-                  {count}
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
+        {showFixtures && (
+          <div className="flex gap-2 rounded-2xl bg-slate-100 p-1">
+            {(
+              [
+                ['items', '🧺 Items', pendingItems.length],
+                ['fixtures', '🛋️ Furniture & vehicles', pendingFixtures.length],
+              ] as const
+            ).map(([id, label, count]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  setTab(id)
+                  setResult(null)
+                  setError(null)
+                }}
+                className={`flex-1 rounded-xl px-2 py-2.5 text-xs font-semibold transition-colors ${
+                  tab === id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
+                }`}
+              >
+                {label}
+                {count > 0 && (
+                  <span className="ml-1 rounded-full bg-violet-100 px-1.5 text-[10px] text-violet-700">
+                    {count}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+        )}
 
         <Card className="flex flex-col gap-3 p-4">
           {tab === 'fixtures' ? (
             <p className="text-sm leading-relaxed text-slate-600">
               Values <strong>furniture, appliances, vehicles, and structures</strong> placed on
-              your room maps — sofas, cars in the garage, washers, etc. Name fixtures clearly
-              on each room's Build mode palette for sharper estimates.
+              your room maps.
             </p>
           ) : (
             <p className="text-sm leading-relaxed text-slate-600">
-              The appraiser <strong>searches the web</strong> for current used prices
-              (eBay sold, Mercari, etc.) from each item's name and notes, then estimates fair{' '}
-              <strong>used resale value</strong> per unit and <strong>ship weight (lb)</strong>.
-              Listed on eBay? Price updates sync when you change value here or re-appraise.
+              Searches the web for current used prices from each item&apos;s name and notes, then
+              estimates fair <strong>used resale value</strong> per unit.
             </p>
           )}
           <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">
-            Estimates only — descriptive names win ("DeWalt DCD771 drill", "2018 Honda Civic").
-            Edit any value afterwards.
+            Estimates only — descriptive names win. Edit any value afterwards.
           </p>
 
-          {tab === 'fixtures' ? (
+          {(tab === 'fixtures' || mode === 'manticore') && (
             <div className="rounded-xl bg-violet-50 px-3 py-2.5 text-sm text-violet-900">
               <div className="flex items-center justify-between font-semibold">
-                <span>Run cost ({pendingFixtures.length} fixtures)</span>
-                <span>{appraiseDiamondCost(pendingFixtures.length, isPro)} 💎</span>
-              </div>
-              <p className="mt-1.5 text-[11px] text-violet-600">
-                Uses Manticore Cloud — vehicles use KBB-style web lookups.
-              </p>
-            </div>
-          ) : mode === 'manticore' ? (
-            <div className="rounded-xl bg-violet-50 px-3 py-2.5 text-sm text-violet-900">
-              <div className="flex items-center justify-between font-semibold">
-                <span>Run cost ({pendingItems.length} items)</span>
+                <span>Run cost ({pending.length})</span>
                 <span>{cost} 💎</span>
               </div>
               <div className="mt-0.5 flex items-center justify-between text-xs text-violet-700">
@@ -178,15 +174,17 @@ export function AppraisePage() {
               </div>
               <p className="mt-1.5 text-[11px] text-violet-600">
                 {isPro
-                  ? `👑 Pro discount: 1 💎 per ${APPRAISE_ITEMS_PER_DIAMOND_PRO} items (instead of ${APPRAISE_ITEMS_PER_DIAMOND_BASE}).`
-                  : `1 💎 per ${APPRAISE_ITEMS_PER_DIAMOND_BASE} items — Pro stretches it to ${APPRAISE_ITEMS_PER_DIAMOND_PRO}.`}
+                  ? `Pro: 1 💎 per ${APPRAISE_ITEMS_PER_DIAMOND_PRO} items (vs ${APPRAISE_ITEMS_PER_DIAMOND_BASE}).`
+                  : `1 💎 per ${APPRAISE_ITEMS_PER_DIAMOND_BASE} items — Pro stretches to ${APPRAISE_ITEMS_PER_DIAMOND_PRO}. Watch ads for diamonds.`}
               </p>
             </div>
-          ) : (
+          )}
+
+          {mode !== 'manticore' && tab === 'items' && (
             <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-500">
               {appraiseCloudEnabled()
-                ? '🔑 Using your own OpenAI key (Settings → AI & Cloud). Remove it to switch back to Manticore Cloud diamonds.'
-                : '🛰️ Manticore Cloud appraisals are coming online. Until then, add your own OpenAI key in Settings → AI & Cloud.'}
+                ? 'Using your own OpenAI key (Settings → AI & Cloud).'
+                : 'Add an OpenAI key in Settings → AI & Cloud, or use Manticore Cloud diamonds.'}
             </p>
           )}
 
@@ -207,8 +205,8 @@ export function AppraisePage() {
           ) : (tab === 'fixtures' || mode === 'manticore') &&
             pending.length > 0 &&
             balance < cost ? (
-            <Button block size="lg" onClick={() => navigate('/game/store')}>
-              💎 Get diamonds ({cost} needed)
+            <Button block size="lg" onClick={() => setDiamondOpen(true)}>
+              💎 Need {cost} diamonds — watch ads
             </Button>
           ) : (
             <Button
@@ -218,12 +216,14 @@ export function AppraisePage() {
               onClick={() => void run()}
             >
               {pending.length === 0
-                ? tab === 'fixtures'
-                  ? '🎉 All fixtures priced'
-                  : '🎉 Everything is priced'
-                : `🤖 Appraise ${pending.length} ${tab === 'fixtures' ? 'fixture' : 'item'}${
-                    pending.length === 1 ? '' : 's'
-                  }${cost > 0 ? ` · ${cost} 💎` : ''}${isPro ? '' : ' · PRO'}`}
+                ? '🎉 Everything is priced'
+                : `🤖 Appraise ${pending.length}${cost > 0 ? ` · ${cost} 💎` : ''}`}
+            </Button>
+          )}
+
+          {!isPro && (
+            <Button block variant="secondary" onClick={() => openPaywall('ai-value')}>
+              Get Pro — cheaper AI · daily bulk reappraisal · no ads
             </Button>
           )}
 
@@ -235,27 +235,9 @@ export function AppraisePage() {
           {error && (
             <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
           )}
-
-          {tab === 'items' && (
-            <button
-              type="button"
-              onClick={() => navigate('/settings')}
-              className="text-center text-[11px] font-semibold text-slate-400"
-            >
-              Advanced: bring your own OpenAI key →
-            </button>
-          )}
-          {tab === 'fixtures' && pendingFixtures.length > 0 && (
-            <button
-              type="button"
-              onClick={() => navigate('/rooms')}
-              className="text-center text-[11px] font-semibold text-slate-400"
-            >
-              Add furniture on room maps first →
-            </button>
-          )}
         </Card>
       </div>
+      <DiamondAdSheet open={diamondOpen} onClose={() => setDiamondOpen(false)} need={cost} />
     </>
   )
 }

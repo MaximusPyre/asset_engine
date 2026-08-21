@@ -1,26 +1,49 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+
+/** iOS 13+ requires explicit permission before compass events fire. */
+export async function requestCompassPermission(): Promise<boolean> {
+  const DOE = DeviceOrientationEvent as typeof DeviceOrientationEvent & {
+    requestPermission?: () => Promise<'granted' | 'denied' | 'default'>
+  }
+  if (typeof DOE.requestPermission !== 'function') return true
+  try {
+    return (await DOE.requestPermission()) === 'granted'
+  } catch {
+    return false
+  }
+}
+
+function readHeading(e: DeviceOrientationEvent): number | null {
+  const webkit = (e as DeviceOrientationEvent & { webkitCompassHeading?: number })
+    .webkitCompassHeading
+  if (typeof webkit === 'number' && Number.isFinite(webkit)) {
+    return normalizeDeg(webkit)
+  }
+  if (e.alpha == null || !Number.isFinite(e.alpha)) return null
+
+  const isAbsolute = e.type === 'deviceorientationabsolute' || e.absolute === true
+  // Absolute: alpha is device rotation from north (CCW). Convert to clockwise heading.
+  // Relative: best-effort fallback when absolute events are unavailable (some Android WebViews).
+  return normalizeDeg(isAbsolute ? 360 - e.alpha : e.alpha)
+}
 
 /**
  * Live compass heading (degrees clockwise from north), or null when the
- * device exposes no orientation sensor. Prefers absolute orientation events;
- * falls back to relative ones (better than nothing for turn guidance).
+ * device exposes no orientation sensor.
  */
-export function useCompass(): number | null {
+export function useCompass(active = true): number | null {
   const [heading, setHeading] = useState<number | null>(null)
   const hasAbsolute = useRef(false)
 
   useEffect(() => {
+    if (!active) return
     const handler = (e: DeviceOrientationEvent) => {
-      if (e.alpha == null) return
-      const isAbsolute = e.type === 'deviceorientationabsolute' || e.absolute
+      const isAbsolute = e.type === 'deviceorientationabsolute' || e.absolute === true
       if (isAbsolute) hasAbsolute.current = true
-      else if (hasAbsolute.current) return // ignore relative once absolute flows
+      else if (hasAbsolute.current) return
 
-      // iOS exposes webkitCompassHeading; Android alpha is counter-clockwise.
-      const webkit = (e as DeviceOrientationEvent & { webkitCompassHeading?: number })
-        .webkitCompassHeading
-      const h = typeof webkit === 'number' ? webkit : (360 - e.alpha) % 360
-      setHeading(h)
+      const h = readHeading(e)
+      if (h != null) setHeading(h)
     }
 
     window.addEventListener('deviceorientationabsolute', handler as EventListener)
@@ -29,9 +52,32 @@ export function useCompass(): number | null {
       window.removeEventListener('deviceorientationabsolute', handler as EventListener)
       window.removeEventListener('deviceorientation', handler)
     }
-  }, [])
+  }, [active])
 
   return heading
+}
+
+/** Prompt for compass access when guidance starts (no-op on Android / desktop). */
+export function useCompassPermission(enabled: boolean): {
+  heading: number | null
+  requestAccess: () => Promise<boolean>
+} {
+  const [active, setActive] = useState(false)
+  const heading = useCompass(active && enabled)
+
+  const requestAccess = useCallback(async () => {
+    const ok = await requestCompassPermission()
+    if (ok) setActive(true)
+    return ok
+  }, [])
+
+  useEffect(() => {
+    if (!enabled) return
+    // User just scanned/tapped an origin — try starting the compass immediately.
+    void requestAccess()
+  }, [enabled, requestAccess])
+
+  return { heading, requestAccess }
 }
 
 /** Normalise any angle to [0, 360). */
@@ -69,6 +115,19 @@ export function mapDistance(
   return Math.hypot((bx - ax) * mapWidth, (by - ay) * mapHeight)
 }
 
+/** Approximate real-world metres using the same scale as the 3D walk scene (~8 m room span). */
+export function mapDistanceMeters(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  mapWidth: number,
+  mapHeight: number,
+): number {
+  const canvasDist = mapDistance(ax, ay, bx, by, mapWidth, mapHeight)
+  return (canvasDist / Math.max(mapWidth, mapHeight, 1)) * 8
+}
+
 /** Turn a relative bearing into a human instruction ("ahead", "to your left"). */
 export function turnPhrase(relativeDeg: number): string {
   const d = normalizeDeg(relativeDeg)
@@ -80,4 +139,12 @@ export function turnPhrase(relativeDeg: number): string {
   if (d < 247.5) return 'behind you, to the left'
   if (d < 292.5) return 'to your left'
   return 'ahead to your left'
+}
+
+/** Guidance hint when the live compass is unavailable. */
+export function compassFallbackHint(calibrated: boolean): string {
+  if (calibrated) {
+    return 'Compass unavailable — hold the phone flat and follow the fixed arrow. Tap below to retry live compass.'
+  }
+  return 'Align the phone with the map (top of screen = top of map), then follow the arrow.'
 }

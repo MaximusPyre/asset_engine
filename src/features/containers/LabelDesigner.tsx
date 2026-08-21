@@ -8,6 +8,8 @@ import {
   LABEL_GROUPS,
   formatDims,
   inToMm,
+  resolveCupsMediaId,
+  resolveIppMediaKeyword,
   type Unit,
 } from '@/lib/labels'
 import {
@@ -15,9 +17,11 @@ import {
   canvasToBlob,
   labelPdfBlob,
   printLabel,
+  shareLabelPdf,
   shareOrDownload,
   type LabelContent,
 } from '@/lib/labelRender'
+import { isNativePlatform } from '@/lib/platform'
 import {
   DownloadIcon,
   PrinterIcon,
@@ -67,7 +71,7 @@ function LabelDesignerBody({
   const [showRoom, setShowRoom] = useState(Boolean(roomName))
 
   const [previewUrl, setPreviewUrl] = useState<string>()
-  const [busy, setBusy] = useState<null | 'print' | 'png' | 'pdf'>(null)
+  const [busy, setBusy] = useState<null | 'print' | 'png' | 'pdf' | 'share'>(null)
 
   const dims = useMemo(() => {
     let widthMm: number
@@ -85,6 +89,15 @@ function LabelDesignerBody({
     if (rotated) [widthMm, heightMm] = [heightMm, widthMm]
     return { widthMm: Math.max(5, widthMm), heightMm: Math.max(5, heightMm) }
   }, [sizeId, customW, customH, unit, rotated])
+
+  const cupsMediaId = useMemo(
+    () => resolveCupsMediaId(dims.widthMm, dims.heightMm, sizeId),
+    [dims.widthMm, dims.heightMm, sizeId],
+  )
+  const ippMediaKeyword = useMemo(
+    () => resolveIppMediaKeyword(dims.widthMm, dims.heightMm, sizeId),
+    [dims.widthMm, dims.heightMm, sizeId],
+  )
 
   const content: LabelContent = useMemo(
     () => ({ code, label, roomName, showLabel, showCode, showRoom }),
@@ -111,7 +124,29 @@ function LabelDesignerBody({
     setBusy('print')
     try {
       const canvas = await buildCanvas()
-      await printLabel(canvas, dims.widthMm, dims.heightMm, label || code)
+      await printLabel(
+        canvas,
+        dims.widthMm,
+        dims.heightMm,
+        label || code,
+        cupsMediaId,
+        ippMediaKeyword,
+      )
+    } finally {
+      setBusy(null)
+    }
+  }
+  const onSharePdf = async () => {
+    setBusy('share')
+    try {
+      const canvas = await buildCanvas()
+      await shareLabelPdf(
+        canvas,
+        dims.widthMm,
+        dims.heightMm,
+        `${code}-label.pdf`,
+        label || code,
+      )
     } finally {
       setBusy(null)
     }
@@ -162,8 +197,21 @@ function LabelDesignerBody({
         </div>
         <p className="text-xs text-slate-500">
           {formatDims(dims.widthMm, dims.heightMm)}
+          {isNativePlatform() && (
+            <span className="block font-mono text-[10px] text-slate-400">
+              IPP media: {ippMediaKeyword}
+            </span>
+          )}
         </p>
       </div>
+
+      {isNativePlatform() && (
+        <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2.5 text-xs leading-relaxed text-indigo-950">
+          <strong>Printing on PC?</strong> Use{' '}
+          <strong>Send to PC print station</strong> (Pro) to get a code, then open the print
+          station in your computer&apos;s browser — no DroidPrint needed.
+        </div>
+      )}
 
       {/* Content toggles */}
       <div className="flex flex-wrap gap-2">
@@ -269,31 +317,44 @@ function LabelDesignerBody({
       </div>
 
       {/* Actions */}
-      <div className="sticky bottom-0 flex gap-2 bg-surface pt-1">
-        <Button
-          block
-          disabled={busy !== null}
-          onClick={onPrint}
-          leftIcon={<PrinterIcon width={18} height={18} />}
-        >
-          {busy === 'print' ? 'Printing…' : 'Print'}
-        </Button>
-        <Button
-          variant="secondary"
-          disabled={busy !== null}
-          onClick={onPng}
-          leftIcon={<DownloadIcon width={18} height={18} />}
-        >
-          {busy === 'png' ? '…' : 'PNG'}
-        </Button>
-        <Button
-          variant="secondary"
-          disabled={busy !== null}
-          onClick={onPdf}
-          leftIcon={<DownloadIcon width={18} height={18} />}
-        >
-          {busy === 'pdf' ? '…' : 'PDF'}
-        </Button>
+      <div className="sticky bottom-0 flex flex-col gap-2 bg-surface pt-1">
+        <div className="flex gap-2">
+          <Button
+            block
+            disabled={busy !== null}
+            onClick={() => void onPrint()}
+            leftIcon={<PrinterIcon width={18} height={18} />}
+          >
+            {busy === 'print' ? 'Printing…' : 'Print'}
+          </Button>
+          {isNativePlatform() && (
+            <Button
+              variant="secondary"
+              disabled={busy !== null}
+              onClick={() => void onSharePdf()}
+            >
+              {busy === 'share' ? '…' : 'Share PDF'}
+            </Button>
+          )}
+        </div>
+        <div className="flex gap-2">
+          <Button
+            variant="secondary"
+            disabled={busy !== null}
+            onClick={() => void onPng()}
+            leftIcon={<DownloadIcon width={18} height={18} />}
+          >
+            {busy === 'png' ? '…' : 'PNG'}
+          </Button>
+          <Button
+            variant="secondary"
+            disabled={busy !== null}
+            onClick={() => void onPdf()}
+            leftIcon={<DownloadIcon width={18} height={18} />}
+          >
+            {busy === 'pdf' ? '…' : 'Save PDF'}
+          </Button>
+        </div>
       </div>
     </div>
   )

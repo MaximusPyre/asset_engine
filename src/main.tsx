@@ -3,7 +3,13 @@ import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router-dom'
 import { router } from '@/app/router'
 import { ProProvider } from '@/features/pro/ProContext'
+import { AccountProvider } from '@/features/account/AccountContext'
+import { initSafeAreaInsets } from '@/lib/safeArea'
+import { initOta } from '@/features/ota/initOta'
 import './index.css'
+
+initSafeAreaInsets()
+void initOta()
 
 // Dev-only: expose sample-data seeders for local testing & store screenshots.
 if (import.meta.env.DEV) {
@@ -16,7 +22,9 @@ if (import.meta.env.DEV) {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ProProvider>
-      <RouterProvider router={router} />
+      <AccountProvider>
+        <RouterProvider router={router} />
+      </AccountProvider>
     </ProProvider>
   </StrictMode>,
 )

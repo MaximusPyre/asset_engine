@@ -1,12 +1,11 @@
 # Manticore Asset Engine
 
-A local-only, offline inventory management app for Android. Track **rooms**,
-the **boxes** inside them, and the **items** inside each box. Visually map boxes
-onto room floor plans, generate a QR code for every box, and scan a box's QR
-code to jump straight to it.
+Inventory, insurance ledger, 3D home walkthrough, and cloud backup. Track **buildings**,
+**rooms**, **containers**, **items**, and **files** — with optional Google sync across
+phone, tablet, and web.
 
 Built with Vite + React + TypeScript and wrapped as a native Android app with
-Capacitor. All data lives on the device (IndexedDB) — there is no server.
+Capacitor. Data lives locally (IndexedDB) and can sync to your Google account.
 
 ## Tech stack
 
@@ -53,17 +52,25 @@ storage engine can be swapped later (e.g. SQLite) without changing screens.
 
 QR payload format: `mae:box:<code>` (e.g. `mae:box:BX-7Q3K`).
 
-## Development
+## Development (web / desktop browser)
 
 ```bash
 npm install        # install dependencies
-npm run dev        # run the web app at http://localhost:5173
+npm run dev        # run at http://localhost:5173 — same app as Android, sidebar on wide screens
 npm run build      # type-check + production build to dist/
 npm run lint       # lint
 ```
 
+**Web sign-in:** Settings → Cloud backup → use the Google button (needs
+`VITE_GOOGLE_CLIENT_ID` + `VITE_ACCOUNTS_ENDPOINT` in `.env`, and your localhost
+origin in Google Cloud Console — see `OPERATOR-TODO.md` §2c).
+
+**Desktop:** there is no separate Electron app — run `npm run dev` or host the
+`dist/` build in any browser. Inventory, Files vault, building editor, and 3D
+walk all work on web; camera scan and NFC need the Android app.
+
 Camera scanning only works in the native Android app; in the browser, use the
-manual code entry on the Scan screen.
+manual code entry on the Scan screen or upload photos/files instead.
 
 ## Android
 

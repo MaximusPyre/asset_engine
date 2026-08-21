@@ -14,6 +14,12 @@ import { useObjectUrl } from '@/lib/useObjectUrl'
 import { captureItemPhoto, removeImageBackground } from '@/lib/photo'
 import { openExternal } from '@/lib/openExternal'
 import { usePro } from '@/features/pro/ProContext'
+import { useCapacity } from '@/features/pro/useCapacity'
+import { CapacityLimitSheet, DiamondAdSheet } from '@/features/pro/CapacityLimitSheet'
+import { maybeShowInterstitial } from '@/features/ads/interstitial'
+import { isSurfaceEnabled } from '@/features/product/surface'
+import { appraiseDiamondCost } from '@/features/game/economy'
+import { AppraiseError, appraiseItems, appraiserMode } from '@/features/valuation/aiAppraise'
 import { isOverdue, lendItem, returnItem } from '@/features/lending/lending'
 import { SpinCaptureModal } from '@/features/scan3d/SpinCaptureModal'
 import { Model3DViewer } from '@/features/scan3d/Model3DViewer'
@@ -44,15 +50,26 @@ interface ItemsSectionProps {
 
 export function ItemsSection({ boxId, autoAddItem, editItemId }: ItemsSectionProps) {
   const navigate = useNavigate()
+  const { atLimit } = useCapacity()
   const items = useLiveQuery(() => itemsRepo.listByBox(boxId), [boxId])
   const [editing, setEditing] = useState<Item | 'new' | null>(null)
   const [importing, setImporting] = useState(false)
   const [consumedDeepLink, setConsumedDeepLink] = useState(false)
+  const [capacityOpen, setCapacityOpen] = useState(false)
   // Finishes any in-flight item 3D scans (AI mesh builds) for this container.
   useItemMeshTasks(items)
 
+  const openNewItem = () => {
+    if (atLimit('items')) {
+      setCapacityOpen(true)
+      return
+    }
+    setEditing('new')
+  }
+
   useEffect(() => {
-    if (autoAddItem) setEditing('new')
+    if (autoAddItem) openNewItem()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoAddItem])
 
   useEffect(() => {
@@ -92,7 +109,7 @@ export function ItemsSection({ boxId, autoAddItem, editItemId }: ItemsSectionPro
             size="sm"
             variant="secondary"
             leftIcon={<PlusIcon width={16} height={16} />}
-            onClick={() => setEditing('new')}
+            onClick={openNewItem}
           >
             Add item
           </Button>
@@ -129,6 +146,11 @@ export function ItemsSection({ boxId, autoAddItem, editItemId }: ItemsSectionPro
         boxId={boxId}
         open={importing}
         onClose={() => setImporting(false)}
+      />
+      <CapacityLimitSheet
+        open={capacityOpen}
+        entity="items"
+        onClose={() => setCapacityOpen(false)}
       />
     </section>
   )
@@ -225,6 +247,11 @@ export function ItemForm({
 }: ItemFormProps) {
   const navigate = useNavigate()
   const { isPro, openPaywall } = usePro()
+  const { atLimit } = useCapacity()
+  const [diamondOpen, setDiamondOpen] = useState(false)
+  const [capacityOpen, setCapacityOpen] = useState(false)
+  const [appraising, setAppraising] = useState(false)
+  const [appraiseMsg, setAppraiseMsg] = useState<string>()
   const [name, setName] = useState(item?.name ?? '')
   const [itemKind, setItemKind] = useState<ItemKind>(item?.itemKind ?? 'general')
   const [quantity, setQuantity] = useState(String(item?.quantity ?? 1))
@@ -433,15 +460,59 @@ export function ItemForm({
           ' — review and save.',
       )
     } catch (e) {
-      setError(e instanceof IdentifyError ? e.message : 'AI Identify failed.')
+      const msg = e instanceof IdentifyError ? e.message : 'AI Identify failed.'
+      setError(msg)
+      if (msg.includes('💎') && msg.toLowerCase().includes('have')) {
+        setDiamondOpen(true)
+      }
     } finally {
       setBusy(null)
+    }
+  }
+
+  const runAppraise = async () => {
+    if (!name.trim()) {
+      setError('Name the item first (or run AI Identify).')
+      return
+    }
+    if (!activeItem && atLimit('items')) {
+      setCapacityOpen(true)
+      return
+    }
+    setAppraising(true)
+    setError(undefined)
+    setAppraiseMsg(undefined)
+    try {
+      const rec = await ensureSaved()
+      if (!rec) throw new AppraiseError('Could not save item before appraisal.')
+      await itemsRepo.update(rec.id, buildPayload(name.trim()))
+      const { db } = await import('@/db/database')
+      const fresh = (await db.items.get(rec.id)) ?? rec
+      const res = await appraiseItems([fresh], () => {}, isPro)
+      const updated = await db.items.get(rec.id)
+      if (updated?.value != null) setValue(String(updated.value))
+      if (updated?.weightLb != null) setWeightLb(String(updated.weightLb))
+      setAppraiseMsg(
+        res.appraised > 0
+          ? `Appraised · ${res.diamondsSpent > 0 ? `${res.diamondsSpent} 💎` : 'done'} — edit if needed.`
+          : 'Could not price this one — tweak the name and retry.',
+      )
+    } catch (e) {
+      const msg = e instanceof AppraiseError ? e.message : 'Appraisal failed.'
+      setError(msg)
+      if (msg.includes('💎')) setDiamondOpen(true)
+    } finally {
+      setAppraising(false)
     }
   }
 
   const save = async () => {
     if (!name.trim()) {
       setError('Please enter an item name.')
+      return
+    }
+    if (!activeItem && atLimit('items')) {
+      setCapacityOpen(true)
       return
     }
     setBusy('save')
@@ -452,6 +523,7 @@ export function ItemForm({
     if (activeItem) {
       await itemsRepo.update(activeItem.id, payload)
       if (
+        isSurfaceEnabled('ebay') &&
         activeItem.resaleListingUrl &&
         payload.value != null &&
         payload.value > 0 &&
@@ -466,7 +538,7 @@ export function ItemForm({
           )
         }
       }
-      if (activeItem.resaleListingUrl && payload.photos?.length) {
+      if (isSurfaceEnabled('ebay') && activeItem.resaleListingUrl && payload.photos?.length) {
         try {
           const synced = await syncEbayListingPhotosForItem({ ...activeItem, ...payload })
           if (synced) parts.push(`${payload.photos.length} photo(s) synced`)
@@ -487,6 +559,7 @@ export function ItemForm({
       }
     } else {
       await itemsRepo.create({ boxId, ...payload })
+      void maybeShowInterstitial(isPro)
     }
     onDone()
   }
@@ -523,10 +596,30 @@ export function ItemForm({
           <p className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
             Photos {photos.length > 0 ? `(${photos.length}/${MAX_ITEM_PHOTOS})` : ''}
           </p>
-          {photos.length > 0 && (
+          {photos.length > 0 && isSurfaceEnabled('ebay') && (
             <p className="text-[10px] text-slate-400">First photo = eBay main image</p>
           )}
         </div>
+        {!item && photos.length === 0 && (
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={() => void choosePhoto()}
+            className="flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-brand-300 bg-brand-50/60 px-4 py-8 text-center active:bg-brand-50"
+          >
+            {busy === 'photo' ? (
+              <Spinner className="h-6 w-6" />
+            ) : (
+              <>
+                <span className="text-3xl">📷</span>
+                <span className="text-sm font-bold text-brand-800">Take a photo</span>
+                <span className="text-xs text-brand-700/80">
+                  Then AI Identify → edit if needed → optional Appraise → save
+                </span>
+              </>
+            )}
+          </button>
+        )}
         <div className="flex flex-wrap gap-2">
           {photos.map((blob, idx) => (
             <ItemPhotoThumb
@@ -536,7 +629,7 @@ export function ItemForm({
               onRemove={() => setPhotos((prev) => prev.filter((_, i) => i !== idx))}
             />
           ))}
-          {photos.length < MAX_ITEM_PHOTOS && (
+          {photos.length > 0 && photos.length < MAX_ITEM_PHOTOS && (
             <button
               type="button"
               disabled={busy !== null}
@@ -575,8 +668,8 @@ export function ItemForm({
                     </span>
                   ) : (
                     <span className="flex items-center gap-1.5">
-                      🔍 AI Identify (lead)
-                      {identifyCost > 0 ? ` · ${identifyCost} 💎` : isPro ? '' : ' · PRO'}
+                      🔍 AI Identify
+                      {identifyCost > 0 ? ` · ${identifyCost} 💎` : ''}
                     </span>
                   )}
                 </Button>
@@ -587,11 +680,37 @@ export function ItemForm({
                 {identifyMsg}
               </p>
             )}
+            {isSurfaceEnabled('ai') && name.trim() && (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={busy !== null || appraising}
+                onClick={() => void runAppraise()}
+              >
+                {appraising ? (
+                  <span className="flex items-center gap-1.5">
+                    <Spinner className="h-4 w-4" /> Appraising…
+                  </span>
+                ) : (
+                  `🤖 Appraise${
+                    appraiserMode() === 'manticore'
+                      ? ` · ${appraiseDiamondCost(1, isPro)} 💎`
+                      : ''
+                  }`
+                )}
+              </Button>
+            )}
+            {appraiseMsg && (
+              <p className="rounded-xl bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+                {appraiseMsg}
+              </p>
+            )}
           </div>
         )}
       </div>
 
-      {/* 3D scan (Pro) — saves new items first so the mesh attaches to the record. */}
+      {/* 3D scan (Pro) — archived with world surface. */}
+      {isSurfaceEnabled('world') && (
       <div className="flex flex-col gap-2">
         {activeItem?.model3dTaskId ? (
           <p className="rounded-xl bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-700">
@@ -648,6 +767,7 @@ export function ItemForm({
           <p className="rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700">{scanMsg}</p>
         )}
       </div>
+      )}
 
       <TextField
         label="Item name"
@@ -884,7 +1004,11 @@ export function ItemForm({
         </div>
         <TextField
           label="Ship weight (lb)"
-          hint="Required for eBay listings — package weight in pounds"
+          hint={
+            isSurfaceEnabled('ebay')
+              ? 'Required for eBay listings — package weight in pounds'
+              : 'Optional package weight in pounds'
+          }
           type="number"
           inputMode="decimal"
           min={0.1}
@@ -1117,29 +1241,41 @@ export function ItemForm({
         </Button>
       </div>
 
-      <SpinCaptureModal
-        open={scan3dOpen}
-        subject="item"
-        onClose={() => setScan3dOpen(false)}
-        onComplete={async (frames, icon) => {
-          const rec = item ?? savedDraft
-          if (!rec) return
-          try {
-            const taskId = await createMesh3DTask(frames)
-            await itemsRepo.update(rec.id, {
-              model3dTaskId: taskId,
-              modelIcon: icon ?? undefined,
-            })
-            emitLoot('✨ 3D model building — check back in a few minutes!')
-            onDone()
-          } catch (err) {
-            setScanMsg(
-              err instanceof Mesh3DError
-                ? err.message
-                : 'Could not start the 3D build. Check the ⚙️ 3D provider settings.',
-            )
-          }
-        }}
+      {isSurfaceEnabled('world') && (
+        <SpinCaptureModal
+          open={scan3dOpen}
+          subject="item"
+          onClose={() => setScan3dOpen(false)}
+          onComplete={async (frames, icon) => {
+            const rec = item ?? savedDraft
+            if (!rec) return
+            try {
+              const taskId = await createMesh3DTask(frames)
+              await itemsRepo.update(rec.id, {
+                model3dTaskId: taskId,
+                modelIcon: icon ?? undefined,
+              })
+              emitLoot('✨ 3D model building — check back in a few minutes!')
+              onDone()
+            } catch (err) {
+              setScanMsg(
+                err instanceof Mesh3DError
+                  ? err.message
+                  : 'Could not start the 3D build. Check the ⚙️ 3D provider settings.',
+              )
+            }
+          }}
+        />
+      )}
+      <DiamondAdSheet
+        open={diamondOpen}
+        onClose={() => setDiamondOpen(false)}
+        need={Math.max(identifyCost, appraiseDiamondCost(1, isPro))}
+      />
+      <CapacityLimitSheet
+        open={capacityOpen}
+        entity="items"
+        onClose={() => setCapacityOpen(false)}
       />
     </div>
   )

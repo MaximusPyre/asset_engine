@@ -11,6 +11,7 @@ export type FixtureCategory =
   | 'appliance'
   | 'structure'
   | 'garage'
+  | 'equipment'
   | 'decor'
   | 'special'
 
@@ -60,6 +61,9 @@ export const FIXTURE_CATALOG: FixtureSpec[] = [
   { kind: 'stairs', label: 'Stairs', emoji: '🪜', category: 'structure', w: 0.1, h: 0.22, color: '#9ca3af', inside: 'under' },
   { kind: 'fireplace', label: 'Fireplace', emoji: '🔥', category: 'structure', w: 0.13, h: 0.07, color: '#fb923c', inside: 'at' },
   { kind: 'counter', label: 'Counter', emoji: '🧱', category: 'structure', w: 0.26, h: 0.08, color: '#d6d3d1', inside: 'under' },
+  { kind: 'filingcabinet', label: 'Filing cabinet', emoji: '🗄️', category: 'structure', w: 0.12, h: 0.14, color: '#64748b', inside: 'in' },
+  { kind: 'filedrawer', label: 'File drawer', emoji: '🗃️', category: 'structure', w: 0.1, h: 0.08, color: '#94a3b8', inside: 'in' },
+  { kind: 'folder', label: 'Folder', emoji: '📁', category: 'structure', w: 0.07, h: 0.05, color: '#fbbf24', inside: 'in' },
 
   // Garage & work
   { kind: 'workbench', label: 'Workbench', emoji: '🔧', category: 'garage', w: 0.22, h: 0.09, color: '#fbbf24', inside: 'under' },
@@ -68,6 +72,22 @@ export const FIXTURE_CATALOG: FixtureSpec[] = [
   { kind: 'safe', label: 'Safe', emoji: '🔒', category: 'garage', w: 0.07, h: 0.07, color: '#334155', inside: 'in' },
   { kind: 'pallet', label: 'Pallet', emoji: '🪵', category: 'garage', w: 0.13, h: 0.13, color: '#b45309', inside: 'on' },
   { kind: 'car', label: 'Vehicle', emoji: '🚗', category: 'garage', w: 0.18, h: 0.34, color: '#3b82f6', inside: 'in' },
+
+  // Workshop equipment
+  { kind: 'printer3d', label: '3D printer', emoji: '🖨️', category: 'equipment', w: 0.1, h: 0.1, color: '#6366f1', inside: 'on' },
+  { kind: 'printer2d', label: '2D printer', emoji: '🖨️', category: 'equipment', w: 0.08, h: 0.07, color: '#64748b', inside: 'on' },
+  { kind: 'tablesaw', label: 'Table saw', emoji: '🪚', category: 'equipment', w: 0.16, h: 0.12, color: '#f97316', inside: 'at' },
+  { kind: 'lathe', label: 'Lathe', emoji: '⚙️', category: 'equipment', w: 0.14, h: 0.1, color: '#78716c', inside: 'at' },
+  { kind: 'cncmill', label: 'CNC mill', emoji: '🏭', category: 'equipment', w: 0.18, h: 0.12, color: '#0ea5e9', inside: 'at' },
+  { kind: 'welder', label: 'Welder', emoji: '🔥', category: 'equipment', w: 0.1, h: 0.08, color: '#ef4444', inside: 'at' },
+  { kind: 'compressor', label: 'Air compressor', emoji: '💨', category: 'equipment', w: 0.09, h: 0.09, color: '#94a3b8', inside: 'at' },
+  { kind: 'bandsaw', label: 'Band saw', emoji: '🪚', category: 'equipment', w: 0.12, h: 0.1, color: '#ea580c', inside: 'at' },
+  { kind: 'drillpress', label: 'Drill press', emoji: '🔩', category: 'equipment', w: 0.08, h: 0.08, color: '#57534e', inside: 'at' },
+  { kind: 'soldering', label: 'Soldering station', emoji: '🔌', category: 'equipment', w: 0.07, h: 0.06, color: '#22c55e', inside: 'at' },
+  { kind: 'lasercutter', label: 'Laser cutter', emoji: '✂️', category: 'equipment', w: 0.14, h: 0.1, color: '#a855f7', inside: 'at' },
+  { kind: 'grinder', label: 'Bench grinder', emoji: '⚡', category: 'equipment', w: 0.08, h: 0.07, color: '#fbbf24', inside: 'at' },
+  { kind: 'planer', label: 'Planer', emoji: '🪵', category: 'equipment', w: 0.12, h: 0.09, color: '#b45309', inside: 'at' },
+  { kind: 'router', label: 'Router table', emoji: '🔧', category: 'equipment', w: 0.1, h: 0.09, color: '#ca8a04', inside: 'at' },
 
   // Decor
   { kind: 'rug', label: 'Rug', emoji: '🧶', category: 'decor', w: 0.22, h: 0.16, color: '#f472b6', inside: 'on' },
@@ -89,6 +109,7 @@ export const FIXTURE_CATEGORIES: { id: FixtureCategory; label: string }[] = [
   { id: 'appliance', label: 'Appliances' },
   { id: 'structure', label: 'Structure' },
   { id: 'garage', label: 'Garage & work' },
+  { id: 'equipment', label: 'Equipment' },
   { id: 'decor', label: 'Decor' },
   { id: 'special', label: '✨ Special' },
 ]

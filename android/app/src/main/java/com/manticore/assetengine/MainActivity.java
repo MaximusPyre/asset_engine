@@ -6,6 +6,7 @@ import com.getcapacitor.BridgeActivity;
 import com.manticore.assetengine.ar.ManticoreARScanPlugin;
 import com.manticore.assetengine.files.ManticoreFilesPlugin;
 import com.manticore.assetengine.geofence.ManticoreGeofencePlugin;
+import com.manticore.assetengine.print.ManticoreLabelPrintPlugin;
 
 public class MainActivity extends BridgeActivity {
 
@@ -14,6 +15,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ManticoreGeofencePlugin.class);
         registerPlugin(ManticoreARScanPlugin.class);
         registerPlugin(ManticoreFilesPlugin.class);
+        registerPlugin(ManticoreLabelPrintPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

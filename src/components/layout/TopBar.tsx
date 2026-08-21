@@ -1,33 +1,41 @@
 import type { ReactNode } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useLocation } from 'react-router-dom'
 import { ChevronLeftIcon } from '@/components/ui/Icon'
+import { goBack } from '@/lib/navigation'
 
 interface TopBarProps {
   title: string
   subtitle?: string
-  /** Show a back chevron; defaults to navigating to the previous route. */
+  /**
+   * Show a back chevron.
+   * - `true` — smart back (history when possible, else logical parent)
+   * - function — custom handler
+   */
   back?: boolean | (() => void)
+  /** Override the fallback path when history can't go back. */
+  backTo?: string
   /** Right-aligned actions (buttons, icons). */
   actions?: ReactNode
 }
 
-export function TopBar({ title, subtitle, back, actions }: TopBarProps) {
+export function TopBar({ title, subtitle, back, backTo, actions }: TopBarProps) {
   const navigate = useNavigate()
+  const { pathname } = useLocation()
 
   const handleBack = () => {
     if (typeof back === 'function') back()
-    else navigate(-1)
+    else goBack(navigate, pathname, backTo)
   }
 
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-surface/85 backdrop-blur-md">
-      <div className="flex items-center gap-2 px-4 pt-[max(env(safe-area-inset-top),0.5rem)] pb-3">
+      <div className="flex items-center gap-2 px-4 pt-[max(var(--app-top-inset),0.5rem)] pb-3">
         {back && (
           <button
             type="button"
             onClick={handleBack}
             aria-label="Go back"
-            className="-ml-2 flex h-10 w-10 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100 active:bg-slate-200"
+            className="-ml-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100 active:bg-slate-200"
           >
             <ChevronLeftIcon />
           </button>

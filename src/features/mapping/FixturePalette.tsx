@@ -79,7 +79,7 @@ export function FixturePalette({ onAdd }: FixturePaletteProps) {
       <p className="px-1 text-[11px] text-amber-700">
         {category === 'special'
           ? 'Special pieces are coin-store exclusives — tap a locked one to shop.'
-          : 'Tap to drop into the room, then drag it into place. Select it to rotate, resize, or rename.'}
+          : 'Tap to drop into the room, then drag it into place. Select it — drag the ↻ handle or use ↺/↻ to rotate, corner handle to resize.'}
       </p>
     </div>
   )

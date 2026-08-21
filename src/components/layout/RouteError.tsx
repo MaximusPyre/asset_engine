@@ -42,7 +42,7 @@ export function RouteError() {
           variant="secondary"
           block
           onClick={() => {
-            window.location.hash = '#/buildings'
+            window.location.hash = '#/'
             window.location.reload()
           }}
         >

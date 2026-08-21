@@ -2,12 +2,12 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 import type { Point } from '@/types'
 
 /**
- * AR room scanning (Pro): the native side opens an ARCore session where the
- * user marks each floor corner; we get back a to-scale floor polygon.
+ * AR structure scanning (Pro): the native side opens an ARCore session where the
+ * user marks each corner of a location footprint; we get back a to-scale polygon.
  */
 
 export interface ARScanResult {
-  /** Floor outline, normalized 0..1 within the room's bounding box. */
+  /** Footprint outline, normalized 0..1 within the bounding box. */
   points: Point[]
   /** Real measured bounding-box dimensions in meters. */
   widthMeters: number
@@ -16,13 +16,18 @@ export interface ARScanResult {
 
 interface ManticoreARScanPluginType {
   isSupported(): Promise<{ supported: boolean }>
+  /** @deprecated Use scanStructure — same native flow, building-level semantics. */
   scanRoom(): Promise<ARScanResult>
+  scanStructure(): Promise<ARScanResult>
 }
 
 export const ManticoreARScan = registerPlugin<ManticoreARScanPluginType>('ManticoreARScan', {
   web: {
     isSupported: async () => ({ supported: false }),
     scanRoom: async () => {
+      throw new Error('AR scanning requires an ARCore-capable Android device.')
+    },
+    scanStructure: async () => {
       throw new Error('AR scanning requires an ARCore-capable Android device.')
     },
   },

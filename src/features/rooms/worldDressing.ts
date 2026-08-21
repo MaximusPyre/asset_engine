@@ -10,8 +10,8 @@ import type { GardenPlant, GardenPlantKind } from '@/types'
  */
 
 export interface Dressing {
-  /** Per-frame animation: cloud drift, floating-rock bob, plant sway. */
-  update: (dt: number) => void
+  /** Per-frame animation: cloud drift, rocks, sky follow. */
+  update: (dt: number, camera?: THREE.Vector3) => void
 }
 
 /* ------------------------------- textures ------------------------------- */
@@ -211,9 +211,9 @@ export function dressWorld(scene: THREE.Scene, opts: DressOptions): Dressing {
   const cz = (minZ + maxZ) / 2
   const updates: ((dt: number) => void)[] = []
 
-  /* Sky dome (inverted sphere, vertical gradient) + matched fog. */
+  /* Sky dome — centered on camera (no offset) so you never see a faceted disk. */
   const sky = new THREE.Mesh(
-    new THREE.SphereGeometry(S * 9, 24, 16),
+    new THREE.SphereGeometry(S * 80, 32, 24),
     new THREE.MeshBasicMaterial({
       map: gradientTexture([
         [0, '#4f9be8'],
@@ -226,16 +226,24 @@ export function dressWorld(scene: THREE.Scene, opts: DressOptions): Dressing {
       depthWrite: false,
     }),
   )
-  sky.position.set(cx, 0, cz)
+  sky.frustumCulled = false
+  sky.renderOrder = -1000
+  sky.position.set(cx, S * 2, cz)
   scene.add(sky)
-  scene.background = null
-  scene.fog = new THREE.Fog(0xd9edfb, S * 3.5, S * 8.5)
+  scene.background = new THREE.Color(0xd9edfb)
+  scene.fog = new THREE.Fog(0xd9edfb, S * 4, S * 14)
 
-  /* Sun: billboard glow + warm key light + sky/ground bounce. */
+  /* Sun glow — depth-tested so it doesn't HUD-stick to the camera. */
   const sunSprite = new THREE.Sprite(
-    new THREE.SpriteMaterial({ map: sunTexture(), transparent: true, fog: false, depthWrite: false }),
+    new THREE.SpriteMaterial({
+      map: sunTexture(),
+      transparent: true,
+      fog: false,
+      depthWrite: false,
+      depthTest: true,
+    }),
   )
-  sunSprite.scale.set(S * 1.6, S * 1.6, 1)
+  sunSprite.scale.set(S * 0.28, S * 0.28, 1)
   sunSprite.position.set(cx + S * 2.6, S * 3.2, cz - S * 2.2)
   scene.add(sunSprite)
 
@@ -291,16 +299,27 @@ export function dressWorld(scene: THREE.Scene, opts: DressOptions): Dressing {
   grassShape.lineTo(x0 + r, z1); grassShape.quadraticCurveTo(x0, z1, x0, z1 - r)
   grassShape.lineTo(x0, z0 + r); grassShape.quadraticCurveTo(x0, z0, x0 + r, z0)
 
-  const grassGeo = new THREE.ExtrudeGeometry(grassShape, { depth: lip, bevelEnabled: false })
+  const grassGeo = new THREE.ExtrudeGeometry(grassShape, {
+    depth: lip,
+    bevelEnabled: true,
+    bevelSize: lip * 0.35,
+    bevelThickness: lip * 0.2,
+  })
   grassGeo.rotateX(Math.PI / 2)
   const grass = new THREE.Mesh(
     grassGeo,
     new THREE.MeshLambertMaterial({ color: 0x6fbf57 }),
   )
-  // Extrusion grows +y after the rotation; sink it so the grass TOP sits
-  // just below the room floor.
   grass.position.y = -0.004 * S
   scene.add(grass)
+
+  const grassDark = new THREE.Mesh(
+    grassGeo.clone(),
+    new THREE.MeshLambertMaterial({ color: 0x4a8f3c }),
+  )
+  grassDark.position.y = -lip * 0.85 - 0.004 * S
+  grassDark.scale.set(0.992, 0.992, 1)
+  scene.add(grassDark)
 
   // Dirt cliff: lathe from the island edge down to a point.
   const cliffR = Math.max(gw, gd) * 0.62
@@ -312,11 +331,29 @@ export function dressWorld(scene: THREE.Scene, opts: DressOptions): Dressing {
     new THREE.Vector2(0.001, -S * 1.05),
   ]
   const cliff = new THREE.Mesh(
-    new THREE.LatheGeometry(profile, 9),
-    new THREE.MeshLambertMaterial({ color: 0x8a6242, flatShading: true }),
+    new THREE.LatheGeometry(profile, 32),
+    new THREE.MeshLambertMaterial({ color: 0x7a5538, flatShading: true }),
   )
   cliff.position.set(cx, -lip - 0.004 * S, cz)
   scene.add(cliff)
+
+  // Bottom cap at the cliff tip — buried well below walk height (no center-of-screen disk).
+  const cliffCap = new THREE.Mesh(
+    new THREE.CircleGeometry(cliffR * 0.12, 24),
+    new THREE.MeshLambertMaterial({ color: 0x3d2a1c, side: THREE.DoubleSide }),
+  )
+  cliffCap.rotateX(-Math.PI / 2)
+  cliffCap.position.set(cx, -S * 1.06 - lip, cz)
+  scene.add(cliffCap)
+
+  // Soft shadow under the floating island.
+  const shadow = new THREE.Mesh(
+    new THREE.CircleGeometry(cliffR * 0.72, 32),
+    new THREE.MeshBasicMaterial({ color: 0x2a4a2a, transparent: true, opacity: 0.18 }),
+  )
+  shadow.rotateX(-Math.PI / 2)
+  shadow.position.set(cx, -S * 1.08 - lip, cz)
+  scene.add(shadow)
 
   /* Tiny floating rocks below — slow bob sells the "floating" fantasy. */
   const rocks: { mesh: THREE.Mesh; baseY: number; phase: number }[] = []
@@ -383,7 +420,8 @@ export function dressWorld(scene: THREE.Scene, opts: DressOptions): Dressing {
   }
 
   return {
-    update: (dt) => {
+    update: (dt, camera) => {
+      if (camera) sky.position.copy(camera)
       for (const u of updates) u(dt)
     },
   }

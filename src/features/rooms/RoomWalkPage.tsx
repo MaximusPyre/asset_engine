@@ -1,18 +1,38 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
+import QRCode from 'qrcode'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { dressWorld, type Dressing } from './worldDressing'
-import { getSavedSceneMode, saveSceneMode } from './sceneMode'
+import { getSavedWalkMode, saveSceneMode } from './sceneMode'
 import { db } from '@/db/database'
-import { containersRepo, fixturesRepo, itemsRepo, roomsRepo } from '@/db/repositories'
+import { containersRepo, fixturesRepo, itemsRepo, roomsRepo, buildingsRepo } from '@/db/repositories'
+import {
+  buildingWorldWalkPath,
+  spawnAtRoomCenter,
+} from '@/features/buildings/worldWalkNav'
+import { constrainInsideRoom2D, constrainPlacedObject2D, findSafeSpawn2D } from '@/features/mapping/collision2d'
+import { buildRoomWalls, updateWalkDoors, type DoorPortalSel, type WalkDoor } from './roomWalkWalls'
+import { isWallFixtureKind, slideWallFixtureWorld } from './wallFixtureSlide'
 import { fixtureSpec } from '@/features/mapping/fixtureCatalog'
 import { floorStyle, type FloorStyleId } from '@/features/mapping/floorStyles'
-import { containerEmoji } from '@/features/containers/containerTypes'
+import { isEdible } from '@/features/items/provenance'
 import { usePro } from '@/features/pro/ProContext'
+import { useWalkKeyboard } from '@/hooks/useWalkKeyboard'
+import { useFpsPointerLook } from '@/hooks/useFpsPointerLook'
+import { startWorldAmbience, stopWorldAmbience } from './worldAmbience'
+import { isDesktopWeb } from '@/lib/platform'
+import { goBack } from '@/lib/navigation'
 import { PageLoader } from '@/components/ui/Spinner'
+import { captureItemPhoto } from '@/lib/photo'
+import { encodeBoxPayload } from '@/lib/qr'
+import {
+  containerFootprint,
+  containerWorldSpan,
+  scaleContainerFootprint,
+} from '@/features/containers/containerFootprint'
 import type { Box, Fixture, Item, Point, Room } from '@/types'
 
 /**
@@ -39,6 +59,10 @@ export const KIND_HEIGHT: Record<string, number> = {
   safe: 0.34, pallet: 0.08, car: 0.6, rug: 0.015, carpet: 0.012,
   plant: 0.45, lamp: 0.65, arcade: 0.78, aquarium: 0.5, piano: 0.45,
   fountain: 0.4, statue: 0.7, discoball: 0.1,
+  printer3d: 0.42, printer2d: 0.38, tablesaw: 0.38, lathe: 0.42, cncmill: 0.45,
+  welder: 0.36, compressor: 0.5, bandsaw: 0.42, drillpress: 0.48, soldering: 0.32,
+  lasercutter: 0.4, grinder: 0.34, planer: 0.38, router: 0.36,
+  filingcabinet: 0.88, filedrawer: 0.34, folder: 0.28,
 }
 
 /** Kinds you can walk over / through — no collision box. */
@@ -103,6 +127,8 @@ interface SceneRefs {
   fixtureObjs: Map<string, THREE.Object3D[]>
   boxObjs: Map<string, THREE.Object3D[]>
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number }
+  /** Room floor outline in world XZ coords (`.y` = Z). */
+  outline: Point[]
   eyeH: number
   playerR: number
   speed: number
@@ -112,7 +138,9 @@ interface SceneRefs {
   /** Animated world dressing (clouds, floating rocks). */
   dressing: Dressing
   /** Door/stairs hotspots for walk-up travel prompts. */
-  portals: { key: string; x: number; z: number; sel: Selection }[]
+  portals: { key: string; x: number; z: number; sel: DoorPortalSel }[]
+  /** Wall-integrated doors with swing animation. */
+  doors: WalkDoor[]
   /** World positions the item finder can target (container + loose items). */
   boxPos: Map<string, { x: number; z: number }>
   loosePos: Map<string, { x: number; z: number }>
@@ -123,7 +151,7 @@ interface SceneRefs {
   beaconUpdate: (t: number) => void
 }
 
-type Selection =
+type WalkSelection =
   | { kind: 'box'; id: string; label: string }
   | { kind: 'portal'; roomId: string; label: string; portalKind: string }
   | { kind: 'exit'; label: string; portalKind: string }
@@ -156,10 +184,15 @@ export interface WalkSceneProps {
   /** Open a tapped container; omit (tours) to hide the Open action. Legacy — prefer
    *  the built-in in-world container drawer when `items` is provided. */
   onOpenBox?: (boxId: string) => void
-  /** Travel through a linked stairs/door portal. */
-  onTravel: (roomId: string) => void
+  /** Travel through linked stairs (tours / standalone rooms). Doors use building world walk-through. */
+  onTravel?: (roomId: string) => void
   /** Walk out through an unlinked door — back to the world island. */
-  onExitOutside?: () => void
+  onExitOutside?: (info: {
+    door?: WalkDoor
+    yaw: number
+    camX: number
+    camZ: number
+  }) => void
   /** Move an item into another container; omit to disable the pickup game. */
   onMoveItem?: (itemId: string, toBoxId: string) => void | Promise<void>
   /** Drop the held item loose into the world at a spot. */
@@ -168,8 +201,16 @@ export interface WalkSceneProps {
   onMoveFixture?: (fixtureId: string, x: number, y: number) => void | Promise<void>
   /** Reposition a container (normalized 0-1 coords). */
   onMoveBox?: (boxId: string, x: number, y: number) => void | Promise<void>
+  /** Scale a container footprint by a factor (live resize from inside the walkthrough). */
+  onResizeBox?: (boxId: string, factor: number) => void | Promise<void>
+  /** Eat one serving of a held food item — logs provenance. */
+  onEatItem?: (itemId: string) => void | Promise<void>
   /** Scale a fixture's footprint by a factor (live resize from inside the walkthrough). */
   onResizeFixture?: (fixtureId: string, factor: number) => void | Promise<void>
+  /** Capture a photo and apply it as the walkthrough wall texture. */
+  onSetWallTexture?: (blob: Blob) => void | Promise<void>
+  /** Room id → name, for door destination labels. */
+  roomNames?: Map<string, string>
   /** Item id to auto-highlight on load (deep link from Find). */
   initialFindId?: string
 }
@@ -191,22 +232,29 @@ export function WalkScene({
   onPlaceItem,
   onMoveFixture,
   onMoveBox,
+  onResizeBox,
+  onEatItem,
   onResizeFixture,
+  onSetWallTexture,
+  roomNames,
   initialFindId,
 }: WalkSceneProps) {
   const hostRef = useRef<HTMLDivElement>(null)
   const joyRef = useRef<HTMLDivElement>(null)
   const knobRef = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<SceneRefs | null>(null)
-  const modeRef = useRef<WalkMode>(getSavedSceneMode())
+  const modeRef = useRef<WalkMode>(getSavedWalkMode())
   const yawRef = useRef(0)
   const pitchRef = useRef(-0.1)
   const moveRef = useRef({ x: 0, y: 0 })
   /** Camera state preserved across scene rebuilds (item moves re-query data). */
   const camSaveRef = useRef<{ pos: THREE.Vector3; yaw: number; pitch: number; target: THREE.Vector3 } | null>(null)
   const grabbedRef = useRef<{ kind: 'fixture' | 'box'; id: string } | null>(null)
-  const [mode, setMode] = useState<WalkMode>(getSavedSceneMode())
-  const [selected, setSelected] = useState<Selection>(null)
+  const [mode, setMode] = useState<WalkMode>(getSavedWalkMode())
+  const [fpsLocked, setFpsLocked] = useState(false)
+  useWalkKeyboard(mode === 'walk', moveRef)
+  useFpsPointerLook(mode === 'walk', hostRef, yawRef, pitchRef, setFpsLocked)
+  const [selected, setSelected] = useState<WalkSelection>(null)
   const [held, setHeld] = useState<{ id: string; label: string } | null>(null)
   const [grabbed, setGrabbed] = useState<{ kind: 'fixture' | 'box'; id: string; label: string } | null>(null)
   // Item finder: pick something → glowing beacon + live direction HUD.
@@ -222,12 +270,29 @@ export function WalkScene({
   } | null>(null)
   /** In-world container browser — grab items without leaving the walkthrough. */
   const [browseBox, setBrowseBox] = useState<{ id: string; label: string } | null>(null)
+  const [eatMsg, setEatMsg] = useState<string | null>(null)
   const findTargetRef = useRef<FindTargetInfo | null>(null)
   findTargetRef.current = findTarget
   const findHudRef = useRef<HTMLDivElement>(null)
   const autoPortalRef = useRef<string | null>(null)
-  const selectedRef = useRef<Selection>(null)
+  const traveledDoorRef = useRef<string | null>(null)
+  const onTravelRef = useRef(onTravel)
+  const onExitOutsideRef = useRef(onExitOutside)
+  onTravelRef.current = onTravel
+  onExitOutsideRef.current = onExitOutside
+  const selectedRef = useRef<WalkSelection>(null)
   selectedRef.current = selected
+
+  const exitToWorld = (door?: WalkDoor) => {
+    const s = sceneRef.current
+    if (!s || !onExitOutsideRef.current) return
+    onExitOutsideRef.current({
+      door,
+      yaw: yawRef.current,
+      camX: s.camera.position.x,
+      camZ: s.camera.position.z,
+    })
+  }
 
   // Traveling through a portal swaps rooms in place — clear stale state.
   useEffect(() => {
@@ -240,7 +305,13 @@ export function WalkScene({
     grabbedRef.current = null
     camSaveRef.current = null
     autoPortalRef.current = null
+    traveledDoorRef.current = null
   }, [room.id])
+
+  useEffect(() => {
+    void startWorldAmbience()
+    return () => stopWorldAmbience()
+  }, [])
 
   // Build the scene once data is in.
   useEffect(() => {
@@ -257,6 +328,7 @@ export function WalkScene({
       looseItems ?? [],
       decorModels,
       objectUrls,
+      roomNames ?? new Map(),
     )
     sceneRef.current = refs
 
@@ -292,6 +364,22 @@ export function WalkScene({
       if (s) {
         if (modeRef.current === 'orbit') {
           s.orbit.update()
+          const panR = s.speed * 1.1
+          s.orbit.target.x = THREE.MathUtils.clamp(
+            s.orbit.target.x,
+            s.center.x - panR,
+            s.center.x + panR,
+          )
+          s.orbit.target.z = THREE.MathUtils.clamp(
+            s.orbit.target.z,
+            s.center.z - panR,
+            s.center.z + panR,
+          )
+          s.orbit.target.y = THREE.MathUtils.clamp(
+            s.orbit.target.y,
+            s.eyeH * 0.1,
+            s.eyeH * 1.4,
+          )
         } else {
           // Walk: joystick moves on the ground plane relative to yaw.
           const { x, y } = moveRef.current
@@ -300,13 +388,21 @@ export function WalkScene({
             const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw))
             const right = new THREE.Vector3(-fwd.z, 0, fwd.x)
             const delta = fwd
-              .multiplyScalar(-y * s.speed * dt)
+              .multiplyScalar(y * s.speed * dt)
               .add(right.multiplyScalar(x * s.speed * dt))
             const p = s.camera.position.add(delta)
-            p.x = Math.min(s.bounds.maxX, Math.max(s.bounds.minX, p.x))
-            p.z = Math.min(s.bounds.maxZ, Math.max(s.bounds.minZ, p.z))
             p.y = s.eyeH
-            resolveCollisions(p, s.colliders, s.playerR, grabbedRef.current?.id)
+            const pos = { x: p.x, z: p.z }
+            constrainInsideRoom2D(
+              pos,
+              s.outline,
+              s.bounds,
+              s.colliders,
+              s.playerR,
+              grabbedRef.current?.id,
+            )
+            p.x = pos.x
+            p.z = pos.z
           }
           s.camera.rotation.set(pitchRef.current, yawRef.current, 0, 'YXZ')
         }
@@ -326,26 +422,87 @@ export function WalkScene({
               // Looking level/up: hold it a fixed distance ahead.
               t = Math.max(s.W, s.H) * 0.25
             }
-            const px = Math.min(
-              s.bounds.maxX,
-              Math.max(s.bounds.minX, s.camera.position.x + fwdRay.x * t),
-            )
-            const pz = Math.min(
-              s.bounds.maxZ,
-              Math.max(s.bounds.minZ, s.camera.position.z + fwdRay.z * t),
-            )
+            const px = s.camera.position.x + fwdRay.x * t
+            const pz = s.camera.position.z + fwdRay.z * t
+            const pos = { x: px, z: pz }
+            if (g.kind === 'box') {
+              const box = boxes.find((b) => b.id === g.id)
+              const fp = box ? containerFootprint(box) : { w: 0.11, h: 0.11 }
+              constrainPlacedObject2D(
+                pos,
+                s.outline,
+                fp.w * s.W * 0.5,
+                fp.h * s.H * 0.5,
+                0,
+                s.colliders,
+                g.id,
+              )
+            } else {
+              const f = fixtures.find((fx) => fx.id === g.id)
+              if (f && isWallFixtureKind(f.kind)) {
+                const normOutline =
+                  room.shape?.kind === 'poly' && room.shape.points.length >= 3
+                    ? room.shape.points
+                    : [
+                        { x: 0, y: 0 },
+                        { x: 1, y: 0 },
+                        { x: 1, y: 1 },
+                        { x: 0, y: 1 },
+                      ]
+                const slid = slideWallFixtureWorld(
+                  normOutline,
+                  0,
+                  0,
+                  s.W,
+                  s.H,
+                  pos.x,
+                  pos.z,
+                )
+                pos.x = slid.x
+                pos.z = slid.z
+              } else {
+                const f2 = fixtures.find((fx) => fx.id === g.id)
+                const fw = (f2?.w ?? 0.1) * s.W * 0.5
+                const fh = (f2?.h ?? 0.1) * s.H * 0.5
+                const rotY = f2 ? (-f2.rotation * Math.PI) / 180 : 0
+                constrainPlacedObject2D(pos, s.outline, fw, fh, rotY, s.colliders, g.id)
+              }
+            }
             for (const o of objs) {
-              o.position.x = px
-              o.position.z = pz
+              o.position.x = pos.x
+              o.position.z = pos.z
             }
           }
         }
 
-        // Walk-up travel: stepping close to a door/stairs pops the travel chip.
+        if (modeRef.current === 'walk') {
+          updateWalkDoors(
+            s.doors,
+            s.colliders,
+            s.camera.position.x,
+            s.camera.position.z,
+            s.W,
+            dt,
+            undefined,
+            (door) => exitToWorld(door),
+            traveledDoorRef,
+            (id) => onTravelRef.current?.(id),
+          )
+        }
+
+        // Walk-up travel: stepping close to stairs pops the travel chip.
         if (modeRef.current === 'walk' && !grabbedRef.current) {
           const r = Math.max(s.W, s.H) * 0.12
           let near: (typeof s.portals)[number] | null = null
           for (const p of s.portals) {
+            const sel = p.sel
+            if (
+              sel &&
+              (sel.kind === 'portal' || sel.kind === 'exit') &&
+              sel.portalKind === 'door'
+            ) {
+              continue
+            }
             const dx = s.camera.position.x - p.x
             const dz = s.camera.position.z - p.z
             if (dx * dx + dz * dz < r * r) {
@@ -390,7 +547,7 @@ export function WalkScene({
         }
 
         s.beaconUpdate(now / 1000)
-        s.dressing.update(dt)
+        s.dressing.update(dt, s.camera.position)
         s.renderer.render(s.scene, s.camera)
       }
       raf = requestAnimationFrame(clockTick)
@@ -423,7 +580,7 @@ export function WalkScene({
       for (const url of objectUrls) URL.revokeObjectURL(url)
       sceneRef.current = null
     }
-  }, [room, fixtures, boxes, items, looseItems, decorModels])
+  }, [room, fixtures, boxes, items, looseItems, decorModels, roomNames])
 
   // Look-around + tap handling. React props (not effects) so the listeners
   // exist whenever the canvas does — the page initially renders a loader,
@@ -448,7 +605,7 @@ export function WalkScene({
     l.lastX = e.clientX
     l.lastY = e.clientY
     if (Math.abs(e.clientX - l.downX) + Math.abs(e.clientY - l.downY) > 8) l.moved = true
-    if (modeRef.current === 'walk') {
+    if (modeRef.current === 'walk' && document.pointerLockElement !== hostRef.current) {
       yawRef.current -= dx * 0.0045
       pitchRef.current = Math.max(-1.2, Math.min(1.2, pitchRef.current - dy * 0.0045))
     }
@@ -469,7 +626,7 @@ export function WalkScene({
     const ray = new THREE.Raycaster()
     ray.setFromCamera(ndc, s.camera)
     const hits = ray.intersectObjects(s.tappables, true)
-    let found: Selection = null
+    let found: WalkSelection = null
     for (const hit of hits) {
       let obj: THREE.Object3D | null = hit.object
       while (obj) {
@@ -527,7 +684,8 @@ export function WalkScene({
       x /= len
       y /= len
     }
-    moveRef.current = { x, y }
+    // Screen Y grows downward — negate so push-up = forward (matches WASD W).
+    moveRef.current = { x, y: -y }
     setKnob(x, y)
   }
   const onJoyDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -577,8 +735,28 @@ export function WalkScene({
       for (const o of objs ?? []) setGhost(o, false)
       const nx = Math.min(1, Math.max(0, obj.position.x / s.W))
       const ny = Math.min(1, Math.max(0, obj.position.z / s.H))
-      if (g.kind === 'fixture') await onMoveFixture?.(g.id, nx, ny)
-      else await onMoveBox?.(g.id, nx, ny)
+      if (g.kind === 'fixture') {
+        const f = fixtures.find((fx) => fx.id === g.id)
+        if (f && isWallFixtureKind(f.kind)) {
+          const normOutline =
+            room.shape?.kind === 'poly' && room.shape.points.length >= 3
+              ? room.shape.points
+              : [
+                  { x: 0, y: 0 },
+                  { x: 1, y: 0 },
+                  { x: 1, y: 1 },
+                  { x: 0, y: 1 },
+                ]
+          const slid = slideWallFixtureWorld(normOutline, 0, 0, s.W, s.H, obj.position.x, obj.position.z)
+          await fixturesRepo.update(g.id, {
+            x: slid.nx,
+            y: slid.ny,
+            rotation: slid.rotation,
+          })
+        } else {
+          await onMoveFixture?.(g.id, nx, ny)
+        }
+      } else await onMoveBox?.(g.id, nx, ny)
     }
   }
 
@@ -602,6 +780,23 @@ export function WalkScene({
     setSelected(null)
     await onMoveItem?.(h.id, boxId)
   }
+
+  const resolveItem = (id: string): Item | undefined =>
+    (items ?? []).find((i) => i.id === id) ?? (looseItems ?? []).find((i) => i.id === id)
+
+  const eatItem = async (itemId: string) => {
+    const it = resolveItem(itemId)
+    if (!it || !isEdible(it) || !onEatItem) return
+    await onEatItem(itemId)
+    setHeld(null)
+    setSelected(null)
+    setEatMsg(`🍽️ Ate 1 serving of ${it.name}`)
+    window.setTimeout(() => setEatMsg(null), 2500)
+  }
+
+  const heldItem = held ? resolveItem(held.id) : undefined
+  const selectedItem =
+    selected?.kind === 'item' ? resolveItem(selected.id) : undefined
 
   /* ------------------------------ item finder ------------------------------ */
 
@@ -696,8 +891,10 @@ export function WalkScene({
       }
     }
     if (!point) point = s.camera.position.clone()
-    const nx = Math.min(0.98, Math.max(0.02, point.x / s.W))
-    const ny = Math.min(0.98, Math.max(0.02, point.z / s.H))
+    const pos = { x: point.x, z: point.z }
+    constrainInsideRoom2D(pos, s.outline, s.bounds, s.colliders, s.W * 0.02)
+    const nx = Math.min(0.98, Math.max(0.02, pos.x / s.W))
+    const ny = Math.min(0.98, Math.max(0.02, pos.z / s.H))
     if (fixtureId) {
       const fx = fixtures.find((f) => f.id === fixtureId)
       if (fx && UNDERABLE.has(fx.kind)) {
@@ -743,6 +940,7 @@ export function WalkScene({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900">
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_42%,rgba(15,23,42,0.5)_100%)]" />
       <div
         ref={hostRef}
         className="absolute inset-0 touch-none"
@@ -751,6 +949,9 @@ export function WalkScene({
         onPointerUp={onHostUp}
         onPointerCancel={onHostUp}
       />
+      {mode === 'walk' && fpsLocked && (
+        <div className="pointer-events-none absolute left-1/2 top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/70 bg-white/20 shadow-[0_0_8px_rgba(255,255,255,0.5)]" />
+      )}
 
       {/* Top bar */}
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between p-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
@@ -772,6 +973,19 @@ export function WalkScene({
               className="rounded-full px-2.5 py-1 text-sm text-white/80"
             >
               🔎
+            </button>
+          )}
+          {onSetWallTexture && (
+            <button
+              type="button"
+              title="Wall texture photo"
+              onClick={async () => {
+                const blob = await captureItemPhoto()
+                if (blob) await onSetWallTexture(blob)
+              }}
+              className="rounded-full px-2.5 py-1 text-sm text-white/80"
+            >
+              🧱
             </button>
           )}
           {(
@@ -838,8 +1052,18 @@ export function WalkScene({
         </div>
       ) : held ? (
         <div className="pointer-events-none absolute inset-x-0 top-16 flex justify-center">
-          <div className="pointer-events-auto flex items-center gap-2 rounded-full bg-amber-500/95 py-1.5 pl-4 pr-2 text-xs font-bold text-white shadow-lg">
-            ✋ {held.label} — stash in a container, or
+          <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded-full bg-amber-500/95 py-1.5 pl-4 pr-2 text-xs font-bold text-white shadow-lg">
+            ✋ {held.label} —
+            {onEatItem && heldItem && isEdible(heldItem) && (
+              <button
+                type="button"
+                onClick={() => void eatItem(held.id)}
+                className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-white"
+              >
+                🍽️ Eat
+              </button>
+            )}
+            stash in a container, or
             {onPlaceItem && (
               <button
                 type="button"
@@ -857,6 +1081,12 @@ export function WalkScene({
               ✕
             </button>
           </div>
+        </div>
+      ) : eatMsg ? (
+        <div className="pointer-events-none absolute inset-x-0 top-16 flex justify-center">
+          <p className="rounded-full bg-emerald-600/95 px-4 py-2 text-xs font-bold text-white shadow-lg">
+            {eatMsg}
+          </p>
         </div>
       ) : grabbed ? (
         <div className="pointer-events-none absolute inset-x-0 top-16 flex justify-center">
@@ -879,10 +1109,14 @@ export function WalkScene({
           </div>
         </div>
       ) : (
-        <p className="pointer-events-none absolute inset-x-0 top-16 text-center text-[11px] font-medium text-white/60">
+        <p className="pointer-events-none absolute inset-x-0 top-16 text-center text-[11px] font-medium text-white/70">
           {mode === 'orbit'
-            ? 'Drag to orbit · pinch to zoom · tap things'
-            : 'Stick to move · drag to look · tap items & furniture'}
+            ? 'Drag to orbit · scroll/pinch to zoom · tap to select'
+            : isDesktopWeb()
+              ? fpsLocked
+                ? 'WASD move · mouse look · Esc to release · tap to interact'
+                : 'Click world to capture mouse · WASD move · tap to interact'
+              : 'Stick to move · drag to look · tap items & furniture'}
         </p>
       )}
 
@@ -1039,11 +1273,15 @@ export function WalkScene({
         </div>
       )}
 
-      {/* Joystick */}
+      {/* Joystick — touch; keyboard (WASD) on desktop */}
       {mode === 'walk' && (
-        <div
-          ref={joyRef}
-          className="absolute bottom-8 left-6 h-28 w-28 touch-none rounded-full border-2 border-white/25 bg-white/10 backdrop-blur"
+        <>
+          <p className="absolute bottom-8 left-6 hidden rounded-full bg-slate-900/70 px-3 py-2 text-xs font-semibold text-white/80 backdrop-blur lg:block">
+            WASD move · {isDesktopWeb() ? 'click + mouse look' : 'drag to look'}
+          </p>
+          <div
+            ref={joyRef}
+            className="absolute bottom-8 left-6 h-28 w-28 touch-none rounded-full border-2 border-white/25 bg-white/10 backdrop-blur lg:hidden"
           onPointerDown={onJoyDown}
           onPointerMove={onJoyMove}
           onPointerUp={onJoyUp}
@@ -1054,9 +1292,8 @@ export function WalkScene({
             className="absolute left-1/2 top-1/2 -ml-7 -mt-7 h-14 w-14 rounded-full bg-white/70 shadow-lg transition-transform duration-75"
           />
         </div>
+        </>
       )}
-
-      {/* Selection chip */}
       {selected && (
         <div className="absolute inset-x-0 bottom-8 flex justify-center">
           <div className="flex items-center gap-2 rounded-full bg-slate-900/85 py-2 pl-4 pr-2 text-white shadow-xl backdrop-blur">
@@ -1070,16 +1307,27 @@ export function WalkScene({
             </span>
 
             {selected.kind === 'item' && !held && (
-              <button
-                type="button"
-                onClick={() => {
-                  setHeld({ id: selected.id, label: selected.label })
-                  setSelected(null)
-                }}
-                className="rounded-full bg-amber-500 px-3 py-1 text-xs font-bold"
-              >
-                ✋ Pick up
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHeld({ id: selected.id, label: selected.label })
+                    setSelected(null)
+                  }}
+                  className="rounded-full bg-amber-500 px-3 py-1 text-xs font-bold"
+                >
+                  ✋ Pick up
+                </button>
+                {onEatItem && selectedItem && isEdible(selectedItem) && (
+                  <button
+                    type="button"
+                    onClick={() => void eatItem(selected.id)}
+                    className="rounded-full bg-emerald-600 px-3 py-1 text-xs font-bold"
+                  >
+                    🍽️ Eat
+                  </button>
+                )}
+              </>
             )}
 
             {selected.kind === 'box' && held && (
@@ -1121,6 +1369,24 @@ export function WalkScene({
                 ✋ Grab
               </button>
             )}
+            {selected.kind === 'box' && onResizeBox && !held && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void onResizeBox(selected.id, 1 / 1.15)}
+                  className="rounded-full bg-white/15 px-2.5 py-1 text-xs font-bold"
+                >
+                  ➖
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void onResizeBox(selected.id, 1.15)}
+                  className="rounded-full bg-white/15 px-2.5 py-1 text-xs font-bold"
+                >
+                  ➕
+                </button>
+              </>
+            )}
 
             {selected.kind === 'fixture' && onResizeFixture && (
               <>
@@ -1150,7 +1416,7 @@ export function WalkScene({
               </button>
             )}
 
-            {selected.kind === 'portal' && (
+            {selected.kind === 'portal' && onTravel && selected.portalKind !== 'door' && (
               <button
                 type="button"
                 onClick={() => onTravel(selected.roomId)}
@@ -1159,10 +1425,15 @@ export function WalkScene({
                 Travel →
               </button>
             )}
+            {selected.kind === 'portal' && selected.portalKind === 'door' && room.buildingId && (
+              <span className="rounded-full bg-white/10 px-3 py-1 text-xs text-white/80">
+                Walk through in building world
+              </span>
+            )}
             {selected.kind === 'exit' && onExitOutside && (
               <button
                 type="button"
-                onClick={onExitOutside}
+                onClick={() => exitToWorld()}
                 className="rounded-full bg-emerald-500 px-3 py-1 text-xs font-bold"
               >
                 🏝️ Go outside
@@ -1192,6 +1463,15 @@ export function RoomWalkPage() {
   const findId = searchParams.get('find') ?? undefined
 
   const room = useLiveQuery(() => (roomId ? roomsRepo.get(roomId) : undefined), [roomId])
+  const building = useLiveQuery(
+    () => (room?.buildingId ? buildingsRepo.get(room.buildingId) : undefined),
+    [room?.buildingId],
+  )
+  const allRooms = useLiveQuery(() => db.rooms.toArray(), [])
+  const roomNames = useMemo(
+    () => new Map((allRooms ?? []).map((r) => [r.id, r.name])),
+    [allRooms],
+  )
   const boxes = useLiveQuery(
     () => (roomId ? containersRepo.listByRoom(roomId) : []),
     [roomId],
@@ -1228,6 +1508,23 @@ export function RoomWalkPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPro])
 
+  // Building rooms live on the island world — one continuous scene, not a separate walk page.
+  useEffect(() => {
+    if (!room?.buildingId || !building) return
+    const idx = (allRooms ?? []).findIndex((r) => r.id === room.id)
+    const at = spawnAtRoomCenter(room, Math.max(0, idx), building, allRooms ?? [])
+    navigate(buildingWorldWalkPath(room.buildingId), {
+      replace: true,
+      state: {
+        spawn: { ...at, find: findId, yaw: undefined },
+      },
+    })
+  }, [room, building, allRooms, findId, navigate])
+
+  if (room?.buildingId) {
+    return <PageLoader />
+  }
+
   if (!room || !boxes || !fixtures || !items || !looseItems || !isPro) {
     return <PageLoader />
   }
@@ -1241,13 +1538,15 @@ export function RoomWalkPage() {
       looseItems={looseItems}
       decorModels={decorModels}
       initialFindId={findId}
-      onBack={() => navigate(-1)}
-      onTravel={(id) => navigate(`/rooms/${id}/walk`, { replace: true })}
-      onExitOutside={
-        room.buildingId
-          ? () => navigate(`/buildings/${room.buildingId}/world`, { replace: true })
-          : undefined
-      }
+      onBack={() => goBack(navigate, `/rooms/${room.id}/walk`, `/rooms/${room.id}`)}
+      onTravel={(id) => {
+        const target = allRooms?.find((r) => r.id === id)
+        if (target?.buildingId) {
+          navigate(`/buildings/${target.buildingId}/world`)
+          return
+        }
+        navigate(`/rooms/${id}/walk`, { replace: true })
+      }}
       onMoveItem={async (itemId, toBoxId) => {
         // The provenance hook logs the 'moved' event automatically; stashing
         // also clears any loose placement.
@@ -1283,6 +1582,19 @@ export function RoomWalkPage() {
       onMoveBox={async (boxId, x, y) => {
         await containersRepo.update(boxId, { x, y })
       }}
+      onResizeBox={async (boxId, factor) => {
+        const box = boxes?.find((b) => b.id === boxId)
+        if (!box) return
+        await containersRepo.update(boxId, scaleContainerFootprint(box, factor))
+      }}
+      onEatItem={async (itemId) => {
+        await itemsRepo.consumeServing(itemId, 'Ate in 3D walkthrough')
+      }}
+      onSetWallTexture={async (blob) => {
+        if (!roomId) return
+        await roomsRepo.update(roomId, { wallTexturePhoto: blob })
+      }}
+      roomNames={roomNames}
     />
   )
 }
@@ -1304,30 +1616,123 @@ function setGhost(root: THREE.Object3D, on: boolean) {
 }
 
 /** Push a point out of every collider it overlaps (oriented 2D boxes). */
-function resolveCollisions(
-  p: THREE.Vector3,
-  colliders: Collider[],
-  r: number,
-  skipId?: string,
+function loadLabelImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => resolve(img)
+    img.onerror = reject
+    img.src = src
+  })
+}
+
+/** Mini printed-label texture (QR + code) for box sides in the walkthrough. */
+async function createMiniLabelTexture(code: string, label: string): Promise<THREE.CanvasTexture> {
+  const W = 320
+  const H = 200
+  const canvas = document.createElement('canvas')
+  canvas.width = W
+  canvas.height = H
+  const ctx = canvas.getContext('2d')!
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, W, H)
+  ctx.strokeStyle = '#111111'
+  ctx.lineWidth = 4
+  ctx.strokeRect(6, 6, W - 12, H - 12)
+
+  const qrUrl = await QRCode.toDataURL(encodeBoxPayload(code), {
+    errorCorrectionLevel: 'M',
+    margin: 1,
+    width: 128,
+    color: { dark: '#000000', light: '#ffffff' },
+  })
+  const qrImg = await loadLabelImage(qrUrl)
+  const qrSize = H - 28
+  ctx.imageSmoothingEnabled = false
+  ctx.drawImage(qrImg, 12, 14, qrSize, qrSize)
+
+  const textX = qrSize + 28
+  const textW = W - textX - 16
+  ctx.fillStyle = '#000000'
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'middle'
+  ctx.font = 'bold 22px system-ui, sans-serif'
+  wrapLabelText(ctx, label, textX, 52, textW, 26, 2)
+  ctx.font = 'bold 20px ui-monospace, monospace'
+  ctx.fillText(code, textX, 108)
+  ctx.font = '600 11px system-ui, sans-serif'
+  ctx.fillStyle = '#333333'
+  ctx.fillText('MANTICORE ASSET ENGINE', textX, H - 22)
+
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+
+function wrapLabelText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  maxW: number,
+  lineH: number,
+  maxLines: number,
 ) {
-  for (const c of colliders) {
-    if (skipId && c.id === skipId) continue
-    const dx = p.x - c.cx
-    const dz = p.z - c.cz
-    const cos = Math.cos(c.rotY)
-    const sin = Math.sin(c.rotY)
-    // World → collider-local.
-    let lx = dx * cos + dz * sin
-    let lz = -dx * sin + dz * cos
-    const px = c.hw + r - Math.abs(lx)
-    const pz = c.hd + r - Math.abs(lz)
-    if (px <= 0 || pz <= 0) continue
-    // Push out along the shallower axis.
-    if (px < pz) lx += (lx >= 0 ? 1 : -1) * px
-    else lz += (lz >= 0 ? 1 : -1) * pz
-    // Local → world.
-    p.x = c.cx + lx * cos - lz * sin
-    p.z = c.cz + lx * sin + lz * cos
+  const words = text.trim().split(/\s+/)
+  let line = ''
+  let ly = y
+  let lines = 0
+  for (const word of words) {
+    const test = line ? `${line} ${word}` : word
+    if (ctx.measureText(test).width > maxW && line) {
+      ctx.fillText(line, x, ly)
+      line = word
+      ly += lineH
+      lines++
+      if (lines >= maxLines) return
+    } else {
+      line = test
+    }
+  }
+  if (line && lines < maxLines) ctx.fillText(line, x, ly)
+}
+
+/** Stick realistic mini QR labels on the four vertical faces (not top/bottom). */
+async function attachBoxQrLabels(
+  box: Box,
+  parent: THREE.Object3D,
+  size: number,
+  halfH: number,
+  userData: Record<string, unknown>,
+  tappables: THREE.Object3D[],
+  track: (obj: THREE.Object3D) => void,
+) {
+  const tex = await createMiniLabelTexture(box.code, box.label)
+  const labelW = size * 0.62
+  const labelH = size * 0.38
+  const geo = new THREE.PlaneGeometry(labelW, labelH)
+  const half = size / 2
+  const y = halfH * 0.52
+  const eps = size * 0.004
+  const sides = [
+    { x: 0, z: half + eps, ry: 0 },
+    { x: 0, z: -(half + eps), ry: Math.PI },
+    { x: half + eps, z: 0, ry: Math.PI / 2 },
+    { x: -(half + eps), z: 0, ry: -Math.PI / 2 },
+  ]
+  for (const s of sides) {
+    const mat = new THREE.MeshBasicMaterial({
+      map: tex,
+      transparent: true,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+    const plane = new THREE.Mesh(geo, mat)
+    plane.position.set(s.x, y, s.z)
+    plane.rotation.y = s.ry
+    plane.userData = userData
+    parent.add(plane)
+    tappables.push(plane)
+    track(plane)
   }
 }
 
@@ -1371,24 +1776,22 @@ function applyMode(
   yawRef: { current: number },
   pitchRef: { current: number },
 ) {
+  for (const m of s.wallMats) {
+    m.opacity = 1
+    m.transparent = false
+    m.depthWrite = true
+    m.needsUpdate = true
+  }
   if (mode === 'orbit') {
     s.orbit.enabled = true
-    for (const m of s.wallMats) {
-      m.opacity = 0.28
-      m.needsUpdate = true
-    }
     const dist = Math.max(s.bounds.maxX - s.bounds.minX, s.bounds.maxZ - s.bounds.minZ)
     s.camera.position.set(s.center.x + dist * 0.8, dist * 0.9, s.center.z + dist * 0.8)
     s.orbit.target.copy(s.center)
     s.orbit.update()
   } else {
     s.orbit.enabled = false
-    for (const m of s.wallMats) {
-      m.opacity = 0.92
-      m.needsUpdate = true
-    }
-    // Drop to eye level at the room center, facing "north".
-    s.camera.position.set(s.center.x, s.eyeH, s.bounds.maxZ - (s.bounds.maxZ - s.bounds.minZ) * 0.15)
+    const spawn = findSafeSpawn2D(s.outline, s.bounds, s.colliders, s.playerR)
+    s.camera.position.set(spawn.x, s.eyeH, spawn.z)
     yawRef.current = 0
     pitchRef.current = -0.05
     s.camera.rotation.set(pitchRef.current, yawRef.current, 0, 'YXZ')
@@ -1404,6 +1807,7 @@ function buildScene(
   looseItems: Item[],
   decorModels: Map<string, Blob> | undefined,
   objectUrls: string[],
+  roomNames: Map<string, string>,
 ): SceneRefs {
   const W = room.mapWidth
   const H = room.mapHeight
@@ -1450,54 +1854,60 @@ function buildScene(
     maxZ: Math.max(...outline.map((p) => p.y)),
   })
 
-  // Walls: warm plaster with a slate baseboard and a thin top cap so they
-  // read as real architecture instead of floating glass panes.
+  // Walls: solid boxes with door cutouts; optional photo texture.
   const wallMats: THREE.MeshLambertMaterial[] = []
-  for (let i = 0; i < outline.length; i++) {
-    const a = outline[i]!
-    const b = outline[(i + 1) % outline.length]!
-    const len = Math.hypot(b.x - a.x, b.y - a.y)
-    if (len < 1e-6) continue
-    const mx = (a.x + b.x) / 2
-    const mz = (a.y + b.y) / 2
-    const rot = -Math.atan2(b.y - a.y, b.x - a.x)
-
-    const mat = new THREE.MeshLambertMaterial({
-      color: 0xf3eee6,
-      transparent: true,
-      opacity: 0.28,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    })
-    wallMats.push(mat)
-    const wall = new THREE.Mesh(new THREE.PlaneGeometry(len, wallH), mat)
-    wall.position.set(mx, wallH / 2, mz)
-    wall.rotation.y = rot
-    scene.add(wall)
-
-    const trimMat = new THREE.MeshLambertMaterial({
-      color: 0x8b9bb0,
-      transparent: true,
-      opacity: 0.5,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    })
-    wallMats.push(trimMat)
-    const baseboard = new THREE.Mesh(new THREE.PlaneGeometry(len, wallH * 0.07), trimMat)
-    baseboard.position.set(mx, wallH * 0.035, mz)
-    baseboard.rotation.y = rot
-    scene.add(baseboard)
-    const cap = new THREE.Mesh(new THREE.PlaneGeometry(len, wallH * 0.03), trimMat)
-    cap.position.set(mx, wallH * 0.985, mz)
-    cap.rotation.y = rot
-    scene.add(cap)
+  const colliders: Collider[] = []
+  const walkDoors: WalkDoor[] = []
+  const portals: SceneRefs['portals'] = []
+  const texLoader = new THREE.TextureLoader()
+  let wallTex: THREE.Texture | null = null
+  if (room.wallTexturePhoto) {
+    const url = URL.createObjectURL(room.wallTexturePhoto)
+    objectUrls.push(url)
+    wallTex = texLoader.load(url)
+    wallTex.wrapS = wallTex.wrapT = THREE.RepeatWrapping
+    wallTex.colorSpace = THREE.SRGBColorSpace
   }
 
-  const tappables: THREE.Object3D[] = []
-  const colliders: Collider[] = []
+  const doorFixtures = fixtures.filter((f) => f.kind === 'door')
+  const windowFixtures = fixtures.filter((f) => f.kind === 'window')
   const fixtureObjs = new Map<string, THREE.Object3D[]>()
+  const tappables: THREE.Object3D[] = []
+  const loader = new GLTFLoader()
+  buildRoomWalls(
+    scene,
+    outline,
+    wallH,
+    S,
+    W,
+    H,
+    wallTex,
+    doorFixtures,
+    windowFixtures,
+    roomNames,
+    colliders,
+    wallMats,
+    tappables,
+    walkDoors,
+    portals,
+    {
+      fixtureObjs,
+      decorSkins: decorModels,
+      gltfLoader: loader,
+      objectUrls,
+      traverseForPortal: (portal, doorX, doorZ) => {
+        if (portal.kind !== 'exit') return null
+        const cx = outline.reduce((s, p) => s + p.x, 0) / outline.length
+        const cz = outline.reduce((s, p) => s + p.y, 0) / outline.length
+        const dx = doorX - cx
+        const dz = doorZ - cz
+        const len = Math.hypot(dx, dz) || 1
+        return { x: doorX + (dx / len) * S * 0.06, z: doorZ + (dz / len) * S * 0.06 }
+      },
+    },
+  )
+
   const boxObjs = new Map<string, THREE.Object3D[]>()
-  const portals: SceneRefs['portals'] = []
   const boxPos = new Map<string, { x: number; z: number }>()
   const loosePos = new Map<string, { x: number; z: number }>()
   const track = (map: Map<string, THREE.Object3D[]>, id: string, obj: THREE.Object3D) => {
@@ -1507,7 +1917,6 @@ function buildScene(
   // Fixtures: scanned GLB meshes when available, else extruded boxes with
   // emoji billboards. Linked stairs/doors become tappable portals; everything
   // is tappable for grab-and-move.
-  const loader = new GLTFLoader()
 
   /**
    * Bake brightness/contrast into a loaded model's textures (one-time canvas
@@ -1551,13 +1960,15 @@ function buildScene(
     })
   }
   for (const f of fixtures) {
+    if (f.kind === 'door' || f.kind === 'window') continue // built into walls
+
     const spec = fixtureSpec(f.kind)
     const fw = f.w * W
     const fh = f.h * H
     const fH3 = wallH * (KIND_HEIGHT[f.kind] ?? 0.35)
     // Doors & stairs are ALWAYS portals: linked ones travel to their room,
     // unlinked ones lead outside (back to the world island).
-    const isPortalKind = f.kind === 'stairs' || f.kind === 'door'
+    const isPortalKind = f.kind === 'stairs'
     const portal = isPortalKind && f.linkRoomId
     const userData: Record<string, unknown> = portal
       ? { linkRoomId: f.linkRoomId, label: f.name, portalKind: f.kind }
@@ -1663,28 +2074,39 @@ function buildScene(
     if (it.status != null && it.status !== 'owned') continue
     ;(itemsByBox.get(it.boxId) ?? itemsByBox.set(it.boxId, []).get(it.boxId)!).push(it)
   }
-  const texLoader = new THREE.TextureLoader()
-
-  // Containers: real GLB if scanned, else colored cube + icon/emoji billboard.
+  // Containers: real GLB if scanned, else colored cube with side QR labels.
   for (const b of boxes) {
     if (b.x == null || b.y == null) continue
-    const size = S * 0.055
+    const fp = containerFootprint(b)
+    const sizeW = fp.w * W
+    const sizeD = fp.h * H
+    const size = containerWorldSpan(b, W, H, S)
     const px = b.x * W
     const pz = b.y * H
+    const halfH = size * 0.45
     let topY = size * 0.9 // where items stack; raised for GLB models
+    const boxUserData = { boxId: b.id, label: b.label }
 
     boxPos.set(b.id, { x: px, z: pz })
-    colliders.push({ id: b.id, cx: px, cz: pz, hw: size * 0.7, hd: size * 0.7, rotY: 0 })
+    colliders.push({
+      id: b.id,
+      cx: px,
+      cz: pz,
+      hw: sizeW * 0.55,
+      hd: sizeD * 0.55,
+      rotY: 0,
+    })
+
+    const holder = new THREE.Group()
+    holder.userData = boxUserData
+    holder.position.set(px, 0, pz)
+    scene.add(holder)
+    tappables.push(holder)
+    track(boxObjs, b.id, holder)
 
     if (b.model3d) {
       const url = URL.createObjectURL(b.model3d)
       objectUrls.push(url)
-      const holder = new THREE.Group()
-      holder.userData = { boxId: b.id, label: b.label }
-      holder.position.set(px, 0, pz)
-      scene.add(holder)
-      tappables.push(holder)
-      track(boxObjs, b.id, holder)
       topY = size * 1.85
       loader.load(url, (gltf) => {
         const obj = gltf.scene
@@ -1698,32 +2120,23 @@ function buildScene(
       })
     } else {
       const cube = new THREE.Mesh(
-        new THREE.BoxGeometry(size, size * 0.9, size),
+        new THREE.BoxGeometry(sizeW, size * 0.9, sizeD),
         new THREE.MeshLambertMaterial({ color: b.color || '#6366f1' }),
       )
-      cube.position.set(px, size * 0.45, pz)
-      cube.userData = { boxId: b.id, label: b.label }
-      scene.add(cube)
-      tappables.push(cube)
-      track(boxObjs, b.id, cube)
-
-      let tex: THREE.Texture | null = null
-      if (b.modelIcon) {
-        const url = URL.createObjectURL(b.modelIcon)
-        objectUrls.push(url)
-        tex = texLoader.load(url)
-      } else {
-        tex = emojiSprite(containerEmoji(b.containerType), emojiCache)
-      }
-      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }))
-      const sSize = size * 1.4
-      sprite.scale.set(sSize, sSize, 1)
-      sprite.position.set(px, size * 0.9 + sSize * 0.55, pz)
-      sprite.userData = { boxId: b.id, label: b.label }
-      scene.add(sprite)
-      tappables.push(sprite)
-      track(boxObjs, b.id, sprite)
+      cube.position.set(0, halfH, 0)
+      cube.userData = boxUserData
+      holder.add(cube)
     }
+
+    void attachBoxQrLabels(
+      b,
+      holder,
+      Math.max(sizeW, sizeD),
+      b.model3d ? size * 0.65 : halfH,
+      boxUserData,
+      tappables,
+      (obj) => track(boxObjs, b.id, obj),
+    )
 
     // Items: little pickable tokens arranged in a ring on the container.
     // Photo billboard when the item has one, else a color-hashed cube.
@@ -1914,10 +2327,12 @@ function buildScene(
   orbit.enableDamping = true
   orbit.dampingFactor = 0.08
   orbit.maxPolarAngle = Math.PI / 2 - 0.04
-  orbit.minDistance = S * 0.15
-  orbit.maxDistance = S * 3
+  orbit.minDistance = S * 0.12
+  orbit.maxDistance = S * 6.5
+  orbit.panSpeed = 0.45
+  orbit.target.copy(center)
 
-  const pad = S * 0.03
+  const pad = S * 0.004
   return {
     renderer,
     scene,
@@ -1934,6 +2349,7 @@ function buildScene(
       minZ: Math.min(...outline.map((p) => p.y)) + pad,
       maxZ: Math.max(...outline.map((p) => p.y)) - pad,
     },
+    outline,
     eyeH,
     playerR: S * 0.025,
     speed: S * 0.45,
@@ -1942,6 +2358,7 @@ function buildScene(
     H,
     dressing,
     portals,
+    doors: walkDoors,
     boxPos,
     loosePos,
     floorMesh,

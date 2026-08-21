@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { containersRepo, tagsRepo } from '@/db/repositories'
 import { db } from '@/db/database'
 import { parseScanPayload } from '@/lib/qr'
-import { isNativePlatform } from '@/lib/platform'
+import { isNativePlatform, hasWebCamera, hasWebQrScan } from '@/lib/platform'
 import { TopBar } from '@/components/layout/TopBar'
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
@@ -13,6 +13,7 @@ import { ChevronRightIcon, EditIcon, HelpIcon, ScanIcon, SearchIcon, TagIcon } f
 import { isNfcSupported, readNfcTag, NfcError } from '@/features/tags/nfc'
 import { scanQrCode, ScanError } from './scanner'
 import { isOcrSupported, scanWrittenCode, OcrError } from './ocr'
+import { WebQrScanModal } from './WebQrScanModal'
 
 type Status =
   | { kind: 'idle' }
@@ -29,11 +30,13 @@ interface CorrectionPrompt {
 export function ScanPage() {
   const navigate = useNavigate()
   const native = isNativePlatform()
+  const webScanSupported = hasWebCamera() || hasWebQrScan()
   const [status, setStatus] = useState<Status>({ kind: 'idle' })
   const [manualCode, setManualCode] = useState('')
   const [search, setSearch] = useState('')
   const [nfcSupported, setNfcSupported] = useState(false)
   const [correction, setCorrection] = useState<CorrectionPrompt | null>(null)
+  const [webScanOpen, setWebScanOpen] = useState(false)
   const ocrSupported = isOcrSupported()
 
   useEffect(() => {
@@ -285,10 +288,25 @@ export function ScanPage() {
                 QR &amp; NFC tags are faster.
               </p>
             </Card>
+          ) : webScanSupported ? (
+            <Card className="flex flex-col gap-2.5 p-4">
+              <p className="text-sm text-slate-500">
+                On PC, scan with your webcam or upload a photo of a QR sticker. You can also
+                enter a code manually below.
+              </p>
+              <Button
+                block
+                disabled={busy}
+                leftIcon={<ScanIcon width={18} height={18} />}
+                onClick={() => setWebScanOpen(true)}
+              >
+                Scan QR code
+              </Button>
+            </Card>
           ) : (
             <Card className="p-4 text-sm text-slate-500">
-              Camera and NFC scanning run in the Android app. In the browser, look up a
-              container by entering its code below.
+              This browser cannot access a camera for QR scanning. Enter the container or tag
+              code below.
             </Card>
           )}
         </section>
@@ -331,6 +349,16 @@ export function ScanPage() {
           if (code) void resolveRaw(code)
         }}
         onCancel={() => setCorrection(null)}
+      />
+
+      <WebQrScanModal
+        open={webScanOpen}
+        onClose={() => setWebScanOpen(false)}
+        onResult={(raw) => {
+          setWebScanOpen(false)
+          setStatus({ kind: 'idle' })
+          void resolveRaw(raw)
+        }}
       />
     </>
   )

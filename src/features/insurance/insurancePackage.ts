@@ -56,6 +56,7 @@ const EVENT_LABEL: Record<ItemEvent['type'], string> = {
   lost: 'Lost',
   stolen: 'Stolen',
   donated: 'Donated',
+  consumed: 'Consumed (eaten)',
   restored: 'Back in possession',
 }
 

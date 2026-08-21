@@ -1,15 +1,16 @@
 import { useNavigate } from 'react-router-dom'
 import { Card } from '@/components/ui/Card'
 import { ChevronRightIcon } from '@/components/ui/Icon'
+import { ProfileAvatar } from '@/features/profile/ProfileAvatar'
 import { useGame } from './useGame'
 import { cosmetic } from './cosmetics'
 import { boostDef, boostTimeLeft } from './boosts'
 import { activeBoosts, freeSpinAvailable } from './wallet'
 
 /**
- * Dashboard player progress card: level, prestige, XP bar, streak, wallet,
- * and today's quest count. Tapping opens the Progress page; the cart button
- * jumps straight to the coin store.
+ * Dashboard player progress card: profile, level, prestige, XP bar, streak,
+ * wallet, and today's quest count. Tapping opens Progress; avatar edits stop
+ * navigation.
  */
 export function PlayerCard() {
   const game = useGame()
@@ -32,14 +33,12 @@ export function PlayerCard() {
       onClick={() => navigate('/achievements')}
       className="cursor-pointer overflow-hidden bg-gradient-to-br from-violet-600 via-indigo-600 to-indigo-800 p-4 text-white shadow-md transition active:scale-[0.99]"
     >
-      <div className="flex items-center gap-3.5">
-        <div className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-white/15 ring-2 ring-white/40">
-          <span className="text-[10px] font-semibold uppercase tracking-wide text-indigo-100">
-            LVL
-          </span>
-          <span className="absolute inset-0 flex items-center justify-center pt-3 text-xl font-extrabold">
-            {game.level.level}
-          </span>
+      <div className="flex items-start gap-3.5">
+        <div className="flex shrink-0 flex-col items-center gap-1">
+          <ProfileAvatar size="lg" editable onClick={(e) => e.stopPropagation()} />
+          <p className="text-xs font-extrabold tracking-wide text-indigo-100">
+            Level {game.level.level}
+          </p>
         </div>
 
         <div className="min-w-0 flex-1">

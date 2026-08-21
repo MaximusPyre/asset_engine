@@ -2,13 +2,15 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { usePro } from '@/features/pro/ProContext'
 import { PRO_MONTHLY_DIAMONDS } from '@/features/pro/config'
+import { isSurfaceEnabled } from '@/features/product/surface'
 import { useGame } from './useGame'
 import { applyTheme } from './cosmetics'
-import { grantLevelCoins, grantMonthlyDiamonds, useWallet } from './wallet'
+import { grantLevelCoins, useWallet } from './wallet'
+import { grantMonthlyDiamondsSecure } from '@/features/account/walletCloud'
 import { installActivityTracking } from './activity'
 import { installProvenanceTracking } from '@/features/items/provenance'
 
-const TOAST_MS = 4500
+const TOAST_MS = 3200
 
 /**
  * Global achievement celebration + the game's economy daemon. Mounted once in
@@ -21,6 +23,7 @@ export function AchievementToast() {
   const { isPro } = usePro()
   const wallet = useWallet()
   const navigate = useNavigate()
+  const showAchievements = isSurfaceEnabled('achievements')
 
   // Streak fuel: watch all cataloguing writes.
   useEffect(() => {
@@ -38,38 +41,35 @@ export function AchievementToast() {
   useEffect(() => {
     if (!ready) return
     grantLevelCoins(level.level)
-    if (isPro) grantMonthlyDiamonds(PRO_MONTHLY_DIAMONDS)
+    if (isPro) void grantMonthlyDiamondsSecure(PRO_MONTHLY_DIAMONDS)
   }, [ready, level.level, isPro])
 
   useEffect(() => {
-    if (!recentUnlock) return
+    if (!recentUnlock || !showAchievements) return
     const timer = setTimeout(dismissUnlock, TOAST_MS)
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recentUnlock?.id])
+  }, [recentUnlock?.id, showAchievements])
 
-  if (!recentUnlock) return <LootToasts />
+  if (!showAchievements || !recentUnlock) return <LootToasts />
 
-  // Top of the screen, compact, and swipe-proof: celebrations must never sit
-  // on top of form buttons or the bottom nav while someone is working.
+  // Quiet, compact toast — Settings is the home for the full list.
   return (
     <div className="pointer-events-none fixed inset-x-0 top-[max(env(safe-area-inset-top),0.5rem)] z-50 flex justify-center px-4">
       <button
         type="button"
         onClick={() => {
           dismissUnlock()
-          navigate('/achievements')
+          navigate('/settings')
         }}
-        className="pointer-events-auto flex max-w-xs animate-toast-pop items-center gap-2.5 rounded-full border border-amber-300/60 bg-gradient-to-br from-amber-50 to-orange-50 py-1.5 pl-3 pr-4 shadow-lg"
+        className="pointer-events-auto flex max-w-xs animate-toast-pop items-center gap-2 rounded-xl border border-slate-200 bg-white/95 py-1.5 pl-2.5 pr-3 shadow-md"
       >
-        <span className="text-xl">{recentUnlock.emoji}</span>
+        <span className="text-base">{recentUnlock.emoji}</span>
         <span className="min-w-0 text-left">
-          <span className="block truncate text-xs font-bold text-slate-800">
+          <span className="block truncate text-xs font-semibold text-slate-800">
             {recentUnlock.title}
           </span>
-          <span className="block text-[10px] font-semibold text-amber-700">
-            Achievement · +{recentUnlock.coins} 🪙
-          </span>
+          <span className="block text-[10px] text-slate-500">+{recentUnlock.coins} 🪙</span>
         </span>
       </button>
     </div>
@@ -90,6 +90,14 @@ function LootToasts() {
     const onLoot = (e: Event) => {
       const message = String((e as CustomEvent).detail ?? '')
       if (!message) return
+      // Lean surface: hide spin/gacha flash.
+      if (
+        !isSurfaceEnabled('spinWheel') &&
+        !isSurfaceEnabled('decorGacha') &&
+        (message.includes('🎡') || /spin|gacha/i.test(message))
+      ) {
+        return
+      }
       const id = nextId++
       setQueue((q) => [...q.slice(-2), { id, message }])
       setTimeout(() => {
@@ -107,7 +115,7 @@ function LootToasts() {
       {queue.map((t) => (
         <div
           key={t.id}
-          className="animate-toast-pop rounded-full border border-emerald-300/60 bg-gradient-to-r from-emerald-50 to-teal-50 px-3.5 py-1 text-xs font-bold text-emerald-800 shadow-md"
+          className="animate-toast-pop rounded-full border border-emerald-200 bg-white px-3.5 py-1 text-xs font-semibold text-emerald-800 shadow-sm"
         >
           {t.message}
         </div>

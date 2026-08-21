@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useNavigate } from 'react-router-dom'
 import { db } from '@/db/database'
 import { TopBar } from '@/components/layout/TopBar'
 import { Card } from '@/components/ui/Card'
@@ -21,7 +20,6 @@ import type { DecorItem } from '@/types'
  * packs open with a card-flip reveal.
  */
 export function DecorPacksPage() {
-  const navigate = useNavigate()
   const wallet = useWallet()
   const decor = useLiveQuery(() => db.decor.orderBy('createdAt').reverse().toArray(), [])
   const [busyBuy, setBusyBuy] = useState<string | null>(null)
@@ -77,7 +75,7 @@ export function DecorPacksPage() {
 
   return (
     <>
-      <TopBar title="Decor Packs" subtitle="AI-forged cosmetics — digital only" back={() => navigate(-1)} />
+      <TopBar title="Decor Packs" subtitle="AI-forged cosmetics — digital only" back />
 
       <div className="flex flex-col gap-4 p-4">
         <Card className="flex items-center justify-between bg-gradient-to-r from-violet-600 to-fuchsia-600 p-4 text-white">

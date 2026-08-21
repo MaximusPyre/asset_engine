@@ -1,0 +1,16 @@
+name = "manticore-print-station"
+main = "worker.js"
+compatibility_date = "2026-06-01"
+
+# Deploy (use local wrangler — avoids npx ENOTEMPTY errors):
+#   cd server/manticore-print-station && npm install
+#   npm run kv:create    # first time only; paste id below if new
+#   npx wrangler secret put APP_SECRET
+#   npm run deploy
+[[kv_namespaces]]
+binding = "PACKS"
+id = "89a8f2badb0d45b28ed7a51e68e40b5c"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"

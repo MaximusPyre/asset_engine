@@ -36,7 +36,8 @@ export function BuildingsListPage() {
       <TopBar
         title="Locations"
         subtitle="Buildings and their connected rooms"
-        back={() => navigate('/tree')}
+        back
+        backTo="/"
         actions={
           <>
             <Button

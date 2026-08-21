@@ -4,6 +4,7 @@ import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/cn'
 import { formatCurrency } from '@/lib/format'
+import { ProfileAvatar } from '@/features/profile/ProfileAvatar'
 import { useGame } from './useGame'
 import type { AchievementState } from './useGame'
 import { collectionStates, type CollectionState } from './collections'
@@ -30,24 +31,31 @@ export function AchievementsPage() {
         back
       />
       <div className="flex flex-col gap-4 p-4 pb-8">
-        {/* Level + prestige summary */}
+        {/* Profile + level summary */}
         <Card className="overflow-hidden bg-gradient-to-br from-violet-600 via-indigo-600 to-indigo-800 p-5 text-white shadow-md">
-          <div className="flex items-baseline justify-between">
+          <div className="flex flex-col items-center gap-2 text-center">
+            <ProfileAvatar size="xl" editable />
             <p className="text-2xl font-extrabold">Level {game.level.level}</p>
+            <p className="text-sm font-medium text-indigo-200">{game.title}</p>
+          </div>
+
+          <div className="mt-4 flex items-baseline justify-between">
+            <p className="text-xs font-semibold uppercase tracking-wide text-indigo-100">
+              Progress to level {game.level.level + 1}
+            </p>
             <p className="text-sm font-semibold text-indigo-100">
               🪙 {game.coins.toLocaleString()} · 💎 {game.diamonds.toLocaleString()}
             </p>
           </div>
-          <p className="text-sm font-medium text-indigo-200">{game.title}</p>
-          <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-white/20">
+          <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-white/20">
             <div
               className="h-full rounded-full bg-gradient-to-r from-amber-300 to-amber-400 transition-all duration-700"
               style={{ width: `${Math.max(game.level.progress * 100, 3)}%` }}
             />
           </div>
           <p className="mt-1.5 text-[11px] font-medium text-indigo-100">
-            {game.level.current.toLocaleString()} / {game.level.needed.toLocaleString()} XP to
-            level {game.level.level + 1} · {game.xp.toLocaleString()} XP total
+            {game.level.current.toLocaleString()} / {game.level.needed.toLocaleString()} XP ·{' '}
+            {game.xp.toLocaleString()} XP total
           </p>
 
           {/* Prestige strip */}

@@ -54,7 +54,16 @@ export function VisitPage() {
           <p className="text-sm leading-relaxed text-indigo-100">
             Tours are furnished 3D homes shared by other collectors — geometry
             and furniture only, never their items or valuables. Stroll around,
-            take the stairs, get inspired.
+            take the stairs, get inspired. When live MMO visits land, you'll meet
+            friends in the same home using this code.
+          </p>
+        </Card>
+
+        <Card className="border-indigo-100 bg-indigo-50/60 p-4">
+          <p className="text-xs leading-relaxed text-indigo-900">
+            <strong>Hosting?</strong> Open any location → tap{' '}
+            <strong>Publish home code</strong> to get your shareable code. Friends
+            enter it here on the Visit tab.
           </p>
         </Card>
 

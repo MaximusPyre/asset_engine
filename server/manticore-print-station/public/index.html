@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Manticore Print Station</title>
+  <style>
+    :root { font-family: system-ui, sans-serif; color: #0f172a; background: #f1f5f9; }
+    body { margin: 0; padding: 24px 16px 48px; max-width: 720px; margin-inline: auto; }
+    h1 { font-size: 1.35rem; margin: 0 0 4px; }
+    .sub { color: #64748b; font-size: 0.9rem; margin-bottom: 20px; }
+    .card { background: #fff; border-radius: 16px; padding: 16px; box-shadow: 0 1px 3px rgb(0 0 0 / 8%); margin-bottom: 16px; }
+    label { display: block; font-size: 0.75rem; font-weight: 600; color: #64748b; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.04em; }
+    input[type=text], select { width: 100%; box-sizing: border-box; padding: 12px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 1rem; }
+    input[type=text].code { font-family: ui-monospace, monospace; letter-spacing: 0.25em; text-transform: uppercase; text-align: center; font-weight: 700; }
+    button { border: none; border-radius: 12px; padding: 12px 16px; font-size: 0.95rem; font-weight: 600; cursor: pointer; }
+    .btn-primary { background: #4f46e5; color: #fff; width: 100%; }
+    .btn-secondary { background: #e2e8f0; color: #0f172a; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+    .row button { flex: 1; min-width: 120px; }
+    .err { color: #b91c1c; font-size: 0.85rem; margin-top: 8px; }
+    .ok { color: #047857; font-size: 0.85rem; margin-top: 8px; }
+    .list { max-height: 360px; overflow: auto; border: 1px solid #e2e8f0; border-radius: 12px; }
+    .item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid #f1f5f9; }
+    .item:last-child { border-bottom: none; }
+    .item code { font-family: ui-monospace, monospace; font-size: 0.8rem; color: #6366f1; }
+    .item small { display: block; color: #64748b; font-size: 0.75rem; }
+    .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 0.85rem; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>🖨️ Manticore Print Station</h1>
+  <p class="sub">Enter the code from the app on your phone. Print labels to your PC’s thermal printer — no DroidPrint needed.</p>
+
+  <div class="card" id="loadCard">
+    <label for="code">Print code</label>
+    <input id="code" class="code" type="text" maxlength="8" placeholder="PL8K2M" autocomplete="off" />
+    <div class="row">
+      <button type="button" class="btn-primary" id="loadBtn">Load labels</button>
+    </div>
+    <p class="err hidden" id="loadErr"></p>
+  </div>
+
+  <div class="card hidden" id="packCard">
+    <p style="margin:0 0 12px;font-weight:600" id="packTitle"></p>
+    <div class="toolbar">
+      <span id="countLbl"></span>
+      <button type="button" class="btn-secondary" id="selAllBtn">Select all</button>
+    </div>
+    <div class="list" id="list"></div>
+
+    <div style="margin-top:16px">
+      <label for="size">Label size</label>
+      <select id="size" disabled>
+        <option value="57,32" selected>2.25 × 1.25 in (Dymo 30334)</option>
+      </select>
+    </div>
+
+    <div class="row">
+      <button type="button" class="btn-primary" id="printBtn">🖨️ Print selected</button>
+      <button type="button" class="btn-secondary" id="pdfBtn">⬇️ Download PDF</button>
+    </div>
+    <p class="err hidden" id="actErr"></p>
+    <p class="ok hidden" id="actOk"></p>
+  </div>
+
+  <div id="printRoot"></div>
+
+  <script type="module">
+    import QRCode from 'https://cdn.jsdelivr.net/npm/qrcode@1.5.4/+esm'
+
+    const $ = (id) => document.getElementById(id)
+    const params = new URLSearchParams(location.search)
+    if (params.get('code')) $('code').value = params.get('code')
+
+    let pack = null
+
+    function showErr(el, msg) {
+      el.textContent = msg
+      el.classList.remove('hidden')
+    }
+    function hideErr(el) { el.classList.add('hidden') }
+
+    async function loadPack() {
+      hideErr($('loadErr'))
+      const code = $('code').value.replace(/[^a-z0-9]/gi, '').toUpperCase()
+      if (code.length < 4) return showErr($('loadErr'), 'Enter the full code from the app.')
+      $('loadBtn').disabled = true
+      try {
+        const res = await fetch(`/api/print-packs/${code}`)
+        const data = await res.json()
+        if (!res.ok) throw new Error(data.error || 'Not found')
+        pack = data.pack
+        renderPack()
+      } catch (e) {
+        showErr($('loadErr'), e.message || 'Could not load pack.')
+      } finally {
+        $('loadBtn').disabled = false
+      }
+    }
+
+    function renderPack() {
+      $('packTitle').textContent = pack.title || 'Container labels'
+      $('list').innerHTML = ''
+      pack.labels.forEach((l, i) => {
+        const row = document.createElement('label')
+        row.className = 'item'
+        row.innerHTML = `<input type="checkbox" data-i="${i}" checked /><div><strong>${esc(l.label)}</strong>${l.kind !== 'anchor' ? `<code>${esc(l.code)}</code>` : ''}${l.roomName ? `<small>${esc(l.roomName)}</small>` : ''}</div>`
+        $('list').appendChild(row)
+      })
+      $('countLbl').textContent = `${pack.labels.length} labels`
+      $('packCard').classList.remove('hidden')
+    }
+
+    function esc(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+    }
+
+    function selectedLabels() {
+      const boxes = [...$('list').querySelectorAll('input[type=checkbox]:checked')]
+      return boxes.map((b) => pack.labels[Number(b.dataset.i)])
+    }
+
+    function parseSize() {
+      const [w, h] = $('size').value.split(',').map(Number)
+      return { widthMm: w, heightMm: h }
+    }
+
+    async function renderLabelCanvas(item, widthMm, heightMm) {
+      const dpi = 300
+      const W = Math.round((widthMm / 25.4) * dpi)
+      const H = Math.round((heightMm / 25.4) * dpi)
+      const canvas = document.createElement('canvas')
+      canvas.width = W
+      canvas.height = H
+      const ctx = canvas.getContext('2d')
+      ctx.fillStyle = '#fff'
+      ctx.fillRect(0, 0, W, H)
+      const qrPayload = item.qrPayload || `mae:box:${item.code}`
+      const qrUrl = await QRCode.toDataURL(qrPayload, { margin: 1, scale: 8 })
+      const img = new Image()
+      await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = qrUrl })
+      const pad = Math.round(Math.min(W, H) * 0.07)
+      const qrSize = Math.min(W - pad * 2, H * 0.55)
+      const qx = (W - qrSize) / 2
+      const qy = pad
+      ctx.drawImage(img, qx, qy, qrSize, qrSize)
+      ctx.fillStyle = '#000'
+      ctx.textAlign = 'center'
+      ctx.font = `bold ${Math.max(10, Math.round(H * 0.09))}px ui-monospace, monospace`
+      if (item.kind !== 'anchor') {
+        ctx.fillText(item.code, W / 2, qy + qrSize + (H - qy - qrSize) * 0.35)
+      }
+      ctx.font = `600 ${Math.max(9, Math.round(H * 0.08))}px system-ui, sans-serif`
+      const label = item.label.length > 18 ? item.label.slice(0, 17) + '…' : item.label
+      ctx.fillText(label, W / 2, qy + qrSize + (H - qy - qrSize) * (item.kind === 'anchor' ? 0.45 : 0.65))
+      if (item.roomName) {
+        ctx.font = `${Math.max(8, Math.round(H * 0.065))}px system-ui, sans-serif`
+        ctx.fillStyle = '#444'
+        ctx.fillText(item.roomName, W / 2, qy + qrSize + (H - qy - qrSize) * 0.88)
+      }
+      return canvas
+    }
+
+    async function buildPdfBlob(items) {
+      const { jsPDF } = await import('https://cdn.jsdelivr.net/npm/jspdf@2.5.2/+esm')
+      const { widthMm, heightMm } = parseSize()
+      let doc = null
+      for (const item of items) {
+        const canvas = await renderLabelCanvas(item, widthMm, heightMm)
+        const orient = widthMm >= heightMm ? 'landscape' : 'portrait'
+        if (!doc) doc = new jsPDF({ orientation: orient, unit: 'mm', format: [widthMm, heightMm] })
+        else doc.addPage([widthMm, heightMm], orient)
+        doc.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, widthMm, heightMm)
+      }
+      return doc.output('blob')
+    }
+
+    function mmToIn(mm) {
+      return (mm / 25.4).toFixed(4)
+    }
+
+    function buildLabelPrintHtml(imageDataUrls, widthMm, heightMm) {
+      const wIn = mmToIn(widthMm)
+      const hIn = mmToIn(heightMm)
+      const pages = imageDataUrls
+        .map((src) => `<div class="label"><img src="${src}" alt=""></div>`)
+        .join('')
+      return (
+        `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Manticore labels</title><style>` +
+        `@page{size:${wIn}in ${hIn}in;margin:0;}` +
+        `*{box-sizing:border-box;margin:0;padding:0;}` +
+        `.label{width:${wIn}in;height:${hIn}in;overflow:hidden;break-after:page;page-break-after:always;}` +
+        `.label:last-child{break-after:auto;page-break-after:auto;}` +
+        `.label img{width:${wIn}in;height:${hIn}in;display:block;object-fit:fill;image-rendering:pixelated;}` +
+        `@media print{html,body{width:${wIn}in;height:${hIn}in;}}` +
+        `</style></head><body>${pages}</body></html>`
+      )
+    }
+
+    function openPrintDocument(html) {
+      const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }))
+      let cleaned = false
+      const cleanup = () => {
+        if (cleaned) return
+        cleaned = true
+        URL.revokeObjectURL(url)
+      }
+      const win = window.open(url, '_blank')
+      if (!win) {
+        cleanup()
+        throw new Error('Pop-up blocked — allow pop-ups for this site, or use Download PDF.')
+      }
+
+      const pollClosed = setInterval(() => {
+        if (win.closed) { cleanup(); clearInterval(pollClosed) }
+      }, 500)
+      setTimeout(() => { cleanup(); clearInterval(pollClosed) }, 10 * 60 * 1000)
+
+      const imagesReady = () => {
+        try {
+          const imgs = [...win.document.images]
+          return imgs.length > 0 && imgs.every((i) => i.complete && i.naturalWidth > 0)
+        } catch {
+          return false
+        }
+      }
+
+      const runPrint = () => {
+        if (win.closed) return
+        if (!imagesReady()) {
+          setTimeout(runPrint, 100)
+          return
+        }
+        win.focus()
+        win.addEventListener('afterprint', () => {
+          cleanup()
+          try { win.close() } catch (_) {}
+        }, { once: true })
+        win.print()
+      }
+
+      win.addEventListener('load', () => setTimeout(runPrint, 150))
+    }
+
+    async function printSelected() {
+      hideErr($('actErr')); hideErr($('actOk'))
+      const items = selectedLabels()
+      if (!items.length) return showErr($('actErr'), 'Select at least one label.')
+      $('printBtn').disabled = true
+      try {
+        const { widthMm, heightMm } = parseSize()
+        const images = []
+        for (const item of items) {
+          const canvas = await renderLabelCanvas(item, widthMm, heightMm)
+          images.push(canvas.toDataURL('image/png'))
+        }
+        openPrintDocument(buildLabelPrintHtml(images, widthMm, heightMm))
+        showErr($('actOk'), `Opening print preview for ${items.length} label(s). Scale 100%, margins none, paper 2.25×1.25″.`)
+        $('actOk').classList.remove('err'); $('actOk').classList.add('ok')
+      } catch (e) {
+        showErr($('actErr'), e.message || 'Print failed.')
+      } finally {
+        $('printBtn').disabled = false
+      }
+    }
+
+    async function downloadPdf() {
+      hideErr($('actErr'))
+      const items = selectedLabels()
+      if (!items.length) return showErr($('actErr'), 'Select at least one label.')
+      const blob = await buildPdfBlob(items)
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(blob)
+      a.download = `manticore-labels-${$('code').value}.pdf`
+      a.click()
+    }
+
+    $('loadBtn').addEventListener('click', loadPack)
+    $('code').addEventListener('keydown', (e) => { if (e.key === 'Enter') loadPack() })
+    $('selAllBtn').addEventListener('click', () => {
+      const boxes = [...$('list').querySelectorAll('input[type=checkbox]')]
+      const all = boxes.every((b) => b.checked)
+      boxes.forEach((b) => { b.checked = !all })
+    })
+    $('printBtn').addEventListener('click', printSelected)
+    $('pdfBtn').addEventListener('click', downloadPdf)
+
+    if (params.get('code')) loadPack()
+  </script>
+</body>
+</html>

@@ -162,7 +162,7 @@ export async function appraiseItems(
     diamondsSpent = appraiseDiamondCost(items.length, isPro)
     if (effectiveDiamondBalance() < diamondsSpent) {
       throw new AppraiseError(
-        `This run costs ${diamondsSpent} 💎 and you have ${effectiveDiamondBalance()} 💎 — grab a pack in the Coin Store.`,
+        `This run costs ${diamondsSpent} 💎 and you have ${effectiveDiamondBalance()} 💎 — watch a rewarded ad for diamonds, or go Pro for monthly grants.`,
       )
     }
     if (

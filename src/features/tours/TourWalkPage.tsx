@@ -54,6 +54,7 @@ export function TourWalkPage() {
       onTravel={(id) => {
         if (world.rooms.some((r) => r.id === id)) setRoomId(id)
       }}
+      roomNames={new Map(world.rooms.map((r) => [r.id, r.name]))}
     />
   )
 }

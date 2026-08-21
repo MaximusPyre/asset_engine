@@ -22,3 +22,18 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+*.zip
+
+# Env / secrets / local cloud state
+.env
+.env.*
+!.env.example
+.wrangler/
+**/.wrangler/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+dev.vars
+
+# Cloudflare local runtime (explicit)
+server/**/.wrangler/

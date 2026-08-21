@@ -18,6 +18,7 @@ import { usePro } from '@/features/pro/ProContext'
 import { LabelDesigner } from './LabelDesigner'
 
 interface ContainerIdentitySectionProps {
+  containerId?: string
   code: string
   label: string
   roomName?: string
@@ -28,6 +29,7 @@ interface ContainerIdentitySectionProps {
  * This is the main "what do I do with this code?" surface on container detail.
  */
 export function ContainerIdentitySection({
+  containerId,
   code,
   label,
   roomName,
@@ -226,6 +228,22 @@ export function ContainerIdentitySection({
               >
                 Print / export label
               </Button>
+              {containerId && (
+                <Button
+                  block
+                  variant="secondary"
+                  leftIcon={isPro ? undefined : <LockIcon width={16} height={16} />}
+                  onClick={() =>
+                    isPro
+                      ? navigate(
+                          `/print-station/share?pick=${encodeURIComponent(containerId)}`,
+                        )
+                      : openPaywall('label')
+                  }
+                >
+                  Send to PC print station
+                </Button>
+              )}
               <Button variant="ghost" block disabled={!dataUrl} onClick={handleShare}>
                 Share QR only
               </Button>

@@ -32,6 +32,7 @@ const STATUS_EVENT: Record<Exclude<ItemStatus, 'owned'>, ItemEvent['type']> = {
   lost: 'lost',
   stolen: 'stolen',
   donated: 'donated',
+  consumed: 'consumed',
 }
 
 /**
@@ -86,6 +87,12 @@ export const STATUS_BADGE: Record<Exclude<ItemStatus, 'owned'>, string> = {
   lost: '❓ lost',
   stolen: '🚨 stolen',
   donated: '🎁 donated',
+  consumed: '🍽️ consumed',
+}
+
+/** True when the item can still be eaten (food with servings left). */
+export function isEdible(item: Item): boolean {
+  return item.itemKind === 'food' && isOwned(item) && (item.quantity ?? 0) > 0
 }
 
 let installed = false

@@ -1,0 +1,15 @@
+---
+description: After app changes, build and install debug APK to the connected Android device.
+globs:
+alwaysApply: true
+---
+
+# Android install after changes
+
+When you change the Manticore Asset Engine app (UI, features, version bumps, or Capacitor web assets):
+
+1. Run **`npm run android:install`** from the repo root (builds web, syncs Capacitor, installs debug APK via Gradle).
+2. Confirm the device is connected: `adb devices` should list an authorized phone.
+3. If install fails, report the error; do not skip the install step unless no device is connected.
+
+Use this instead of only `npm run build` when the user expects the app on their phone.

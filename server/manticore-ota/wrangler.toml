@@ -1,0 +1,19 @@
+name = "manticore-ota"
+main = "worker.js"
+compatibility_date = "2026-06-01"
+
+# Setup:
+#   cd server/manticore-ota && npm install
+#   npx wrangler r2 bucket create manticore-ota-bundles   # once
+#   npx wrangler secret put PUBLISH_SECRET
+#   npm run deploy
+#
+# App Capgo config:
+#   updateUrl = https://manticore-ota.<account>.workers.dev/api/updates
+
+[[r2_buckets]]
+binding = "BUNDLES"
+bucket_name = "manticore-ota-bundles"
+
+[vars]
+CHANNEL = "production"

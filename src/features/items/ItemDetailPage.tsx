@@ -15,6 +15,8 @@ import {
   resolveItemPath,
 } from '@/features/containers/location'
 import { usePro } from '@/features/pro/ProContext'
+import { DiamondAdSheet } from '@/features/pro/CapacityLimitSheet'
+import { isSurfaceEnabled } from '@/features/product/surface'
 import { useWallet, diamondBalance } from '@/features/game/wallet'
 import { appraiseDiamondCost } from '@/features/game/economy'
 import {
@@ -48,7 +50,7 @@ import type { ItemEvent } from '@/types'
 export function ItemDetailPage() {
   const { itemId } = useParams()
   const navigate = useNavigate()
-  const { isPro, openPaywall } = usePro()
+  const { isPro } = usePro()
   const wallet = useWallet()
 
   const item = useLiveQuery(
@@ -67,6 +69,7 @@ export function ItemDetailPage() {
   const [exporting, setExporting] = useState(false)
   const [delisting, setDelisting] = useState(false)
   const [delistMsg, setDelistMsg] = useState<string | null>(null)
+  const [diamondOpen, setDiamondOpen] = useState(false)
 
   const photoUrl = useObjectUrl(item ? primaryItemPhoto(item) ?? item.modelIcon : undefined)
   const gallery = itemPhotoList(item)
@@ -119,7 +122,6 @@ export function ItemDetailPage() {
   }
 
   const appraiseOne = async () => {
-    if (!isPro) return openPaywall('ai-value')
     setAppraising(true)
     setAppraiseMsg(null)
     try {
@@ -130,13 +132,14 @@ export function ItemDetailPage() {
         res.appraised > 0
           ? `✅ Appraised at ${formatCurrency(unit)} each${
               updated?.weightLb ? ` · ship weight ${updated.weightLb} lb` : ''
-            }${res.ebaySynced > 0 ? ' · eBay price synced' : ''}.`
+            }${isSurfaceEnabled('ebay') && res.ebaySynced > 0 ? ' · eBay price synced' : ''}.`
           : 'The AI couldn\u2019t price this one — add a brand/model to the name and retry.',
       )
     } catch (err) {
-      setAppraiseMsg(
-        err instanceof AppraiseError ? err.message : 'Appraisal failed — try again.',
-      )
+      const msg =
+        err instanceof AppraiseError ? err.message : 'Appraisal failed — try again.'
+      setAppraiseMsg(msg)
+      if (msg.includes('💎')) setDiamondOpen(true)
     } finally {
       setAppraising(false)
     }
@@ -212,7 +215,10 @@ export function ItemDetailPage() {
             <button
               type="button"
               className="text-left text-xs text-slate-500 underline-offset-2 active:underline"
-              onClick={openFindIn3D}
+              onClick={() => {
+                if (isSurfaceEnabled('world')) openFindIn3D()
+                else if (item.boxId) navigate(`/containers/${item.boxId}`)
+              }}
             >
               📍 {path}
             </button>
@@ -248,9 +254,11 @@ export function ItemDetailPage() {
               <p className="text-sm font-semibold text-slate-900">
                 {itemKindLabel(item.itemKind) || '📄 Document'}
               </p>
-              <Link to="/files" className="text-xs font-semibold text-brand-600">
-                Open vault →
-              </Link>
+              {isSurfaceEnabled('filesNav') && (
+                <Link to="/files" className="text-xs font-semibold text-brand-600">
+                  Open vault →
+                </Link>
+              )}
             </div>
             {docUrl && isImageMime(item.mimeType ?? item.fileBlob?.type) ? (
               <img src={docUrl} alt="" className="max-h-48 w-full rounded-lg object-contain" />
@@ -284,14 +292,23 @@ export function ItemDetailPage() {
         {/* Locate / quick actions */}
         <div className="grid grid-cols-2 gap-2">
           {(item.roomId || item.boxId) && (
-            <Button variant="secondary" onClick={openFindIn3D}>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                if (isSurfaceEnabled('world')) openFindIn3D()
+                else if (item.boxId) navigate(`/containers/${item.boxId}`)
+                else navigate('/find')
+              }}
+            >
               🔎 Find it
             </Button>
           )}
-          <Button variant="secondary" onClick={() => setResellOpen(true)}>
-            🏷️ Sell on eBay
-          </Button>
-          {item.resaleListingUrl && (
+          {isSurfaceEnabled('ebay') && (
+            <Button variant="secondary" onClick={() => setResellOpen(true)}>
+              🏷️ Sell on eBay
+            </Button>
+          )}
+          {isSurfaceEnabled('ebay') && item.resaleListingUrl && (
             <>
               <Button
                 variant="secondary"
@@ -310,7 +327,7 @@ export function ItemDetailPage() {
               )}
             </>
           )}
-          {item.model3d && (
+          {isSurfaceEnabled('world') && item.model3d && (
             <Button variant="secondary" disabled={exporting} onClick={() => void exportModel()}>
               {exporting ? 'Exporting…' : '🧊 Export 3D model'}
             </Button>
@@ -341,13 +358,17 @@ export function ItemDetailPage() {
                 <Spinner className="h-4 w-4" /> Appraising…
               </span>
             ) : (
-              `🤖 Appraise this item${cost > 0 ? ` · ${cost} 💎` : ''}${isPro ? '' : ' · PRO'}`
+              `🤖 Appraise this item${cost > 0 ? ` · ${cost} 💎` : ''}`
             )}
           </Button>
           {cost > 0 && balance < cost && (
-            <p className="text-xs text-amber-600">
-              You have {balance} 💎 — this costs {cost} 💎.
-            </p>
+            <button
+              type="button"
+              className="text-left text-xs font-semibold text-amber-700"
+              onClick={() => setDiamondOpen(true)}
+            >
+              You have {balance} 💎 — need {cost} 💎. Watch ads →
+            </button>
           )}
           {appraiseMsg && (
             <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-700">
@@ -386,6 +407,7 @@ export function ItemDetailPage() {
         />
       </Modal>
 
+      {isSurfaceEnabled('ebay') && (
       <ResellListSheet
         open={resellOpen}
         onClose={() => setResellOpen(false)}
@@ -400,6 +422,8 @@ export function ItemDetailPage() {
           })
         }}
       />
+      )}
+      <DiamondAdSheet open={diamondOpen} onClose={() => setDiamondOpen(false)} need={cost} />
     </>
   )
 }

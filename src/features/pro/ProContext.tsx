@@ -42,17 +42,13 @@ const ProContext = createContext<ProContextValue | null>(null)
 
 function readCachedOwned(): boolean {
   try {
-    return localStorage.getItem(OWNED_CACHE_KEY) === 'true'
+    if (localStorage.getItem(OWNED_CACHE_KEY) === 'true') return true
+    const raw = localStorage.getItem('manticore.pro.entitlement')
+    if (!raw) return false
+    const c = JSON.parse(raw) as { active?: boolean; until?: number }
+    return Boolean(c.active && (c.until ?? 0) > Date.now())
   } catch {
     return false
-  }
-}
-
-function writeCachedOwned(owned: boolean) {
-  try {
-    localStorage.setItem(OWNED_CACHE_KEY, String(owned))
-  } catch {
-    // ignore
   }
 }
 
@@ -76,7 +72,6 @@ export function ProProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void initBilling((state) => {
       setOwned(state.owned)
-      writeCachedOwned(state.owned)
       if (state.price) setPrice(state.price)
     })
     // Pick up any price already loaded.

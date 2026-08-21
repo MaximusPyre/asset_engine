@@ -1,6 +1,6 @@
 import { db } from '@/db/database'
 import { uuid } from '@/lib/ids'
-import { diamondBalance, spendDiamonds } from '@/features/game/wallet'
+import { effectiveDiamondBalance, spendDiamondsSecure } from '@/features/account/walletCloud'
 import { confirmDiamondSpend } from '@/features/game/diamondConfirm'
 import { decorPackDiamondCost, type DecorPackSize } from '@/features/game/economy'
 import {
@@ -207,7 +207,7 @@ export async function buyDecorPack(
 ): Promise<string> {
   if (!configured()) throw new Mesh3DError('Decor packs need Manticore Cloud.')
   const cost = decorPackDiamondCost(size)
-  if (diamondBalance() < cost) {
+  if (effectiveDiamondBalance() < cost) {
     throw new Mesh3DError(
       `You need ${cost} 💎 for a pack — grab diamonds in the Coin Store or go Pro for the monthly drop.`,
     )
@@ -250,7 +250,9 @@ export async function buyDecorPack(
   }
   // Charge proportionally if the provider hiccupped mid-pack.
   const charge = Math.ceil((cost * created.length) / size)
-  spendDiamonds(charge)
+  if (!(await spendDiamondsSecure(charge))) {
+    throw new Mesh3DError('Could not charge diamonds.')
+  }
   await db.decor.bulkAdd(created)
   return packId
 }
@@ -283,4 +285,28 @@ export async function advanceDecorTask(d: DecorItem): Promise<boolean> {
   const glb = await downloadGlb(state.url)
   await db.decor.update(d.id, { stage: 'ready', taskId: '', model3d: glb })
   return true
+}
+
+/**
+ * One-shot text-to-3D forge for god-mode world placeholders (preview → refine → GLB).
+ */
+export async function forgeWorldPropFromPrompt(prompt: string): Promise<Blob> {
+  if (!configured()) throw new Mesh3DError('Manticore Cloud required for forging.')
+  let taskId = await decorSubmit(prompt)
+  for (let i = 0; i < 90; i++) {
+    await new Promise((r) => setTimeout(r, 5000))
+    const st = await decorStatus(taskId)
+    if (st.status === 'FAILED') throw new Mesh3DError(st.error ?? 'Forge failed.')
+    if (st.status === 'COMPLETED') {
+      taskId = await decorRefine(taskId)
+      break
+    }
+  }
+  for (let i = 0; i < 90; i++) {
+    await new Promise((r) => setTimeout(r, 5000))
+    const st = await decorStatus(taskId)
+    if (st.status === 'FAILED') throw new Mesh3DError(st.error ?? 'Refine failed.')
+    if (st.status === 'COMPLETED' && st.url) return downloadGlb(st.url)
+  }
+  throw new Mesh3DError('Forge timed out — try again.')
 }

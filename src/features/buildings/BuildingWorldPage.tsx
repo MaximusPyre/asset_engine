@@ -1,393 +1,86 @@
-import { useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import * as THREE from 'three'
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { db } from '@/db/database'
-import { buildingsRepo, roomsRepo } from '@/db/repositories'
+import {
+  buildingsRepo,
+  containersRepo,
+  fixturesRepo,
+  itemsRepo,
+  roomsRepo,
+} from '@/db/repositories'
+import { worldPlaceholdersRepo } from '@/db/repositories/worldPlaceholders'
 import { uuid } from '@/lib/ids'
-import type { Building, Box, Fixture, GardenPlant, GardenPlantKind, Room } from '@/types'
+import type {
+  GardenPlant,
+  GardenPlantKind,
+  Item,
+  WorldPlaceholder,
+} from '@/types'
+import { isEdible } from '@/features/items/provenance'
+import { containerFootprint, scaleContainerFootprint } from '@/features/containers/containerFootprint'
 import { PageLoader } from '@/components/ui/Spinner'
 import { usePro } from '@/features/pro/ProContext'
+import { useWalkKeyboard } from '@/hooks/useWalkKeyboard'
+import { useFpsPointerLook } from '@/hooks/useFpsPointerLook'
+import { isDesktopWeb } from '@/lib/platform'
+import { goBack } from '@/lib/navigation'
+import { startCosmicAmbience, stopWorldAmbience } from '@/features/rooms/worldAmbience'
 import { useGame } from '@/features/game/useGame'
 import { spendCoins, addBonusCoins, emitLoot } from '@/features/game/wallet'
-import { floorStyle, type FloorStyleId } from '@/features/mapping/floorStyles'
-import { fixtureSpec } from '@/features/mapping/fixtureCatalog'
-import { containerEmoji } from '@/features/containers/containerTypes'
-import { autoTileRect } from './layout'
 import {
-  dressWorld,
-  makePlantMesh,
-  plantGrowth,
-  PLANT_DEFS,
-  type Dressing,
-} from '@/features/rooms/worldDressing'
+  pointInsideSlot,
+  worldToGardenNorm,
+} from './worldLayout'
+import { syncBuildingDoorLinksForBuilding } from './sharedWallDoors'
+import { type WorldWalkSpawn } from './worldWalkNav'
+import {
+  resolveBoxFindTarget,
+  resolveItemFindTarget,
+  yawToward,
+  type FindTargetInfo,
+} from '@/features/locate/worldFindTarget'
+import { type LoosePlacement } from '@/features/rooms/RoomWalkPage'
+import { setGhost } from '@/features/rooms/walkSceneContent'
+import { roomShapePoints } from './outline'
+import { isWallFixtureKind, slideWallFixtureWorld } from '@/features/rooms/wallFixtureSlide'
+import {
+  constrainInsideRoom2D,
+  constrainPlacedObject2D,
+} from '@/features/mapping/collision2d'
+import { PLANT_DEFS } from '@/features/rooms/worldDressing'
 import { getSavedSceneMode, saveSceneMode } from '@/features/rooms/sceneMode'
 import { RARITY_INFO } from '@/features/decor/decorPacks'
+import { findSlotAt } from '@/features/world/worldSceneGraph'
+import { useWorldScene } from '@/features/world/useWorldScene'
+import { applyModeSwitch } from '@/features/world/worldInput'
+import { WorldModeBar, modeHint } from '@/features/world/WorldModeBar'
+import { ForgeSheet } from '@/features/world/ForgeSheet'
+import {
+  ensureDefaultWorldPlaceholders,
+  syncBuildPlaceholders,
+} from '@/features/world/buildWizard'
+import { UNDERABLE_FIXTURES, type WorldMode, type WorldRefs, type WorldSelection } from '@/features/world/worldTypes'
+
+const UNDERABLE = UNDERABLE_FIXTURES
 
 /**
- * Manticore World — the whole building as one floating island. Every room
- * stands on the lawn where you placed it on the building map (upper floors
- * hover above, basements sit sunken), and the yard is yours to decorate:
- * plant flowers, bushes and trees with coins and watch them grow in real
- * time. Tap a room to walk inside it.
+ * Manticore World — cosmic habitat: multi-floor rooms, fly/god modes, Meshy forge placeholders.
  */
-
-type WorldMode = 'orbit' | 'walk'
-
-interface WorldRefs {
-  renderer: THREE.WebGLRenderer
-  scene: THREE.Scene
-  camera: THREE.PerspectiveCamera
-  orbit: OrbitControls
-  dressing: Dressing
-  tappables: THREE.Object3D[]
-  ground: THREE.Object3D[]
-  colliders: { cx: number; cz: number; hw: number; hd: number }[]
-  bounds: { minX: number; maxX: number; minZ: number; maxZ: number }
-  eyeH: number
-  speed: number
-  center: THREE.Vector3
-  W: number
-  H: number
-  S: number
-}
-
-const KIND_HEIGHT_DEFAULT = 0.5
-
-function emojiTexture(emoji: string, cache: Map<string, THREE.Texture>): THREE.Texture {
-  let tex = cache.get(emoji)
-  if (!tex) {
-    const canvas = document.createElement('canvas')
-    canvas.width = canvas.height = 128
-    const ctx = canvas.getContext('2d')!
-    ctx.font = '96px serif'
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.fillText(emoji, 64, 70)
-    tex = new THREE.CanvasTexture(canvas)
-    tex.colorSpace = THREE.SRGBColorSpace
-    cache.set(emoji, tex)
-  }
-  return tex
-}
-
-function labelTexture(text: string): THREE.Texture {
-  const canvas = document.createElement('canvas')
-  canvas.width = 512
-  canvas.height = 128
-  const ctx = canvas.getContext('2d')!
-  ctx.font = 'bold 52px system-ui, sans-serif'
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  // Pill behind the name keeps it readable against the sky.
-  const w = Math.min(490, ctx.measureText(text).width + 60)
-  ctx.fillStyle = 'rgba(15,23,42,0.72)'
-  ctx.beginPath()
-  ctx.roundRect(256 - w / 2, 22, w, 84, 42)
-  ctx.fill()
-  ctx.fillStyle = '#ffffff'
-  ctx.fillText(text, 256, 66)
-  const tex = new THREE.CanvasTexture(canvas)
-  tex.colorSpace = THREE.SRGBColorSpace
-  return tex
-}
-
-function buildWorld(
-  host: HTMLDivElement,
-  building: Building,
-  rooms: Room[],
-  fixtures: Fixture[],
-  boxes: Box[],
-  decorModels: Map<string, Blob>,
-  objectUrls: string[],
-): WorldRefs {
-  const W = building.mapWidth
-  const H = building.mapHeight
-  const S = Math.max(W, H)
-  const wallH = S * 0.055
-  const eyeH = wallH * 0.62
-  const emojiCache = new Map<string, THREE.Texture>()
-  const loader = new GLTFLoader()
-
-  const scene = new THREE.Scene()
-  const dressing = dressWorld(scene, { S, minX: 0, maxX: W, minZ: 0, maxZ: H })
-
-  const tappables: THREE.Object3D[] = []
-  const ground: THREE.Object3D[] = []
-  const colliders: { cx: number; cz: number; hw: number; hd: number }[] = []
-
-  // Invisible plate over the whole island for plant-placement raycasts.
-  const m = S * 0.55
-  const plate = new THREE.Mesh(
-    new THREE.PlaneGeometry(W + m * 2, H + m * 2).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ visible: false }),
-  )
-  plate.position.set(W / 2, 0.001 * S, H / 2)
-  scene.add(plate)
-  ground.push(plate)
-
-  /* ------------------------------- rooms ------------------------------- */
-  const fixturesByRoom = new Map<string, Fixture[]>()
-  for (const f of fixtures) {
-    ;(fixturesByRoom.get(f.roomId) ?? fixturesByRoom.set(f.roomId, []).get(f.roomId)!).push(f)
-  }
-  const boxesByRoom = new Map<string, Box[]>()
-  for (const b of boxes) {
-    if (b.roomId) {
-      ;(boxesByRoom.get(b.roomId) ?? boxesByRoom.set(b.roomId, []).get(b.roomId)!).push(b)
-    }
-  }
-
-  rooms.forEach((room, idx) => {
-    const rect = room.buildingRect ?? autoTileRect(idx)
-    const rx = rect.x * W
-    const rz = rect.y * H
-    const rw = rect.w * W
-    const rd = rect.h * H
-    const lvl = room.floor ?? 0
-    const floorY = lvl * wallH * 1.35
-    const style = floorStyle(room.floorStyle as FloorStyleId | undefined)
-    const slabT = S * 0.006
-    const userData = { roomId: room.id, label: room.name }
-
-    // Floor slab.
-    const slab = new THREE.Mesh(
-      new THREE.BoxGeometry(rw, slabT, rd),
-      new THREE.MeshLambertMaterial({ color: style.base }),
-    )
-    slab.position.set(rx + rw / 2, floorY + slabT / 2, rz + rd / 2)
-    slab.userData = userData
-    scene.add(slab)
-    tappables.push(slab)
-
-    // Hovering platform under upper floors / dark base under basements.
-    if (lvl !== 0) {
-      const pad = new THREE.Mesh(
-        new THREE.BoxGeometry(rw * 1.04, slabT * 1.6, rd * 1.04),
-        new THREE.MeshLambertMaterial({
-          color: lvl > 0 ? 0xcbd5e1 : 0x64748b,
-          transparent: true,
-          opacity: 0.8,
-        }),
-      )
-      pad.position.set(rx + rw / 2, floorY - slabT * 0.6, rz + rd / 2)
-      scene.add(pad)
-    }
-
-    // Walls: tinted by the room color, translucent so contents tease through.
-    const wallMat = new THREE.MeshLambertMaterial({
-      color: new THREE.Color(room.color).lerp(new THREE.Color('#ffffff'), 0.55),
-      transparent: true,
-      opacity: 0.46,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    })
-    const sides = [
-      { len: rw, x: rx + rw / 2, z: rz, rot: 0 },
-      { len: rw, x: rx + rw / 2, z: rz + rd, rot: 0 },
-      { len: rd, x: rx, z: rz + rd / 2, rot: Math.PI / 2 },
-      { len: rd, x: rx + rw, z: rz + rd / 2, rot: Math.PI / 2 },
-    ]
-    for (const side of sides) {
-      const wall = new THREE.Mesh(new THREE.PlaneGeometry(side.len, wallH), wallMat)
-      wall.position.set(side.x, floorY + wallH / 2, side.z)
-      wall.rotation.y = side.rot
-      wall.userData = userData
-      scene.add(wall)
-      tappables.push(wall)
-    }
-    // Ground-floor rooms are solid to the walking player (tap to enter).
-    if (lvl === 0) {
-      colliders.push(
-        { cx: rx + rw / 2, cz: rz, hw: rw / 2, hd: S * 0.004 },
-        { cx: rx + rw / 2, cz: rz + rd, hw: rw / 2, hd: S * 0.004 },
-        { cx: rx, cz: rz + rd / 2, hw: S * 0.004, hd: rd / 2 },
-        { cx: rx + rw, cz: rz + rd / 2, hw: S * 0.004, hd: rd / 2 },
-      )
-    }
-
-    // Name banner.
-    const banner = new THREE.Sprite(
-      new THREE.SpriteMaterial({ map: labelTexture(room.name), transparent: true, depthWrite: false }),
-    )
-    const bw = Math.max(rw * 0.8, S * 0.16)
-    banner.scale.set(bw, bw * 0.25, 1)
-    banner.position.set(rx + rw / 2, floorY + wallH * 1.35, rz + rd / 2)
-    banner.userData = userData
-    scene.add(banner)
-    tappables.push(banner)
-
-    // Furniture: scanned GLBs when available, else mini colored blocks.
-    for (const f of fixturesByRoom.get(room.id) ?? []) {
-      const spec = fixtureSpec(f.kind)
-      const fx = rx + f.x * rw
-      const fz = rz + f.y * rd
-      const fw = f.w * rw
-      const fd = f.h * rd
-      const fh = wallH * KIND_HEIGHT_DEFAULT * 0.8
-
-      if (f.model3d) {
-        const url = URL.createObjectURL(f.model3d)
-        objectUrls.push(url)
-        const holder = new THREE.Group()
-        holder.position.set(fx, floorY + slabT, fz)
-        holder.rotation.y = (-f.rotation * Math.PI) / 180
-        holder.userData = userData
-        scene.add(holder)
-        loader.load(url, (gltf) => {
-          const obj = gltf.scene
-          const bbox = new THREE.Box3().setFromObject(obj)
-          const dims = bbox.getSize(new THREE.Vector3())
-          const target = Math.max(fw, fd, fh)
-          const sc = (target / Math.max(dims.x, dims.y, dims.z, 1e-6)) * (f.model3dScale ?? 1)
-          obj.scale.setScalar(sc)
-          const c = bbox.getCenter(new THREE.Vector3())
-          obj.position.set(-c.x * sc, -bbox.min.y * sc, -c.z * sc)
-          holder.add(obj)
-        })
-      } else {
-        const block = new THREE.Mesh(
-          new THREE.BoxGeometry(Math.max(fw, S * 0.004), fh, Math.max(fd, S * 0.004)),
-          new THREE.MeshLambertMaterial({ color: spec.color }),
-        )
-        block.position.set(fx, floorY + slabT + fh / 2, fz)
-        block.rotation.y = (-f.rotation * Math.PI) / 180
-        block.userData = userData
-        scene.add(block)
-        tappables.push(block)
-      }
-    }
-
-    // Containers: tiny cubes with their emoji floating above.
-    for (const b of boxesByRoom.get(room.id) ?? []) {
-      if (b.x == null || b.y == null) continue
-      const size = Math.min(rw, rd) * 0.07 + S * 0.004
-      const px = rx + b.x * rw
-      const pz = rz + b.y * rd
-      const cube = new THREE.Mesh(
-        new THREE.BoxGeometry(size, size, size),
-        new THREE.MeshLambertMaterial({ color: b.color || '#6366f1' }),
-      )
-      cube.position.set(px, floorY + slabT + size / 2, pz)
-      cube.userData = userData
-      scene.add(cube)
-      const sprite = new THREE.Sprite(
-        new THREE.SpriteMaterial({
-          map: emojiTexture(containerEmoji(b.containerType), emojiCache),
-          transparent: true,
-        }),
-      )
-      sprite.scale.set(size * 1.1, size * 1.1, 1)
-      sprite.position.set(px, floorY + slabT + size * 1.35, pz)
-      scene.add(sprite)
-    }
-  })
-
-  /* ------------------------------- garden ------------------------------- */
-  for (const plant of building.garden ?? []) {
-    const userScale = plant.scale ?? 1
-    // Gacha decor pieces render their actual AI-built model.
-    const decorBlob = plant.decorId ? decorModels.get(plant.decorId) : undefined
-    if (decorBlob) {
-      const url = URL.createObjectURL(decorBlob)
-      objectUrls.push(url)
-      const holder = new THREE.Group()
-      holder.position.set(plant.x * W, 0, plant.y * H)
-      holder.userData = { decorPlantId: plant.id, decorId: plant.decorId }
-      scene.add(holder)
-      tappables.push(holder)
-      const target = S * 0.16 * userScale
-      loader.load(url, (gltf) => {
-        const obj = gltf.scene
-        const bbox = new THREE.Box3().setFromObject(obj)
-        const dims = bbox.getSize(new THREE.Vector3())
-        const scale = target / Math.max(dims.x, dims.y, dims.z, 1e-6)
-        obj.scale.setScalar(scale)
-        const center = bbox.getCenter(new THREE.Vector3())
-        obj.position.set(-center.x * scale, -bbox.min.y * scale, -center.z * scale)
-        holder.add(obj)
-      })
-      colliders.push({
-        cx: plant.x * W,
-        cz: plant.y * H,
-        hw: S * 0.02 * userScale,
-        hd: S * 0.02 * userScale,
-      })
-      continue
-    }
-
-    const def = PLANT_DEFS[plant.kind]
-    const growth = plantGrowth(plant)
-    const mesh = makePlantMesh(
-      plant.kind,
-      growth,
-      plant.color ?? def.colors[0]!,
-      S * (plant.kind === 'tree' ? 0.28 : plant.kind === 'bush' ? 0.16 : 0.1) * userScale,
-    )
-    mesh.position.set(plant.x * W, 0, plant.y * H)
-    mesh.userData = { plantId: plant.id, kind: plant.kind, growth }
-    scene.add(mesh)
-    tappables.push(mesh)
-    // Small collision so trees aren't walked through once grown.
-    if (plant.kind === 'tree' && growth > 0.5) {
-      colliders.push({ cx: plant.x * W, cz: plant.y * H, hw: S * 0.018, hd: S * 0.018 })
-    }
-  }
-
-  /* ---------------------------- renderer/camera --------------------------- */
-  const renderer = new THREE.WebGLRenderer({ antialias: true })
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
-  renderer.setSize(host.clientWidth, host.clientHeight)
-  renderer.toneMapping = THREE.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.12
-  host.appendChild(renderer.domElement)
-
-  const camera = new THREE.PerspectiveCamera(
-    60,
-    host.clientWidth / host.clientHeight,
-    S * 0.002,
-    S * 14,
-  )
-  const center = new THREE.Vector3(W / 2, 0, H / 2)
-
-  const orbit = new OrbitControls(camera, renderer.domElement)
-  orbit.enableDamping = true
-  orbit.dampingFactor = 0.08
-  orbit.maxPolarAngle = Math.PI / 2 - 0.03
-  orbit.minDistance = S * 0.2
-  orbit.maxDistance = S * 3.2
-
-  return {
-    renderer,
-    scene,
-    camera,
-    orbit,
-    dressing,
-    tappables,
-    ground,
-    colliders,
-    bounds: {
-      minX: -m * 0.85,
-      maxX: W + m * 0.85,
-      minZ: -m * 0.85,
-      maxZ: H + m * 0.85,
-    },
-    eyeH,
-    speed: S * 0.35,
-    center,
-    W,
-    H,
-    S,
-  }
-}
 
 export function BuildingWorldPage() {
   const { buildingId } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
   const { isPro, openPaywall } = usePro()
   const game = useGame()
+
+  type WorldNavSpawn = WorldWalkSpawn
+  const navSpawnState = (location.state as { spawn?: WorldWalkSpawn } | null)?.spawn
+  const spawnFromNavRef = useRef<WorldNavSpawn | null>(navSpawnState ?? null)
+  const pendingFindRef = useRef<string | undefined>(navSpawnState?.find)
+  const pendingFindBoxRef = useRef<string | undefined>(navSpawnState?.findBox)
 
   const building = useLiveQuery(
     () => (buildingId ? buildingsRepo.get(buildingId) : undefined),
@@ -402,10 +95,24 @@ export function BuildingWorldPage() {
     const ids = rooms.map((r) => r.id)
     return ids.length ? db.fixtures.where('roomId').anyOf(ids).toArray() : []
   }, [rooms])
+  const structures = useLiveQuery(
+    () => (buildingId ? db.structures.where('buildingId').equals(buildingId).toArray() : []),
+    [buildingId],
+  )
   const boxes = useLiveQuery(async () => {
     if (!rooms) return undefined
     const ids = rooms.map((r) => r.id)
     return ids.length ? db.boxes.where('roomId').anyOf(ids).toArray() : []
+  }, [rooms])
+  const items = useLiveQuery(async () => {
+    if (!boxes) return undefined
+    const ids = boxes.map((b) => b.id)
+    return ids.length ? db.items.where('boxId').anyOf(ids).toArray() : []
+  }, [boxes])
+  const looseItems = useLiveQuery(async () => {
+    if (!rooms) return undefined
+    const ids = rooms.map((r) => r.id)
+    return ids.length ? db.items.where('roomId').anyOf(ids).toArray() : []
   }, [rooms])
   // Gacha decor placeable on the island (plants & exterior pieces).
   const islandDecor = useLiveQuery(
@@ -417,6 +124,40 @@ export function BuildingWorldPage() {
         .toArray(),
     [],
   )
+  const readyDecor = useLiveQuery(
+    () => db.decor.where('stage').equals('ready').toArray(),
+    [],
+  )
+
+  const worldPlaceholders = useLiveQuery(
+    () => (buildingId ? worldPlaceholdersRepo.listByBuilding(buildingId) : []),
+    [buildingId],
+  )
+  const worldAssets = useLiveQuery(
+    () => (buildingId ? db.worldAssets.where('buildingId').equals(buildingId).toArray() : []),
+    [buildingId],
+  )
+
+  useEffect(() => {
+    if (!rooms?.length) return
+    void syncBuildingDoorLinksForBuilding(rooms)
+  }, [buildingId, rooms])
+
+  useEffect(() => {
+    if (!buildingId || !building) return
+    void ensureDefaultWorldPlaceholders(buildingId)
+  }, [buildingId, building?.id])
+
+  useEffect(() => {
+    if (!building || !rooms || !fixtures || !structures) return
+    void syncBuildPlaceholders({
+      building,
+      rooms,
+      fixtures,
+      structures,
+      refRoomS: Math.max(building.mapWidth, building.mapHeight),
+    })
+  }, [building, rooms, fixtures, structures])
 
   const hostRef = useRef<HTMLDivElement>(null)
   const joyRef = useRef<HTMLDivElement>(null)
@@ -435,10 +176,35 @@ export function BuildingWorldPage() {
   } | null>(null)
   // Either a procedural plant kind, or "decor:<id>" for a gacha pull.
   const plantModeRef = useRef<GardenPlantKind | `decor:${string}` | null>(null)
+  const traveledDoorRef = useRef<string | null>(null)
+  const grabbedRef = useRef<{ kind: 'fixture' | 'box'; id: string } | null>(null)
+  const findTargetRef = useRef<FindTargetInfo | null>(null)
+  const findQuestDistRef = useRef<HTMLSpanElement>(null)
+  const findQuestBarRef = useRef<HTMLDivElement>(null)
+  const findQuestStatusRef = useRef<HTMLParagraphElement>(null)
+  const selectedRef = useRef<WorldSelection>(null)
 
   const [mode, setMode] = useState<WorldMode>(getSavedSceneMode())
+  const [fpsLocked, setFpsLocked] = useState(false)
+  const moveModes = mode === 'walk' || mode === 'fly' || mode === 'god'
+  useWalkKeyboard(moveModes, moveRef)
+  useFpsPointerLook(moveModes, hostRef, yawRef, pitchRef, setFpsLocked)
   const [plantMode, setPlantMode] = useState<GardenPlantKind | `decor:${string}` | null>(null)
-  const [selectedRoom, setSelectedRoom] = useState<{ id: string; label: string } | null>(null)
+  const [selected, setSelected] = useState<WorldSelection>(null)
+  const [held, setHeld] = useState<{ id: string; label: string } | null>(null)
+  const [grabbed, setGrabbed] = useState<{ kind: 'fixture' | 'box'; id: string; label: string } | null>(null)
+  const [browseBox, setBrowseBox] = useState<{ id: string; label: string } | null>(null)
+  const [dropChoice, setDropChoice] = useState<{
+    x: number
+    y: number
+    fixtureId: string
+    fixtureName: string
+    roomId: string
+  } | null>(null)
+  const [findOpen, setFindOpen] = useState(false)
+  const [findQuery, setFindQuery] = useState('')
+  const [findTarget, setFindTarget] = useState<FindTargetInfo | null>(null)
+  const [eatMsg, setEatMsg] = useState<string | null>(null)
   const [selectedPlant, setSelectedPlant] = useState<{
     id: string
     label: string
@@ -449,7 +215,11 @@ export function BuildingWorldPage() {
   } | null>(null)
   const [decorSheet, setDecorSheet] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
+  const [forgePlaceholder, setForgePlaceholder] = useState<WorldPlaceholder | null>(null)
+  const [sceneEpoch, setSceneEpoch] = useState(0)
   plantModeRef.current = plantMode
+  findTargetRef.current = findTarget
+  selectedRef.current = selected
 
   // Each decor piece is ONE object — it can only stand in one spot,
   // anywhere across all of your buildings.
@@ -469,106 +239,404 @@ export function BuildingWorldPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPro])
 
-  // Build / rebuild the world when data changes (garden growth included).
   useEffect(() => {
-    const host = hostRef.current
-    if (!host || !building || !rooms || !fixtures || !boxes) return
+    void startCosmicAmbience()
+    return () => stopWorldAmbience()
+  }, [])
 
-    const objectUrls: string[] = []
-    const decorMap = new Map<string, Blob>()
-    for (const d of islandDecor ?? []) if (d.model3d) decorMap.set(d.id, d.model3d)
-    const refs = buildWorld(host, building, rooms, fixtures, boxes, decorMap, objectUrls)
-    worldRef.current = refs
-
-    const saved = camSaveRef.current
-    if (saved) {
-      refs.camera.position.copy(saved.pos)
-      yawRef.current = saved.yaw
-      pitchRef.current = saved.pitch
-      if (modeRef.current === 'orbit') {
-        refs.orbit.target.copy(saved.target)
-        refs.orbit.update()
-      } else {
-        refs.orbit.enabled = false
-        refs.camera.rotation.set(saved.pitch, saved.yaw, 0, 'YXZ')
-      }
-    } else if (modeRef.current === 'orbit') {
-      refs.camera.position.set(refs.W / 2, refs.S * 0.9, refs.H * 1.7)
-      refs.orbit.target.copy(refs.center)
-      refs.orbit.update()
-    } else {
-      refs.orbit.enabled = false
-      refs.camera.position.set(refs.W / 2, refs.eyeH, refs.H + refs.S * 0.35)
-      refs.camera.rotation.set(pitchRef.current, yawRef.current, 0, 'YXZ')
+  const decorMap = useMemo(() => {
+    const map = new Map<string, Blob>()
+    for (const d of readyDecor ?? []) {
+      if (d.model3d) map.set(d.id, d.model3d)
     }
+    return map
+  }, [readyDecor])
 
-    let raf = 0
-    let last = performance.now()
-    const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000)
-      last = now
-      const w = worldRef.current
-      if (w) {
-        if (modeRef.current === 'orbit') {
-          w.orbit.update()
-        } else {
-          const { x, y } = moveRef.current
-          if (x !== 0 || y !== 0) {
-            const yaw = yawRef.current
-            const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw))
-            const right = new THREE.Vector3(-fwd.z, 0, fwd.x)
-            const delta = fwd
-              .multiplyScalar(-y * w.speed * dt)
-              .add(right.multiplyScalar(x * w.speed * dt))
-            const p = w.camera.position.add(delta)
-            p.x = Math.min(w.bounds.maxX, Math.max(w.bounds.minX, p.x))
-            p.z = Math.min(w.bounds.maxZ, Math.max(w.bounds.minZ, p.z))
-            p.y = w.eyeH
-            // Push out of room walls / grown trees.
-            for (const c of w.colliders) {
-              const dx = p.x - c.cx
-              const dz = p.z - c.cz
-              const px = c.hw + w.S * 0.02 - Math.abs(dx)
-              const pz = c.hd + w.S * 0.02 - Math.abs(dz)
-              if (px <= 0 || pz <= 0) continue
-              if (px < pz) p.x = c.cx + (dx >= 0 ? 1 : -1) * (c.hw + w.S * 0.02)
-              else p.z = c.cz + (dz >= 0 ? 1 : -1) * (c.hd + w.S * 0.02)
-            }
-          }
-          w.camera.rotation.set(pitchRef.current, yawRef.current, 0, 'YXZ')
+  const buildInput = useMemo(() => {
+    if (!building || !rooms || !fixtures || !boxes || !structures || !items || !looseItems) {
+      return null
+    }
+    return {
+      building,
+      structures,
+      rooms,
+      fixtures,
+      boxes,
+      items,
+      looseItems,
+      decorModels: decorMap,
+      placeholders: worldPlaceholders ?? [],
+      worldAssets: worldAssets ?? [],
+    }
+  }, [
+    building,
+    rooms,
+    fixtures,
+    boxes,
+    structures,
+    items,
+    looseItems,
+    decorMap,
+    worldPlaceholders,
+    worldAssets,
+    sceneEpoch,
+  ])
+
+  const updateGrabbed = useCallback(
+    (w: WorldRefs) => {
+      const g = grabbedRef.current
+      if (!g || !fixtures || !boxes) return
+      const objs = g.kind === 'fixture' ? w.fixtureObjs.get(g.id) : w.boxObjs.get(g.id)
+      if (!objs?.length) return
+      const fwdRay = new THREE.Vector3()
+      w.camera.getWorldDirection(fwdRay)
+      let t: number
+      if (fwdRay.y < -0.05) t = -w.camera.position.y / fwdRay.y
+      else t = w.layout.refRoomS * 0.25
+      const px = w.camera.position.x + fwdRay.x * t
+      const pz = w.camera.position.z + fwdRay.z * t
+      const pos = { x: px, z: pz }
+      const slot = findSlotAt(w, px, pz) ?? findSlotAt(w, w.camera.position.x, w.camera.position.z)
+      if (!slot) return
+      const meta = w.roomSlotMeta.get(slot.room.id)
+      if (!meta) return
+      if (g.kind === 'box') {
+        const box = boxes.find((b) => b.id === g.id)
+        const fp = box ? containerFootprint(box) : { w: 0.11, h: 0.11 }
+        constrainPlacedObject2D(
+          pos,
+          meta.outline,
+          fp.w * meta.rw * 0.5,
+          fp.h * meta.rd * 0.5,
+          0,
+          w.colliders,
+          g.id,
+        )
+        for (const o of objs) {
+          o.position.x = pos.x
+          o.position.z = pos.z
         }
-        w.dressing.update(dt)
-        w.renderer.render(w.scene, w.camera)
+      } else {
+        const f = fixtures.find((fx) => fx.id === g.id)
+        if (f && isWallFixtureKind(f.kind)) {
+          const normOutline = roomShapePoints(slot.room.shape)
+          const slid = slideWallFixtureWorld(
+            normOutline,
+            slot.layout.originX,
+            slot.layout.originZ,
+            slot.layout.layoutW,
+            slot.layout.layoutH,
+            pos.x,
+            pos.z,
+          )
+          for (const o of objs) {
+            o.position.x = slid.x - slot.layout.originX
+            o.position.z = slid.z - slot.layout.originZ
+          }
+        } else {
+          const fw = (f?.w ?? 0.1) * meta.rw * 0.5
+          const fh = (f?.h ?? 0.1) * meta.rd * 0.5
+          const rotY = f ? (-f.rotation * Math.PI) / 180 : 0
+          constrainPlacedObject2D(pos, meta.outline, fw, fh, rotY, w.colliders, g.id)
+          for (const o of objs) {
+            o.position.x = pos.x
+            o.position.z = pos.z
+          }
+        }
       }
-      raf = requestAnimationFrame(tick)
-    }
-    raf = requestAnimationFrame(tick)
+    },
+    [boxes, fixtures],
+  )
 
-    const onResize = () => {
-      const w = worldRef.current
-      if (!w) return
-      w.camera.aspect = host.clientWidth / host.clientHeight
-      w.camera.updateProjectionMatrix()
-      w.renderer.setSize(host.clientWidth, host.clientHeight)
-    }
-    window.addEventListener('resize', onResize)
+  useWorldScene({
+    hostRef,
+    buildInput,
+    modeRef,
+    moveRef,
+    yawRef,
+    pitchRef,
+    worldRef,
+    camSaveRef,
+    spawnFromNavRef,
+    findTargetRef,
+    traveledDoorRef,
+    grabbedRef,
+    updateGrabbed,
+    findQuestDistRef,
+    findQuestBarRef,
+    findQuestStatusRef,
+    rooms,
+    building,
+    setMode,
+  })
 
-    return () => {
-      cancelAnimationFrame(raf)
-      window.removeEventListener('resize', onResize)
-      camSaveRef.current = {
-        pos: refs.camera.position.clone(),
-        yaw: yawRef.current,
-        pitch: pitchRef.current,
-        target: refs.orbit.target.clone(),
+  const findMaps = (w: WorldRefs) => ({
+    loosePos: w.loosePos,
+    boxPos: w.boxPos,
+    roomSlotMeta: w.roomSlotMeta,
+  })
+
+  const applyFindTarget = (info: FindTargetInfo) => {
+    const w = worldRef.current
+    if (!w) return
+    setFindTarget(info)
+    w.questGuide.setTarget(info.x, info.z)
+    w.questGuide.setActive(true)
+    setFindOpen(false)
+    setFindQuery('')
+    if (modeRef.current !== 'walk') {
+      modeRef.current = 'walk'
+      setMode('walk')
+      saveSceneMode('walk')
+      w.orbit.enabled = false
+      w.camera.position.y = w.defaultSpawn.y
+    }
+    yawRef.current = yawToward(w.camera.position.x, w.camera.position.z, info.x, info.z)
+    w.camera.rotation.set(pitchRef.current, yawRef.current, 0, 'YXZ')
+  }
+
+  // Deep link: spawn.find / spawn.findBox from Find or room-walk redirect.
+  useEffect(() => {
+    const findId = pendingFindRef.current
+    const findBoxId = pendingFindBoxRef.current
+    if (!findId && !findBoxId) return
+    if (!items || !looseItems || !boxes || !fixtures) return
+    const w = worldRef.current
+    if (!w) return
+
+    let info: FindTargetInfo | null = null
+    if (findId) {
+      const it =
+        (items ?? []).find((i) => i.id === findId) ??
+        (looseItems ?? []).find((i) => i.id === findId)
+      if (it) info = resolveItemFindTarget(findMaps(w), it, boxes, fixtures)
+      pendingFindRef.current = undefined
+    } else if (findBoxId) {
+      const box = boxes.find((b) => b.id === findBoxId)
+      if (box) info = resolveBoxFindTarget(findMaps(w), box)
+      pendingFindBoxRef.current = undefined
+    }
+    if (info) applyFindTarget(info)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, looseItems, boxes, fixtures])
+
+  const itemsByBox = useMemo(() => {
+    const map = new Map<string, Item[]>()
+    for (const it of items ?? []) {
+      if (it.status != null && it.status !== 'owned') continue
+      if (!it.boxId) continue
+      ;(map.get(it.boxId) ?? map.set(it.boxId, []).get(it.boxId)!).push(it)
+    }
+    for (const list of map.values()) list.sort((a, b) => a.name.localeCompare(b.name))
+    return map
+  }, [items])
+
+  const browseItems = browseBox ? (itemsByBox.get(browseBox.id) ?? []) : []
+
+  const findables = (() => {
+    const seen = new Set<string>()
+    const all: Item[] = []
+    for (const it of [...(looseItems ?? []), ...(items ?? [])]) {
+      if (seen.has(it.id)) continue
+      if (it.status != null && it.status !== 'owned') continue
+      seen.add(it.id)
+      all.push(it)
+    }
+    const q = findQuery.trim().toLowerCase()
+    return all
+      .filter((it) => !q || it.name.toLowerCase().includes(q))
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .slice(0, 60)
+  })()
+
+  const resolveItem = (id: string): Item | undefined =>
+    (items ?? []).find((i) => i.id === id) ?? (looseItems ?? []).find((i) => i.id === id)
+
+  const heldItem = held ? resolveItem(held.id) : undefined
+  const selectedItem = selected?.kind === 'item' ? resolveItem(selected.id) : undefined
+
+  const startGrab = (kind: 'fixture' | 'box', id: string, label: string) => {
+    setGrabbed({ kind, id, label })
+    grabbedRef.current = { kind, id }
+    setSelected(null)
+    const w = worldRef.current
+    const objs = kind === 'fixture' ? w?.fixtureObjs.get(id) : w?.boxObjs.get(id)
+    for (const o of objs ?? []) setGhost(o, true)
+  }
+
+  const placeGrabbed = async () => {
+    const g = grabbed
+    const w = worldRef.current
+    if (!g || !w) return
+    const objs = g.kind === 'fixture' ? w.fixtureObjs.get(g.id) : w.boxObjs.get(g.id)
+    const obj = objs?.[0]
+    setGrabbed(null)
+    grabbedRef.current = null
+    if (obj) {
+      for (const o of objs ?? []) setGhost(o, false)
+      const slot = findSlotAt(w, obj.position.x, obj.position.z)
+      if (!slot) return
+      const layout = slot.layout
+      const nx = Math.min(1, Math.max(0, (obj.position.x - layout.originX) / layout.layoutW))
+      const ny = Math.min(1, Math.max(0, (obj.position.z - layout.originZ) / layout.layoutH))
+      if (g.kind === 'fixture') {
+        const f = (fixtures ?? []).find((fx) => fx.id === g.id)
+        if (f && isWallFixtureKind(f.kind)) {
+          const normOutline = roomShapePoints(slot.room.shape)
+          const wx = layout.originX + nx * layout.layoutW
+          const wz = layout.originZ + ny * layout.layoutH
+          const slid = slideWallFixtureWorld(
+            normOutline,
+            layout.originX,
+            layout.originZ,
+            layout.layoutW,
+            layout.layoutH,
+            wx,
+            wz,
+          )
+          await fixturesRepo.update(g.id, {
+            x: slid.nx,
+            y: slid.ny,
+            rotation: slid.rotation,
+          })
+        } else {
+          await fixturesRepo.update(g.id, { x: nx, y: ny })
+        }
+      } else await containersRepo.update(g.id, { x: nx, y: ny })
+    }
+  }
+
+  const cancelGrab = () => {
+    const g = grabbed
+    setGrabbed(null)
+    grabbedRef.current = null
+    const w = worldRef.current
+    if (w && g) {
+      const objs = g.kind === 'fixture' ? w.fixtureObjs.get(g.id) : w.boxObjs.get(g.id)
+      for (const o of objs ?? []) setGhost(o, false)
+    }
+  }
+
+  const placeHeldInto = async (boxId: string) => {
+    if (!held) return
+    const h = held
+    setHeld(null)
+    setSelected(null)
+    await itemsRepo.update(h.id, {
+      boxId,
+      roomId: undefined,
+      posX: undefined,
+      posY: undefined,
+      surface: undefined,
+      surfaceFixtureId: undefined,
+    })
+  }
+
+  const eatItem = async (itemId: string) => {
+    const it = resolveItem(itemId)
+    if (!it || !isEdible(it)) return
+    await itemsRepo.consumeServing(itemId, 'Ate in building world')
+    setHeld(null)
+    setSelected(null)
+    setEatMsg(`🍽️ Ate 1 serving of ${it.name}`)
+    window.setTimeout(() => setEatMsg(null), 2500)
+  }
+
+  const finishDrop = async (p: LoosePlacement & { roomId: string }) => {
+    if (!held) return
+    const h = held
+    setHeld(null)
+    setDropChoice(null)
+    setSelected(null)
+    await itemsRepo.update(h.id, {
+      boxId: '',
+      roomId: p.roomId,
+      posX: p.x,
+      posY: p.y,
+      surface: p.surface,
+      surfaceFixtureId: p.fixtureId,
+    })
+  }
+
+  const dropHeld = () => {
+    const w = worldRef.current
+    if (!held || !w || !fixtures) return
+    const ray = new THREE.Raycaster()
+    ray.setFromCamera(new THREE.Vector2(0, -0.2), w.camera)
+    const floorMeshes = w.roomFloors.map((rf) => rf.mesh)
+    const hits = ray.intersectObjects([...w.tappables, ...floorMeshes], true)
+    let fixtureId: string | undefined
+    let roomId: string | undefined
+    let point: THREE.Vector3 | null = null
+    for (const h of hits) {
+      let o: THREE.Object3D | null = h.object
+      let fid: string | undefined
+      let rid: string | undefined
+      while (o) {
+        if (o.userData.fixtureId) {
+          fid = o.userData.fixtureId as string
+          rid = o.userData.roomId as string
+          break
+        }
+        if (o.userData.roomId && !o.userData.fixtureId && !o.userData.boxId) {
+          rid = o.userData.roomId as string
+        }
+        o = o.parent
       }
-      refs.orbit.dispose()
-      refs.renderer.dispose()
-      refs.renderer.domElement.remove()
-      for (const url of objectUrls) URL.revokeObjectURL(url)
-      worldRef.current = null
+      const floorHit = w.roomFloors.find((rf) => rf.mesh === h.object || h.object.parent === rf.mesh)
+      if (fid) {
+        fixtureId = fid
+        roomId = rid
+        point = h.point
+        break
+      }
+      if (floorHit) {
+        roomId = floorHit.roomId
+        point = h.point
+        break
+      }
+      if (rid && point == null) {
+        roomId = rid
+        point = h.point
+      }
     }
-  }, [building, rooms, fixtures, boxes, islandDecor])
+    if (!point) point = w.camera.position.clone()
+    if (!roomId) {
+      const slot = findSlotAt(w, point.x, point.z)
+      roomId = slot?.room.id
+    }
+    const meta = roomId ? w.roomSlotMeta.get(roomId) : undefined
+    if (!meta || !roomId) return
+    const rid = roomId
+    const pos = { x: point.x, z: point.z }
+    constrainInsideRoom2D(pos, meta.outline, meta.bounds, w.colliders, w.layout.refRoomS * 0.02)
+    const nx = Math.min(0.98, Math.max(0.02, (pos.x - meta.rx) / meta.rw))
+    const ny = Math.min(0.98, Math.max(0.02, (pos.z - meta.rz) / meta.rd))
+    if (fixtureId) {
+      const fx = fixtures.find((f) => f.id === fixtureId)
+      if (fx && UNDERABLE.has(fx.kind)) {
+        setDropChoice({ x: nx, y: ny, fixtureId, fixtureName: fx.name, roomId: rid })
+        return
+      }
+      void finishDrop({ x: nx, y: ny, surface: 'on', fixtureId, roomId: rid })
+      return
+    }
+    void finishDrop({ x: nx, y: ny, surface: 'floor', roomId: rid })
+  }
+
+  const startFind = (it: Item) => {
+    const w = worldRef.current
+    if (!w || !boxes || !fixtures) return
+    const info = resolveItemFindTarget(findMaps(w), it, boxes, fixtures)
+    if (!info) return
+    applyFindTarget(info)
+  }
+
+  const stopFind = () => {
+    setFindTarget(null)
+    const w = worldRef.current
+    if (w) w.questGuide.setActive(false)
+  }
 
   /* ------------------------------ interactions ----------------------------- */
 
@@ -595,13 +663,10 @@ export function BuildingWorldPage() {
     if (kind) {
       const hit = raycast(clientX, clientY, w.ground)
       if (!hit) return
-      const nx = hit.point.x / w.W
-      const nz = hit.point.z / w.H
-      const insideRoom = (rooms ?? []).some((r, i) => {
-        if ((r.floor ?? 0) !== 0) return false
-        const rect = r.buildingRect ?? autoTileRect(i)
-        return nx >= rect.x && nx <= rect.x + rect.w && nz >= rect.y && nz <= rect.y + rect.h
-      })
+      const norm = worldToGardenNorm(hit.point.x, hit.point.z, w.layout.bounds)
+      const insideRoom = w.layout.slots.some((slot) =>
+        pointInsideSlot(hit.point.x, hit.point.z, slot),
+      )
       if (insideRoom) {
         setMsg('🚫 That spot is inside a room — plant on the lawn!')
         return
@@ -620,8 +685,8 @@ export function BuildingWorldPage() {
         const plant: GardenPlant = {
           id: uuid(),
           kind: 'bush', // fallback renderer if the decor is ever deleted
-          x: nx,
-          y: nz,
+          x: norm.x,
+          y: norm.y,
           plantedAt: Date.now(),
           decorId,
         }
@@ -642,8 +707,8 @@ export function BuildingWorldPage() {
       const plant: GardenPlant = {
         id: uuid(),
         kind: kind as GardenPlantKind,
-        x: nx,
-        y: nz,
+        x: norm.x,
+        y: norm.y,
         color: def.colors[Math.floor(Math.random() * def.colors.length)],
         plantedAt: Date.now(),
       }
@@ -655,48 +720,115 @@ export function BuildingWorldPage() {
       return
     }
 
-    // Normal tap: rooms (enter) or plants/decor (edit chip).
-    const hit = raycast(clientX, clientY, w.tappables)
-    if (!hit) {
-      setSelectedRoom(null)
+    // Normal tap: containers, furniture, lawn decor, or room floor.
+    const host = hostRef.current
+    if (!host) return
+    const rect = host.getBoundingClientRect()
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    )
+    const ray = new THREE.Raycaster()
+    ray.setFromCamera(ndc, w.camera)
+    const hits = ray.intersectObjects(w.tappables, true)
+
+    if (modeRef.current === 'god') {
+      for (const hit of hits) {
+        let node: THREE.Object3D | null = hit.object
+        while (node) {
+          if (node.userData.placeholderId) {
+            const ph = (worldPlaceholders ?? []).find(
+              (p) => p.id === node!.userData.placeholderId,
+            )
+            if (ph) setForgePlaceholder(ph)
+            return
+          }
+          node = node.parent
+        }
+      }
+    }
+
+    let found: WorldSelection = null
+    for (const hit of hits) {
+      let node: THREE.Object3D | null = hit.object
+      while (node) {
+        const u = node.userData
+        if (u?.itemId) {
+          found = {
+            kind: 'item',
+            id: u.itemId as string,
+            label: (u.label as string) || 'Item',
+            boxId: (u.boxId as string) || '',
+            roomId: u.roomId as string,
+          }
+          break
+        }
+        if (u?.boxId && !u?.itemId) {
+          found = {
+            kind: 'box',
+            id: u.boxId as string,
+            label: (u.label as string) || 'Container',
+            roomId: u.roomId as string,
+          }
+          break
+        }
+        if (u?.fixtureId) {
+          found = {
+            kind: 'fixture',
+            id: u.fixtureId as string,
+            label: (u.label as string) || 'Furniture',
+            roomId: u.roomId as string,
+          }
+          break
+        }
+        node = node.parent
+      }
+      if (found) break
+    }
+
+    if (found) {
       setSelectedPlant(null)
+      setSelected(found)
       return
     }
-    let node: THREE.Object3D | null = hit.object
-    while (node) {
-      const u = node.userData
-      if (u?.roomId) {
-        setSelectedPlant(null)
-        setSelectedRoom({ id: u.roomId as string, label: u.label as string })
-        return
+
+    for (const hit of hits) {
+      let node: THREE.Object3D | null = hit.object
+      while (node) {
+        const u = node.userData
+        if (u?.plantId) {
+          const def = PLANT_DEFS[u.kind as GardenPlantKind]
+          const pct = Math.round((u.growth as number) * 100)
+          const ready = (u.growth as number) >= 1
+          setSelected(null)
+          setSelectedPlant({
+            id: u.plantId as string,
+            label: `${def.emoji} ${def.label}${ready ? ' · ready!' : ` · ${pct}%`}`,
+            isDecor: false,
+            ready,
+            kind: u.kind as GardenPlantKind,
+          })
+          return
+        }
+        if (u?.decorPlantId) {
+          const piece = (islandDecor ?? []).find((d) => d.id === u.decorId)
+          setSelected(null)
+          setSelectedPlant({
+            id: u.decorPlantId as string,
+            label: `🎁 ${piece?.name ?? 'Decor'}`,
+            isDecor: true,
+          })
+          return
+        }
+        if (u?.roomId && !u?.fixtureId && !u?.boxId) {
+          setSelectedPlant(null)
+          setSelected({ kind: 'room', id: u.roomId as string, label: u.label as string })
+          return
+        }
+        node = node.parent
       }
-      if (u?.plantId) {
-        const def = PLANT_DEFS[u.kind as GardenPlantKind]
-        const pct = Math.round((u.growth as number) * 100)
-        const ready = (u.growth as number) >= 1
-        setSelectedRoom(null)
-        setSelectedPlant({
-          id: u.plantId as string,
-          label: `${def.emoji} ${def.label}${ready ? ' · ready!' : ` · ${pct}%`}`,
-          isDecor: false,
-          ready,
-          kind: u.kind as GardenPlantKind,
-        })
-        return
-      }
-      if (u?.decorPlantId) {
-        const piece = (islandDecor ?? []).find((d) => d.id === u.decorId)
-        setSelectedRoom(null)
-        setSelectedPlant({
-          id: u.decorPlantId as string,
-          label: `🎁 ${piece?.name ?? 'Decor'}`,
-          isDecor: true,
-        })
-        return
-      }
-      node = node.parent
     }
-    setSelectedRoom(null)
+    setSelected(null)
     setSelectedPlant(null)
   }
 
@@ -743,11 +875,13 @@ export function BuildingWorldPage() {
     emitLoot(`🌾 ${def.label} harvested! +${def.harvestCoins} 🪙`)
   }
 
-  // Tap vs drag-to-look (walk mode).
+  const usesTouchLook = (m: WorldMode) => m === 'walk' || m === 'fly' || m === 'god'
+
+  // Tap vs drag-to-look (walk / fly / god — orbit uses OrbitControls on the canvas).
   const downAt = useRef<{ x: number; y: number; moved: boolean } | null>(null)
   const onPointerDown = (e: React.PointerEvent) => {
     downAt.current = { x: e.clientX, y: e.clientY, moved: false }
-    if (modeRef.current === 'walk' && lookPointer.current == null) {
+    if (usesTouchLook(modeRef.current) && lookPointer.current == null) {
       lookPointer.current = { id: e.pointerId, x: e.clientX, y: e.clientY }
     }
   }
@@ -755,7 +889,7 @@ export function BuildingWorldPage() {
     const d = downAt.current
     if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8) d.moved = true
     const lp = lookPointer.current
-    if (modeRef.current === 'walk' && lp && lp.id === e.pointerId) {
+    if (usesTouchLook(modeRef.current) && lp && lp.id === e.pointerId && !fpsLocked) {
       yawRef.current -= (e.clientX - lp.x) * 0.0042
       pitchRef.current = Math.max(
         -1.2,
@@ -788,7 +922,8 @@ export function BuildingWorldPage() {
       dx /= len
       dy /= len
     }
-    moveRef.current = { x: dx, y: dy }
+    // Screen Y grows downward — negate so push-up = forward (matches WASD W).
+    moveRef.current = { x: dx, y: -dy }
     knob.style.transform = `translate(${dx * 28}px, ${dy * 28}px)`
   }
   const onJoyDown = (e: React.PointerEvent) => {
@@ -812,24 +947,15 @@ export function BuildingWorldPage() {
     modeRef.current = next
     saveSceneMode(next)
     if (!w) return
-    if (next === 'orbit') {
-      w.orbit.enabled = true
-      w.camera.position.set(w.W / 2, w.S * 0.9, w.H * 1.7)
-      w.orbit.target.copy(w.center)
-      w.orbit.update()
-    } else {
-      w.orbit.enabled = false
-      w.camera.position.set(w.W / 2, w.eyeH, w.H + w.S * 0.35)
-      yawRef.current = 0
-      pitchRef.current = -0.05
-      w.camera.rotation.set(pitchRef.current, yawRef.current, 0, 'YXZ')
-    }
+    applyModeSwitch(w, next, yawRef, pitchRef)
   }
 
-  if (!building || !rooms || !fixtures || !boxes || !isPro) return <PageLoader />
+  if (!building || !rooms || !fixtures || !boxes || !structures || !items || !looseItems || !isPro)
+    return <PageLoader />
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900">
+    <div className="fixed inset-0 z-50 bg-[#020617]">
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(99,102,241,0.12)_0%,transparent_45%,rgba(2,6,23,0.85)_100%)]" />
       <div
         ref={hostRef}
         className="h-full w-full touch-none"
@@ -837,42 +963,186 @@ export function BuildingWorldPage() {
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
       />
+      {moveModes && fpsLocked && (
+        <div className="pointer-events-none absolute left-1/2 top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border border-cyan-400/70 bg-cyan-400/20 shadow-[0_0_12px_rgba(34,211,238,0.5)]" />
+      )}
 
       {/* Top bar */}
       <div className="absolute inset-x-0 top-0 flex items-center justify-between p-3">
         <button
           type="button"
-          onClick={() => navigate(-1)}
-          className="rounded-full bg-slate-900/70 px-4 py-2 text-sm font-bold text-white backdrop-blur"
+          onClick={() => goBack(navigate, location.pathname, buildingId ? `/buildings/${buildingId}` : '/')}
+          className="rounded-full border border-white/10 bg-slate-950/70 px-4 py-2 text-sm font-bold text-white backdrop-blur"
         >
           ← Back
         </button>
-        <span className="rounded-full bg-slate-900/70 px-4 py-2 text-sm font-bold text-white backdrop-blur">
-          🌍 {building.name}
+        <span className="rounded-full border border-cyan-500/30 bg-slate-950/70 px-4 py-2 text-sm font-bold text-cyan-100 backdrop-blur">
+          ✨ {building.name}
         </span>
-        <div className="flex overflow-hidden rounded-full bg-slate-900/70 backdrop-blur">
-          {(
-            [
-              ['orbit', '🛸'],
-              ['walk', '🚶'],
-            ] as const
-          ).map(([mId, label]) => (
-            <button
-              key={mId}
-              type="button"
-              onClick={() => switchMode(mId)}
-              className={`px-3.5 py-2 text-sm font-bold ${
-                mode === mId ? 'bg-brand-500 text-white' : 'text-white/60'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setFindOpen(true)}
+            className="rounded-full border border-white/10 bg-slate-950/70 px-3 py-2 text-sm font-bold text-white/80 backdrop-blur"
+          >
+            🔎
+          </button>
         </div>
       </div>
 
+      <div className="pointer-events-auto absolute inset-x-0 bottom-28 flex justify-center px-4">
+        <WorldModeBar
+          mode={mode}
+          isPro={isPro}
+          onModeChange={switchMode}
+          onProRequired={() => openPaywall('ar-scan')}
+        />
+      </div>
+
+      <ForgeSheet
+        placeholder={forgePlaceholder}
+        buildingId={building.id}
+        onClose={() => setForgePlaceholder(null)}
+        onForged={() => setSceneEpoch((e) => e + 1)}
+      />
+
       {/* Status / hint line */}
-      {msg ? (
+      {held && dropChoice ? (
+        <div className="pointer-events-none absolute inset-x-0 top-16 flex justify-center px-4">
+          <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded-2xl bg-slate-900/90 px-3 py-2 text-xs font-bold text-white shadow-lg">
+            Place {held.label} where?
+            <button
+              type="button"
+              onClick={() =>
+                void finishDrop({
+                  x: dropChoice.x,
+                  y: dropChoice.y,
+                  surface: 'on',
+                  fixtureId: dropChoice.fixtureId,
+                  roomId: dropChoice.roomId,
+                })
+              }
+              className="rounded-full bg-emerald-500 px-3 py-1"
+            >
+              🔝 On the {dropChoice.fixtureName}
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                void finishDrop({
+                  x: dropChoice.x,
+                  y: dropChoice.y,
+                  surface: 'under',
+                  fixtureId: dropChoice.fixtureId,
+                  roomId: dropChoice.roomId,
+                })
+              }
+              className="rounded-full bg-indigo-500 px-3 py-1"
+            >
+              ⬇️ Under it
+            </button>
+            <button
+              type="button"
+              onClick={() => setDropChoice(null)}
+              className="rounded-full bg-white/20 px-2 py-1"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      ) : held ? (
+        <div className="pointer-events-none absolute inset-x-0 top-16 flex justify-center">
+          <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded-full bg-amber-500/95 py-1.5 pl-4 pr-2 text-xs font-bold text-white shadow-lg">
+            ✋ {held.label} —
+            {heldItem && isEdible(heldItem) && (
+              <button
+                type="button"
+                onClick={() => void eatItem(held.id)}
+                className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-white"
+              >
+                🍽️ Eat
+              </button>
+            )}
+            stash in a container, or
+            <button
+              type="button"
+              onClick={dropHeld}
+              className="rounded-full bg-white px-2.5 py-0.5 text-amber-600"
+            >
+              ⬇ Put down here
+            </button>
+            <button
+              type="button"
+              onClick={() => setHeld(null)}
+              className="rounded-full bg-white/20 px-2 py-0.5"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      ) : eatMsg ? (
+        <div className="pointer-events-none absolute inset-x-0 top-16 flex justify-center">
+          <p className="rounded-full bg-emerald-600/95 px-4 py-2 text-xs font-bold text-white shadow-lg">
+            {eatMsg}
+          </p>
+        </div>
+      ) : grabbed ? (
+        <div className="pointer-events-none absolute inset-x-0 top-16 flex justify-center">
+          <div className="pointer-events-auto flex items-center gap-2 rounded-full bg-brand-500/95 py-1.5 pl-4 pr-2 text-xs font-bold text-white shadow-lg">
+            ✋ Moving {grabbed.label} — look where it should go
+            <button
+              type="button"
+              onClick={() => void placeGrabbed()}
+              className="rounded-full bg-white px-2.5 py-0.5 text-brand-600"
+            >
+              ⬇ Place
+            </button>
+            <button
+              type="button"
+              onClick={cancelGrab}
+              className="rounded-full bg-white/20 px-2 py-0.5"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      ) : findTarget ? (
+        <div className="pointer-events-none absolute inset-x-0 top-14 flex justify-center px-3">
+          <div className="pointer-events-auto w-full max-w-sm overflow-hidden rounded-2xl border border-amber-400/40 bg-slate-950/88 shadow-2xl backdrop-blur-md">
+            <div className="flex items-start justify-between gap-2 border-b border-white/10 px-3 py-2">
+              <div className="min-w-0 flex-1">
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-400">
+                  Quest · Find
+                </p>
+                <p className="truncate text-sm font-bold text-white">{findTarget.label}</p>
+                <p className="truncate text-[11px] text-slate-400">{findTarget.hint}</p>
+              </div>
+              <button
+                type="button"
+                onClick={stopFind}
+                className="shrink-0 rounded-lg bg-white/10 px-2 py-1 text-[10px] font-bold text-white"
+              >
+                Cancel
+              </button>
+            </div>
+            <div className="px-3 py-2.5">
+              <div className="mb-1.5 flex items-center justify-between text-[11px] font-semibold text-sky-300">
+                <p ref={findQuestStatusRef}>Follow the blue trail</p>
+                <span ref={findQuestDistRef} className="tabular-nums text-amber-300">
+                  —
+                </span>
+              </div>
+              <div className="h-2 overflow-hidden rounded-full bg-slate-800">
+                <div
+                  ref={findQuestBarRef}
+                  className="h-full rounded-full bg-gradient-to-r from-sky-500 via-cyan-400 to-amber-400 transition-[width] duration-150"
+                  style={{ width: '0%' }}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : msg ? (
         <div className="pointer-events-none absolute inset-x-0 top-16 flex justify-center px-4">
           <button
             type="button"
@@ -889,10 +1159,8 @@ export function BuildingWorldPage() {
             : `${PLANT_DEFS[plantMode as GardenPlantKind].emoji} Tap the lawn to plant · ${PLANT_DEFS[plantMode as GardenPlantKind].costCoins} 🪙 each`}
         </p>
       ) : (
-        <p className="pointer-events-none absolute inset-x-0 top-16 text-center text-[11px] font-medium text-white/60">
-          {mode === 'orbit'
-            ? 'Drag to orbit · pinch to zoom · tap a room to enter'
-            : 'Stick to move · drag to look · tap a room to enter'}
+        <p className="pointer-events-none absolute inset-x-0 top-16 text-center text-[11px] font-medium text-white/70">
+          {modeHint(mode, fpsLocked, isDesktopWeb())}
         </p>
       )}
 
@@ -998,11 +1266,16 @@ export function BuildingWorldPage() {
         </div>
       )}
 
-      {/* Joystick */}
-      {mode === 'walk' && (
-        <div
-          ref={joyRef}
-          className="absolute bottom-24 left-6 h-28 w-28 touch-none rounded-full border-2 border-white/25 bg-white/10 backdrop-blur"
+      {/* Joystick — touch; keyboard (WASD) on desktop */}
+      {moveModes && (
+        <>
+          <p className="absolute bottom-24 left-6 hidden rounded-full bg-slate-900/70 px-3 py-2 text-xs font-semibold text-white/80 backdrop-blur lg:block">
+            WASD move · {isDesktopWeb() ? 'click + mouse look' : 'drag to look'}
+            {mode === 'god' ? ' · tap ✨ placeholders to forge' : ''}
+          </p>
+          <div
+            ref={joyRef}
+            className="absolute bottom-24 left-6 h-28 w-28 touch-none rounded-full border-2 border-white/25 bg-white/10 backdrop-blur lg:hidden"
           onPointerDown={onJoyDown}
           onPointerMove={onJoyMove}
           onPointerUp={onJoyUp}
@@ -1013,6 +1286,7 @@ export function BuildingWorldPage() {
             className="absolute left-1/2 top-1/2 -ml-7 -mt-7 h-14 w-14 rounded-full bg-white/70 shadow-lg transition-transform duration-75"
           />
         </div>
+        </>
       )}
 
       {/* Plant / decor edit chip: resize or remove anything on the lawn */}
@@ -1075,27 +1349,275 @@ export function BuildingWorldPage() {
         </div>
       )}
 
-      {/* Room chip */}
-      {selectedRoom && (
-        <div className="absolute inset-x-0 bottom-20 flex justify-center">
+      {/* Selection chip — full walk gameplay */}
+      {selected && (
+        <div className="absolute inset-x-0 bottom-28 flex justify-center">
           <div className="flex items-center gap-2 rounded-full bg-slate-900/85 py-2 pl-4 pr-2 text-white shadow-xl backdrop-blur">
-            <span className="max-w-[44vw] truncate text-sm font-semibold">
-              🚪 {selectedRoom.label}
+            <span className="max-w-[40vw] truncate text-sm font-semibold">
+              {selected.kind === 'box' && `📦 ${selected.label}`}
+              {selected.kind === 'item' && `🧺 ${selected.label}`}
+              {selected.kind === 'fixture' && `🛋️ ${selected.label}`}
+              {selected.kind === 'room' && `🚪 ${selected.label}`}
             </span>
+
+            {selected.kind === 'item' && !held && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHeld({ id: selected.id, label: selected.label })
+                    setSelected(null)
+                  }}
+                  className="rounded-full bg-amber-500 px-3 py-1 text-xs font-bold"
+                >
+                  ✋ Pick up
+                </button>
+                {selectedItem && isEdible(selectedItem) && (
+                  <button
+                    type="button"
+                    onClick={() => void eatItem(selected.id)}
+                    className="rounded-full bg-emerald-600 px-3 py-1 text-xs font-bold"
+                  >
+                    🍽️ Eat
+                  </button>
+                )}
+              </>
+            )}
+
+            {selected.kind === 'box' && held && (
+              <button
+                type="button"
+                onClick={() => void placeHeldInto(selected.id)}
+                className="rounded-full bg-amber-500 px-3 py-1 text-xs font-bold"
+              >
+                📥 Stash here
+              </button>
+            )}
+            {selected.kind === 'box' && !held && (
+              <button
+                type="button"
+                onClick={() => {
+                  setBrowseBox({ id: selected.id, label: selected.label })
+                  setSelected(null)
+                }}
+                className="rounded-full bg-brand-500 px-3 py-1 text-xs font-bold"
+              >
+                📂 Open
+              </button>
+            )}
+            {selected.kind === 'box' && !held && (
+              <button
+                type="button"
+                onClick={() => startGrab('box', selected.id, selected.label)}
+                className="rounded-full bg-white/15 px-3 py-1 text-xs font-bold"
+              >
+                ✋ Grab
+              </button>
+            )}
+            {selected.kind === 'box' && !held && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const box = boxes.find((b) => b.id === selected.id)
+                    if (box) void containersRepo.update(selected.id, scaleContainerFootprint(box, 1 / 1.15))
+                  }}
+                  className="rounded-full bg-white/15 px-2.5 py-1 text-xs font-bold"
+                >
+                  ➖
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const box = boxes.find((b) => b.id === selected.id)
+                    if (box) void containersRepo.update(selected.id, scaleContainerFootprint(box, 1.15))
+                  }}
+                  className="rounded-full bg-white/15 px-2.5 py-1 text-xs font-bold"
+                >
+                  ➕
+                </button>
+              </>
+            )}
+
+            {selected.kind === 'fixture' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const f = fixtures.find((fx) => fx.id === selected.id)
+                    if (!f) return
+                    const clampDim = (v: number) => Math.min(0.95, Math.max(0.03, v * (1 / 1.15)))
+                    void fixturesRepo.update(selected.id, { w: clampDim(f.w), h: clampDim(f.h) })
+                  }}
+                  className="rounded-full bg-white/15 px-2.5 py-1 text-xs font-bold"
+                >
+                  ➖
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const f = fixtures.find((fx) => fx.id === selected.id)
+                    if (!f) return
+                    const clampDim = (v: number) => Math.min(0.95, Math.max(0.03, v * 1.15))
+                    void fixturesRepo.update(selected.id, { w: clampDim(f.w), h: clampDim(f.h) })
+                  }}
+                  className="rounded-full bg-white/15 px-2.5 py-1 text-xs font-bold"
+                >
+                  ➕
+                </button>
+                <button
+                  type="button"
+                  onClick={() => startGrab('fixture', selected.id, selected.label)}
+                  className="rounded-full bg-brand-500 px-3 py-1 text-xs font-bold"
+                >
+                  ✋ Grab
+                </button>
+              </>
+            )}
+
+            {selected.kind === 'room' && (
+              <button
+                type="button"
+                onClick={() => {
+                  navigate(`/rooms/${selected.id}`)
+                  setSelected(null)
+                }}
+                className="rounded-full bg-brand-500 px-3 py-1 text-xs font-bold"
+              >
+                Open room
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={() => navigate(`/rooms/${selectedRoom.id}/walk`)}
-              className="rounded-full bg-brand-500 px-3 py-1 text-xs font-bold"
-            >
-              Enter →
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedRoom(null)}
+              onClick={() => setSelected(null)}
               className="pr-1 text-white/50"
             >
               ✕
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* In-world container drawer */}
+      {browseBox && (
+        <div className="absolute inset-0 z-10 flex flex-col bg-slate-950/85 backdrop-blur-sm">
+          <div className="flex items-center justify-between gap-2 p-4 pt-[max(1rem,env(safe-area-inset-top))]">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-bold text-white">📦 {browseBox.label}</p>
+              <p className="text-xs text-white/50">
+                {browseItems.length} item{browseItems.length === 1 ? '' : 's'} inside
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setBrowseBox(null)}
+              className="rounded-full bg-white/10 px-3 py-2 text-sm font-bold text-white"
+            >
+              ✕
+            </button>
+          </div>
+          <div className="no-scrollbar flex-1 overflow-y-auto px-4 pb-8">
+            {browseItems.length === 0 ? (
+              <p className="pt-10 text-center text-sm text-white/50">This container is empty.</p>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                {browseItems.map((it) => (
+                  <div
+                    key={it.id}
+                    className="flex items-center justify-between gap-2 rounded-xl bg-white/10 px-4 py-3"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold text-white">
+                        {it.name}
+                        {(it.quantity ?? 1) > 1 ? ` ×${it.quantity}` : ''}
+                      </span>
+                    </span>
+                    {!held && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHeld({ id: it.id, label: it.name })
+                          setBrowseBox(null)
+                          setSelected(null)
+                        }}
+                        className="shrink-0 rounded-full bg-amber-500 px-3 py-1.5 text-xs font-bold text-white"
+                      >
+                        ✋ Grab
+                      </button>
+                    )}
+                    {held && (
+                      <button
+                        type="button"
+                        onClick={() => void placeHeldInto(browseBox.id)}
+                        className="shrink-0 rounded-full bg-emerald-500 px-3 py-1.5 text-xs font-bold text-white"
+                      >
+                        📥 Stash
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Item finder overlay */}
+      {findOpen && (
+        <div className="absolute inset-0 z-10 flex flex-col bg-slate-950/85 backdrop-blur-sm">
+          <div className="flex items-center gap-2 p-4 pt-[max(1rem,env(safe-area-inset-top))]">
+            <input
+              autoFocus
+              type="search"
+              value={findQuery}
+              onChange={(e) => setFindQuery(e.target.value)}
+              placeholder="Find an item in this building…"
+              className="flex-1 rounded-2xl border border-white/20 bg-white/10 px-4 py-3 text-sm text-white placeholder-white/40 outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => setFindOpen(false)}
+              className="rounded-full bg-white/10 px-3 py-2 text-sm font-bold text-white"
+            >
+              ✕
+            </button>
+          </div>
+          <div className="no-scrollbar flex-1 overflow-y-auto px-4 pb-8">
+            {findables.length === 0 ? (
+              <p className="pt-10 text-center text-sm text-white/50">Nothing here matches.</p>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                {findables.map((it) => {
+                  const box = it.boxId ? boxes.find((b) => b.id === it.boxId) : undefined
+                  const where = it.roomId
+                    ? it.surface === 'under'
+                      ? '⬇️ under furniture'
+                      : it.surface === 'on'
+                        ? '🔝 on furniture'
+                        : '🟢 on the floor'
+                    : box
+                      ? `📦 in ${box.label}`
+                      : 'somewhere here'
+                  return (
+                    <button
+                      key={it.id}
+                      type="button"
+                      onClick={() => startFind(it)}
+                      className="flex items-center justify-between rounded-xl bg-white/10 px-4 py-3 text-left active:bg-white/20"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-semibold text-white">
+                          {it.name}
+                        </span>
+                        <span className="block text-xs text-white/50">{where}</span>
+                      </span>
+                      <span className="text-lg">🎯</span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}

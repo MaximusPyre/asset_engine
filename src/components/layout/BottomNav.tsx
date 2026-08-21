@@ -1,41 +1,17 @@
 import { NavLink } from 'react-router-dom'
-import type { ComponentType, SVGProps } from 'react'
 import { cn } from '@/lib/cn'
-import {
-  BoxIcon,
-  HomeIcon,
-  RadarIcon,
-  SettingsIcon,
-  TagIcon,
-  TreeIcon,
-} from '@/components/ui/Icon'
-
-interface NavItem {
-  to: string
-  label: string
-  icon: ComponentType<SVGProps<SVGSVGElement>>
-  /** Only mark active on an exact path match (used for the index route). */
-  end?: boolean
-}
-
-const ITEMS: NavItem[] = [
-  { to: '/', label: 'Home', icon: HomeIcon, end: true },
-  { to: '/find', label: 'Find', icon: RadarIcon },
-  { to: '/items', label: 'Items', icon: TagIcon },
-  { to: '/world', label: 'World', icon: TreeIcon },
-  { to: '/containers', label: 'Boxes', icon: BoxIcon },
-  { to: '/settings', label: 'Settings', icon: SettingsIcon },
-]
+import { NAV_ITEMS } from './navItems'
 
 export function BottomNav() {
   return (
-    <nav className="sticky bottom-0 z-30 border-t border-border bg-surface/95 backdrop-blur-md">
+    <nav className="sticky bottom-0 z-30 border-t border-border bg-surface/95 backdrop-blur-md lg:hidden">
       <div className="mx-auto flex max-w-2xl items-stretch justify-around px-2 pb-[max(env(safe-area-inset-bottom),0.25rem)] pt-1.5">
-        {ITEMS.map(({ to, label, icon: Icon, end }) => (
+        {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
           <NavLink
             key={to}
             to={to}
             end={end}
+            replace
             className={({ isActive }) =>
               cn(
                 'group flex flex-1 flex-col items-center gap-0.5 rounded-xl py-1.5 text-[10px] font-medium transition-colors duration-200',

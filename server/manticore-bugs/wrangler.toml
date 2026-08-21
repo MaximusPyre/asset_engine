@@ -1,0 +1,26 @@
+name = "manticore-bugs"
+main = "worker.js"
+compatibility_date = "2026-06-01"
+
+# First-time setup:
+#   cd server/manticore-bugs && npm install
+#   npx wrangler d1 create manticore-bugs
+#   paste database_id below, then:
+#   npx wrangler d1 execute manticore-bugs --remote --file=schema.sql
+#   npx wrangler r2 bucket create manticore-bug-screenshots
+#   npx wrangler secret put APP_KEY          # same style as other MAE app keys
+#   npx wrangler secret put AGENT_SECRET    # Cursor automation / agent poller
+#   npm run deploy
+
+[[d1_databases]]
+binding = "DB"
+database_name = "manticore-bugs"
+database_id = "1ade8521-dd95-4f83-b340-a0bec01b37ed"
+
+[[r2_buckets]]
+binding = "SHOTS"
+bucket_name = "manticore-bug-screenshots"
+
+[vars]
+# Optional: Cursor Automations webhook URL (set after creating the automation).
+# CURSOR_WEBHOOK_URL = ""

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { db } from '@/db/database'
+import { isSurfaceEnabled } from '@/features/product/surface'
 import { TopBar } from '@/components/layout/TopBar'
 import { Card } from '@/components/ui/Card'
 import { PageLoader } from '@/components/ui/Spinner'
@@ -21,6 +22,7 @@ import {
   groupFixturesByRoom,
   spatialHint,
 } from '@/features/mapping/relativeLocation'
+import { buildingWorldWalkPath } from '@/features/buildings/worldWalkNav'
 import type { Container, Fixture, Id, Item } from '@/types'
 
 const MAX_RESULTS = 40
@@ -50,10 +52,6 @@ export function FindPage() {
     () => groupFixturesByRoom(fixtures ?? []),
     [fixtures],
   )
-
-  useEffect(() => {
-    inputRef.current?.focus()
-  }, [])
 
   useEffect(() => {
     const q = query.trim()
@@ -88,6 +86,11 @@ export function FindPage() {
   const carried = useMemo(
     () => (containers ?? []).filter((c) => carryingIds.has(c.id)),
     [containers, carryingIds],
+  )
+
+  const vehicles = useMemo(
+    () => (containers ?? []).filter((c) => c.containerType === 'VEHICLE'),
+    [containers],
   )
 
   const loading =
@@ -135,6 +138,7 @@ export function FindPage() {
       ) : !hasQuery ? (
         <EmptyFind
           carried={carried}
+          vehicles={vehicles}
           maps={maps}
           items={items ?? []}
           onOpenContainer={(id) => navigate(`/containers/${id}`)}
@@ -166,7 +170,16 @@ export function FindPage() {
                           : undefined
                     }
                     onGuide={item.boxId ? () => navigate(`/locate/${item.boxId}`) : undefined}
-                    onWalk={(roomId) => navigate(`/rooms/${roomId}/walk?find=${item.id}`)}
+                    onWalk={(roomId) => {
+                      const room = maps.rooms.get(roomId)
+                      if (room?.buildingId) {
+                        navigate(buildingWorldWalkPath(room.buildingId), {
+                          state: { spawn: { roomId, find: item.id } },
+                        })
+                      } else {
+                        navigate(`/rooms/${roomId}/walk?find=${item.id}`)
+                      }
+                    }}
                   />
                 ))}
               </Card>
@@ -363,11 +376,13 @@ function ContainerResultRow({
 
 function EmptyFind({
   carried,
+  vehicles,
   maps,
   items,
   onOpenContainer,
 }: {
   carried: Container[]
+  vehicles: Container[]
   maps: LocationMaps | null
   items: Item[]
   onOpenContainer: (id: string) => void
@@ -399,16 +414,46 @@ function EmptyFind({
         </section>
       )}
 
+      {isSurfaceEnabled('vehiclesNav') && vehicles.length > 0 && maps && (
+        <section className="flex flex-col gap-2">
+          <SectionHeader label="Your vehicles" count={vehicles.length} />
+          <Card className="divide-y divide-border overflow-hidden">
+            {vehicles.slice(0, 8).map((c) => (
+              <ContainerResultRow
+                key={c.id}
+                container={c}
+                maps={maps}
+                onClick={() => onOpenContainer(c.id)}
+                onGuide={() => navigate(`/locate/${c.id}`)}
+              />
+            ))}
+          </Card>
+          {vehicles.length > 8 && (
+            <button
+              type="button"
+              onClick={() => navigate('/vehicles')}
+              className="text-center text-xs font-semibold text-brand-600"
+            >
+              See all {vehicles.length} vehicles →
+            </button>
+          )}
+        </section>
+      )}
+
       {/* Quick jumps — Find is the "where is it" hub, so surface the tools. */}
       <div className="grid grid-cols-2 gap-2">
         {(
           [
-            ['📷 Scan a code', '/scan'],
-            ['🧺 All items', '/items'],
-            ['📤 Lending ledger', '/lending'],
-            ['🤖 AI appraiser', '/appraise'],
+            ['📷 Scan a code', '/scan', true],
+            ['🧺 All items', '/items', true],
+            ['🚚 Vehicles', '/vehicles', isSurfaceEnabled('vehiclesNav')],
+            ['🌍 Visit a home', '/visit', isSurfaceEnabled('visitTours')],
+            ['📤 Lending ledger', '/lending', true],
+            ['🤖 AI appraiser', '/appraise', isSurfaceEnabled('ai')],
           ] as const
-        ).map(([label, to]) => (
+        )
+          .filter((row) => row[2])
+          .map(([label, to]) => (
           <button
             key={to}
             type="button"
@@ -464,7 +509,16 @@ function EmptyFind({
                       : undefined
                 }
                 onGuide={it.boxId ? () => navigate(`/locate/${it.boxId}`) : undefined}
-                onWalk={(roomId) => navigate(`/rooms/${roomId}/walk?find=${it.id}`)}
+                onWalk={(roomId) => {
+                  const room = maps?.rooms.get(roomId)
+                  if (room?.buildingId) {
+                    navigate(buildingWorldWalkPath(room.buildingId), {
+                      state: { spawn: { roomId, find: it.id } },
+                    })
+                  } else {
+                    navigate(`/rooms/${roomId}/walk?find=${it.id}`)
+                  }
+                }}
               />
             ))}
           </Card>

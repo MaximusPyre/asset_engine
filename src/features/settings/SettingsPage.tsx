@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, useEffect } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useNavigate } from 'react-router-dom'
 import { db } from '@/db/database'
@@ -17,6 +17,7 @@ import {
   HelpIcon,
   MapPinIcon,
   ReportIcon,
+  PrinterIcon,
   TagIcon,
   TrashIcon,
   UploadIcon,
@@ -26,21 +27,33 @@ import { useValuation } from '@/features/valuation/useValuation'
 import { generateInventoryReport } from '@/features/reports/inventoryReport'
 import { exportInsurancePackage } from '@/features/insurance/exportPackage'
 import { shareOrDownload } from '@/lib/labelRender'
-import { createBackup, exportCsv, restoreBackup } from '@/features/backup/backup'
+import { exportBackupSafely, exportCsv, restoreBackup } from '@/features/backup/backup'
 import { usePro } from '@/features/pro/ProContext'
 import { ADS_ENABLED } from '@/features/pro/config'
 import { useArrival } from '@/features/location/ArrivalDetectionProvider'
 import { AiCloudSettings } from '@/features/settings/AiCloudSettings'
+import { AccountSettingsCard } from '@/features/account/AccountSettingsCard'
 import { EbaySettings } from '@/features/settings/EbaySettings'
 import { cn } from '@/lib/cn'
+import { printStationUrl } from '@/features/printStation/cloud'
+import { isSurfaceEnabled } from '@/features/product/surface'
+import { DiamondAdSheet } from '@/features/pro/CapacityLimitSheet'
+import { diamondBalance, useWallet } from '@/features/game/wallet'
+import {
+  isDailyReappraiseEnabled,
+  setDailyReappraiseEnabled,
+} from '@/features/valuation/dailyReappraise'
 
-const APP_VERSION = '2.23.3'
+const APP_VERSION = '3.2.3'
 const today = () => new Date().toISOString().slice(0, 10)
 
 export function SettingsPage() {
   const navigate = useNavigate()
   const { isPro, price, busy: proBusy, restore, openPaywall } = usePro()
+  const wallet = useWallet()
   const [confirmClear, setConfirmClear] = useState(false)
+  const [diamondOpen, setDiamondOpen] = useState(false)
+  const [dailyReappraise, setDailyReappraise] = useState(() => isDailyReappraiseEnabled())
   const [includePhotos, setIncludePhotos] = useState(true)
   const [reporting, setReporting] = useState(false)
   const [reportMsg, setReportMsg] = useState<string | null>(null)
@@ -49,7 +62,29 @@ export function SettingsPage() {
   const [busy, setBusy] = useState<null | 'backup' | 'csv' | 'restore'>(null)
   const [pendingFile, setPendingFile] = useState<File | null>(null)
   const [restoreMsg, setRestoreMsg] = useState<string>()
+  const [backupMsg, setBackupMsg] = useState<string>()
+  const [otaChannel, setOtaChannel] = useState<string | null>(null)
+  const [otaBusy, setOtaBusy] = useState(false)
+  const [otaMsg, setOtaMsg] = useState<string>()
   const fileInputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    void import('@/features/ota/initOta').then(async ({ fetchOtaChannelVersion, getOtaBundleVersion }) => {
+      const [channel, bundle] = await Promise.all([
+        fetchOtaChannelVersion(),
+        getOtaBundleVersion(),
+      ])
+      if (cancelled) return
+      const ch = channel ?? 'none published'
+      const b = bundle ? ` · device ${bundle}` : ''
+      setOtaChannel(`${ch}${b}`)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
   const {
     permissionMode,
     requestPermission,
@@ -76,18 +111,27 @@ export function SettingsPage() {
   }))
 
   const handleBackup = async () => {
-    if (!isPro) return openPaywall('backup')
     setBusy('backup')
+    setBackupMsg(undefined)
     try {
-      const blob = await createBackup()
-      await shareOrDownload(blob, `manticore-backup-${today()}.zip`, 'Backup')
+      const { savedTo } = await exportBackupSafely((msg) => setBackupMsg(msg))
+      setBackupMsg(
+        savedTo
+          ? `Saved to ${savedTo}. Keep Google cloud backup on too — zip alone is not enough.`
+          : 'Backup exported.',
+      )
+    } catch (err) {
+      setBackupMsg(
+        err instanceof Error
+          ? err.message
+          : 'Backup failed — try Google cloud backup in Settings instead.',
+      )
     } finally {
       setBusy(null)
     }
   }
 
   const handleCsv = async () => {
-    if (!isPro) return openPaywall('backup')
     setBusy('csv')
     try {
       const blob = await exportCsv()
@@ -232,40 +276,119 @@ export function SettingsPage() {
           </Card>
         )}
 
-        {isPro ? (
-          <Card className="flex items-center gap-4 bg-gradient-to-br from-brand-600 to-brand-700 p-5 text-white">
-            <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/15">
-              <CoinsIcon width={24} height={24} />
-            </span>
-            <div>
-              <p className="text-xs text-brand-100">Estimated inventory value</p>
-              <p className="text-3xl font-bold">
-                {formatCurrency(valuation?.total ?? 0)}
-              </p>
-              <p className="text-xs text-brand-100">
-                across {valuation?.pricedItems ?? 0} priced item
-                {(valuation?.pricedItems ?? 0) === 1 ? '' : 's'}
-              </p>
+        <Card className="flex items-center gap-4 bg-gradient-to-br from-brand-600 to-brand-700 p-5 text-white">
+          <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/15">
+            <CoinsIcon width={24} height={24} />
+          </span>
+          <div>
+            <p className="text-xs text-brand-100">Estimated inventory value</p>
+            <p className="text-3xl font-bold">
+              {formatCurrency(valuation?.total ?? 0)}
+            </p>
+            <p className="text-xs text-brand-100">
+              across {valuation?.pricedItems ?? 0} priced item
+              {(valuation?.pricedItems ?? 0) === 1 ? '' : 's'}
+            </p>
+          </div>
+        </Card>
+
+        {isSurfaceEnabled('ai') && (
+          <Card className="flex flex-col gap-3 p-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-semibold text-slate-900">AI credits</p>
+                <p className="text-xs text-slate-500">
+                  {diamondBalance(wallet)} 💎 · Identify &amp; Appraise
+                </p>
+              </div>
+              {!isPro && (
+                <Button size="sm" onClick={() => setDiamondOpen(true)}>
+                  Watch ad
+                </Button>
+              )}
             </div>
+            {isPro && isSurfaceEnabled('autoReappraise') && (
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !dailyReappraise
+                  setDailyReappraise(next)
+                  setDailyReappraiseEnabled(next)
+                }}
+                className="flex items-center justify-between rounded-xl bg-surface-muted px-4 py-3 text-left"
+              >
+                <span className="text-sm font-medium text-slate-700">
+                  Daily bulk reappraisal
+                </span>
+                <span
+                  className={
+                    'relative h-6 w-11 rounded-full transition-colors duration-200 ' +
+                    (dailyReappraise ? 'bg-brand-600' : 'bg-slate-300')
+                  }
+                >
+                  <span
+                    className={
+                      'absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform duration-200 ' +
+                      (dailyReappraise ? 'translate-x-[1.375rem]' : 'translate-x-0.5')
+                    }
+                  />
+                </span>
+              </button>
+            )}
+            {isPro && dailyReappraise && (
+              <p className="text-[11px] text-slate-500">
+                Once per day while the app is open — charges diamonds for unpriced items.
+              </p>
+            )}
           </Card>
-        ) : (
+        )}
+
+        {isSurfaceEnabled('achievements') && (
           <button
             type="button"
-            onClick={() => openPaywall('valuation')}
-            className="flex w-full items-center gap-4 rounded-2xl bg-gradient-to-br from-brand-600 to-brand-700 p-5 text-left text-white"
+            onClick={() => navigate('/achievements')}
+            className="flex w-full items-center gap-3 rounded-2xl border border-border bg-white px-4 py-3.5 text-left active:bg-surface-muted"
           >
-            <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/15">
-              <LockIcon width={24} height={24} />
-            </span>
-            <div>
-              <p className="text-xs text-brand-100">Estimated inventory value</p>
-              <p className="text-xl font-bold">Unlock with Pro</p>
-              <p className="text-xs text-brand-100">
-                See the total value of everything you own.
-              </p>
+            <span className="text-lg">🏆</span>
+            <div className="min-w-0 flex-1">
+              <p className="font-medium text-slate-900">Achievements</p>
+              <p className="text-xs text-slate-500">Quiet progress badges for cataloguing</p>
             </div>
+            <ChevronRightIcon className="shrink-0 text-slate-300" />
           </button>
         )}
+
+        <Card className="flex flex-col gap-3 border-indigo-200 bg-gradient-to-br from-indigo-50 to-violet-50 p-4">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600">
+              🖨️ PC print station
+            </p>
+            <p className="mt-1 text-sm leading-relaxed text-slate-600">
+              Skip phone printing. Send labels to your computer and print on a wired thermal
+              printer from the browser.
+            </p>
+          </div>
+          <div className="flex flex-col gap-2">
+            <Button
+              block
+              size="sm"
+              leftIcon={isPro ? <PrinterIcon width={18} height={18} /> : <LockIcon width={16} height={16} />}
+              onClick={() =>
+                isPro ? navigate('/print-station/share') : openPaywall('label')
+              }
+            >
+              Send labels to PC
+            </Button>
+            <Button
+              block
+              variant="secondary"
+              size="sm"
+              onClick={() => window.open(printStationUrl(), '_blank')}
+            >
+              Open print station (PC browser)
+            </Button>
+          </div>
+        </Card>
 
         <Card className="divide-y divide-border">
           <button
@@ -456,26 +579,37 @@ export function SettingsPage() {
           </Card>
         </div>
 
+        <AccountSettingsCard />
+
+        <button
+          type="button"
+          onClick={() => navigate('/bugs/report')}
+          className="flex w-full items-center gap-3 rounded-2xl border border-border bg-white px-4 py-3.5 text-left active:bg-surface-muted"
+        >
+          <ReportIcon className="shrink-0 text-slate-500" width={22} height={22} />
+          <div className="min-w-0 flex-1">
+            <p className="font-medium text-slate-900">Report a bug</p>
+            <p className="text-xs text-slate-500">
+              Screenshot + notes → ticket for Cursor to fix
+            </p>
+          </div>
+          <ChevronRightIcon className="shrink-0 text-slate-300" />
+        </button>
+
         <div className="flex flex-col gap-1.5">
           <h2 className="px-1 text-sm font-semibold tracking-wide text-slate-500 uppercase">
             Backup &amp; restore
           </h2>
           <Card className="flex flex-col gap-3 p-4">
             <p className="text-sm text-slate-500">
-              Everything is stored only on this device. The backup is one zip
-              file with all your data, photos, receipts, and every 3D model as
-              a standalone .glb you can open anywhere — keep it somewhere safe.
+              Prefer <strong>Google cloud backup</strong> above — it auto-runs and survives WebView
+              crashes. Local zip saves to Documents/Manticore/backups/ on Android (safer than the
+              old share flow).
             </p>
             <Button
               block
               disabled={busy !== null}
-              leftIcon={
-                isPro ? (
-                  <DownloadIcon width={18} height={18} />
-                ) : (
-                  <LockIcon width={16} height={16} />
-                )
-              }
+              leftIcon={<DownloadIcon width={18} height={18} />}
               onClick={handleBackup}
             >
               {busy === 'backup' ? 'Packing backup zip…' : 'Back up everything (.zip)'}
@@ -484,13 +618,7 @@ export function SettingsPage() {
               variant="secondary"
               block
               disabled={busy !== null}
-              leftIcon={
-                isPro ? (
-                  <DownloadIcon width={18} height={18} />
-                ) : (
-                  <LockIcon width={16} height={16} />
-                )
-              }
+              leftIcon={<DownloadIcon width={18} height={18} />}
               onClick={handleCsv}
             >
               {busy === 'csv' ? 'Exporting…' : 'Export inventory (CSV)'}
@@ -499,16 +627,8 @@ export function SettingsPage() {
               variant="secondary"
               block
               disabled={busy !== null}
-              leftIcon={
-                isPro ? (
-                  <UploadIcon width={18} height={18} />
-                ) : (
-                  <LockIcon width={16} height={16} />
-                )
-              }
-              onClick={() =>
-                isPro ? fileInputRef.current?.click() : openPaywall('backup')
-              }
+              leftIcon={<UploadIcon width={18} height={18} />}
+              onClick={() => fileInputRef.current?.click()}
             >
               Restore from backup
             </Button>
@@ -519,6 +639,11 @@ export function SettingsPage() {
               className="hidden"
               onChange={handleFilePicked}
             />
+            {backupMsg && (
+              <p className="rounded-lg bg-surface-muted px-3 py-2 text-sm text-slate-600">
+                {backupMsg}
+              </p>
+            )}
             {restoreMsg && (
               <p className="rounded-lg bg-surface-muted px-3 py-2 text-sm text-slate-600">
                 {restoreMsg}
@@ -544,15 +669,34 @@ export function SettingsPage() {
           </Card>
         </div>
 
-        <EbaySettings />
+        {isSurfaceEnabled('ebay') && <EbaySettings />}
 
         <AiCloudSettings />
 
         <Card className="divide-y divide-border">
           <Row label="Version" value={APP_VERSION} />
+          <Row label="OTA channel" value={otaChannel ?? '…'} />
           <Row label="Platform" value={getPlatform()} />
           <Row label="Plan" value={isPro ? 'Pro' : 'Free'} />
         </Card>
+        <Button
+          block
+          variant="secondary"
+          disabled={otaBusy}
+          onClick={() => {
+            setOtaBusy(true)
+            setOtaMsg(undefined)
+            void import('@/features/ota/initOta')
+              .then(({ checkAndApplyOta }) => checkAndApplyOta())
+              .then((msg) => setOtaMsg(msg))
+              .finally(() => setOtaBusy(false))
+          }}
+        >
+          {otaBusy ? 'Checking for update…' : 'Check for update now'}
+        </Button>
+        {otaMsg && (
+          <p className="rounded-lg bg-surface-muted px-3 py-2 text-sm text-slate-600">{otaMsg}</p>
+        )}
       </div>
 
       <ConfirmDialog
@@ -574,6 +718,7 @@ export function SettingsPage() {
         onConfirm={handleRestore}
         onCancel={() => setPendingFile(null)}
       />
+      <DiamondAdSheet open={diamondOpen} onClose={() => setDiamondOpen(false)} />
     </>
   )
 }

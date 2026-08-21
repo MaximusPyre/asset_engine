@@ -1,14 +1,17 @@
 import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { roomsRepo } from '@/db/repositories'
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { TextField } from '@/components/ui/Field'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { LockIcon } from '@/components/ui/Icon'
 import { anchorQrDataUrl, encodeAnchorPayload } from '@/lib/qr'
 import { uuid } from '@/lib/ids'
 import { shareOrDownload } from '@/lib/labelRender'
 import { isNfcSupported, writeNfcPayload, NfcError } from '@/features/tags/nfc'
+import { usePro } from '@/features/pro/ProContext'
 import type { Room, RoomAnchor } from '@/types'
 import { useCompass } from './compass'
 
@@ -32,6 +35,8 @@ export function AnchorsSection({
   placingName,
   onCancelPlacing,
 }: AnchorsSectionProps) {
+  const navigate = useNavigate()
+  const { isPro, openPaywall } = usePro()
   const anchors = room.anchors ?? []
   const [newName, setNewName] = useState('')
   const [qrAnchor, setQrAnchor] = useState<RoomAnchor | null>(null)
@@ -141,6 +146,26 @@ export function AnchorsSection({
         )}
 
         {msg && <p className="text-xs text-emerald-600">{msg}</p>}
+
+        {anchors.length > 0 && (
+          <Button
+            size="sm"
+            variant="secondary"
+            block
+            leftIcon={isPro ? undefined : <LockIcon width={16} height={16} />}
+            onClick={() =>
+              isPro
+                ? navigate(
+                    `/print-station/share?anchors=${encodeURIComponent(
+                      anchors.map((a) => `${room.id}:${a.id}`).join(','),
+                    )}`,
+                  )
+                : openPaywall('label')
+            }
+          >
+            Send all origin labels to PC print station
+          </Button>
+        )}
       </Card>
 
       {qrAnchor && (
@@ -206,6 +231,8 @@ function AnchorQrModal({
   onClose: () => void
   onMessage: (msg: string) => void
 }) {
+  const navigate = useNavigate()
+  const { isPro, openPaywall } = usePro()
   const [dataUrl, setDataUrl] = useState<string | null>(null)
   const [writing, setWriting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -263,6 +290,20 @@ function AnchorQrModal({
         {error && <p className="text-xs text-red-600">{error}</p>}
         <Button block onClick={handleShare} disabled={!dataUrl}>
           Share / save QR label
+        </Button>
+        <Button
+          block
+          variant="secondary"
+          leftIcon={isPro ? undefined : <LockIcon width={16} height={16} />}
+          onClick={() =>
+            isPro
+              ? navigate(
+                  `/print-station/share?anchors=${encodeURIComponent(`${room.id}:${anchor.id}`)}`,
+                )
+              : openPaywall('label')
+          }
+        >
+          Send to PC print station
         </Button>
         {nfcSupported && (
           <Button block variant="secondary" disabled={writing} onClick={handleNfcWrite}>

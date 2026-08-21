@@ -3,6 +3,7 @@ import { createHashRouter, Navigate, useParams } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
 import { PageLoader } from '@/components/ui/Spinner'
 import { RouteError } from '@/components/layout/RouteError'
+import { ArchiveRedirect } from '@/features/product/ArchiveRedirect'
 import { BuildingsListPage } from '@/features/buildings/BuildingsListPage'
 import { BuildingFormPage } from '@/features/buildings/BuildingFormPage'
 import { BuildingDetailPage } from '@/features/buildings/BuildingDetailPage'
@@ -19,7 +20,9 @@ import { DashboardPage } from '@/features/dashboard/DashboardPage'
 import { FindPage } from '@/features/find/FindPage'
 import { WorldViewPage } from '@/features/world/WorldViewPage'
 import { WorldHubPage } from '@/features/world/WorldHubPage'
+import { UniverseHubPage } from '@/features/universe/UniverseHubPage'
 import { ItemsListPage } from '@/features/items/ItemsListPage'
+import { VehiclesListPage } from '@/features/vehicles/VehiclesListPage'
 import { ItemDetailPage } from '@/features/items/ItemDetailPage'
 import { GuidePage } from '@/features/guide/GuidePage'
 import { TagStorePage } from '@/features/tags/TagStorePage'
@@ -32,6 +35,8 @@ import { LocatePage } from '@/features/locate/LocatePage'
 import { LendingPage } from '@/features/lending/LendingPage'
 import { AppraisePage } from '@/features/valuation/AppraisePage'
 import { InsuranceReadinessPage } from '@/features/insurance/InsuranceReadinessPage'
+import { FilesVaultPage } from '@/features/documents/FilesVaultPage'
+import { BugReportPage } from '@/features/bugs/BugReportPage'
 
 // Lazy: pulls in three.js, which only walkthrough visitors should download.
 const RoomWalkPage = lazy(() =>
@@ -42,6 +47,16 @@ const TourWalkPage = lazy(() =>
 )
 const VisitPage = lazy(() =>
   import('@/features/tours/VisitPage').then((m) => ({ default: m.VisitPage })),
+)
+const PrintStationPage = lazy(() =>
+  import('@/features/printStation/PrintStationPage').then((m) => ({
+    default: m.PrintStationPage,
+  })),
+)
+const PrintStationSharePage = lazy(() =>
+  import('@/features/printStation/PrintStationSharePage').then((m) => ({
+    default: m.PrintStationSharePage,
+  })),
 )
 const BuildingWorldPage = lazy(() =>
   import('@/features/buildings/BuildingWorldPage').then((m) => ({
@@ -62,15 +77,22 @@ function BoxRedirect({ edit }: { edit?: boolean }) {
  */
 export const router = createHashRouter([
   {
-    element: <AppShell />,
+    element: (
+      <ArchiveRedirect>
+        <AppShell />
+      </ArchiveRedirect>
+    ),
     errorElement: <RouteError />,
     children: [
       { index: true, element: <DashboardPage /> },
       { path: 'find', element: <FindPage /> },
       // World tab = your 3D islands; the old hierarchy browser moved to /tree.
       { path: 'world', element: <WorldHubPage /> },
+      { path: 'universe', element: <UniverseHubPage /> },
       { path: 'tree', element: <WorldViewPage /> },
       { path: 'items', element: <ItemsListPage /> },
+      { path: 'files', element: <FilesVaultPage /> },
+      { path: 'vehicles', element: <VehiclesListPage /> },
       { path: 'items/:itemId', element: <ItemDetailPage /> },
       { path: 'buildings', element: <BuildingsListPage /> },
       { path: 'buildings/new', element: <BuildingFormPage /> },
@@ -134,7 +156,24 @@ export const router = createHashRouter([
       { path: 'game/spin', element: <SpinWheelPage /> },
       { path: 'store', element: <TagStorePage /> },
       { path: 'tags/claim', element: <ClaimTagPage /> },
+      {
+        path: 'print-station',
+        element: (
+          <Suspense fallback={<PageLoader />}>
+            <PrintStationPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: 'print-station/share',
+        element: (
+          <Suspense fallback={<PageLoader />}>
+            <PrintStationSharePage />
+          </Suspense>
+        ),
+      },
       { path: 'settings', element: <SettingsPage /> },
+      { path: 'bugs/report', element: <BugReportPage /> },
       { path: '*', element: <Navigate to="/" replace /> },
     ],
   },

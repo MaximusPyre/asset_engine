@@ -207,19 +207,22 @@ export function grantLevelCoins(level: number): number {
 }
 
 /**
- * Rewarded-ad diamond grant with a hard daily cap. The ONLY free diamond
- * faucet in the app. Returns the amount actually granted (0 when capped).
+ * Rewarded-ad diamond grant — small, daily-capped faucet for free users.
+ * Returns diamonds actually granted (0 if at daily cap).
  */
 export function grantAdDiamonds(amount: number, dailyCap: number): number {
+  if (amount <= 0 || dailyCap <= 0) return 0
   const day = localDayKey()
   const w = getWallet()
   const used = w.adGrants?.day === day ? w.adGrants.count : 0
-  if (used >= dailyCap) return 0
+  const left = Math.max(0, dailyCap - used)
+  if (left <= 0) return 0
+  const grant = Math.min(amount, left)
   write((s) => {
-    s.diamonds += amount
+    s.diamonds += grant
     s.adGrants = { day, count: used + 1 }
   })
-  return amount
+  return grant
 }
 
 /** Rewarded-ad grants left today. */
@@ -258,6 +261,19 @@ export function spendDiamonds(amount: number): boolean {
     w.spentDiamonds += amount
   })
   return true
+}
+
+/** Replace monetary diamond fields from the cloud account ledger. */
+export function syncWalletFromCloud(server: {
+  diamonds: number
+  spentDiamonds: number
+  lastMonthlyGrant: string
+}): void {
+  write((w) => {
+    w.diamonds = server.diamonds
+    w.spentDiamonds = server.spentDiamonds
+    w.lastMonthlyGrant = server.lastMonthlyGrant
+  })
 }
 
 // --- Cosmetics ---------------------------------------------------------------

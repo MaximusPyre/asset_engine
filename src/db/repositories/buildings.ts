@@ -1,6 +1,7 @@
 import { db } from '@/db/database'
 import { uuid } from '@/lib/ids'
 import { now } from '@/lib/format'
+import { structuresRepo } from './structures'
 import type { Building, CreateBuildingInput, Id } from '@/types'
 
 export const buildingsRepo = {
@@ -28,6 +29,7 @@ export const buildingsRepo = {
       updatedAt: timestamp,
     }
     await db.buildings.add(building)
+    await structuresRepo.createMain(building.id, building.mapWidth, building.mapHeight)
     return building
   },
 
@@ -40,7 +42,7 @@ export const buildingsRepo = {
    * containers parented directly to the building are detached too.
    */
   async remove(id: Id): Promise<void> {
-    await db.transaction('rw', db.buildings, db.rooms, db.boxes, async () => {
+    await db.transaction('rw', db.buildings, db.rooms, db.boxes, db.structures, async () => {
       const rooms = await db.rooms.where('buildingId').equals(id).toArray()
       await Promise.all(
         rooms.map((room) =>
@@ -65,6 +67,7 @@ export const buildingsRepo = {
           }),
         ),
       )
+      await db.structures.where('buildingId').equals(id).delete()
       await db.buildings.delete(id)
     })
   },
