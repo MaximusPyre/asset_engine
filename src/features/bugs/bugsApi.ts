@@ -1,6 +1,8 @@
 import { CapacitorHttp } from '@capacitor/core'
 import { isNativePlatform, getPlatform } from '@/lib/platform'
 import { BUGS_APP_KEY, BUGS_ENDPOINT, bugsConfigured } from './config'
+import type { BugAttachment } from './attachments'
+import { collageImageDataUrl } from './attachments'
 
 export class BugsApiError extends Error {}
 
@@ -11,8 +13,10 @@ export interface BugReportPayload {
   route?: string
   deviceLabel?: string
   reporterEmail?: string
-  /** data:image/...;base64,... */
+  /** data:image/...;base64,... — first image, for older workers */
   screenshotDataUrl?: string
+  /** All photos and videos (images + short clips). */
+  attachments?: Array<{ dataUrl: string; fileName?: string; kind?: 'image' | 'video' }>
 }
 
 async function postJson(path: string, body: unknown) {
@@ -41,14 +45,30 @@ async function postJson(path: string, body: unknown) {
   }
 }
 
-/** Submit a bug ticket (optional screenshot data URL). */
-export async function submitBugReport(payload: BugReportPayload): Promise<{ id: string }> {
+/** Submit a bug ticket (optional screenshots and short videos). */
+export async function submitBugReport(
+  payload: Omit<BugReportPayload, 'screenshotDataUrl' | 'attachments'> & {
+    attachments?: BugAttachment[]
+  },
+): Promise<{ id: string }> {
   if (!bugsConfigured()) {
     throw new BugsApiError('Bug reporting is not configured on this build.')
   }
+  const attachments = (payload.attachments ?? []).map((a) => ({
+    dataUrl: a.dataUrl,
+    fileName: a.fileName,
+    kind: a.kind,
+  }))
   const res = await postJson('/api/tickets', {
-    ...payload,
+    title: payload.title,
+    body: payload.body,
+    appVersion: payload.appVersion,
+    route: payload.route,
+    deviceLabel: payload.deviceLabel,
+    reporterEmail: payload.reporterEmail,
     platform: getPlatform(),
+    screenshotDataUrl: await collageImageDataUrl(payload.attachments ?? []),
+    attachments,
   })
   if (res.status >= 400) {
     throw new BugsApiError(
