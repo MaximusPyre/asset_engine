@@ -2,7 +2,7 @@ import { CapacitorHttp } from '@capacitor/core'
 import { isNativePlatform, getPlatform } from '@/lib/platform'
 import { BUGS_APP_KEY, BUGS_ENDPOINT, bugsConfigured } from './config'
 import type { BugAttachment } from './attachments'
-import { firstImageDataUrl } from './attachments'
+import { collageImageDataUrl } from './attachments'
 
 export class BugsApiError extends Error {}
 
@@ -67,7 +67,7 @@ export async function submitBugReport(
     deviceLabel: payload.deviceLabel,
     reporterEmail: payload.reporterEmail,
     platform: getPlatform(),
-    screenshotDataUrl: firstImageDataUrl(payload.attachments ?? []),
+    screenshotDataUrl: await collageImageDataUrl(payload.attachments ?? []),
     attachments,
   })
   if (res.status >= 400) {

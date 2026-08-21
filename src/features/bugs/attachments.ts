@@ -108,3 +108,47 @@ export async function filesToAttachments(
 export function firstImageDataUrl(attachments: BugAttachment[]): string | undefined {
   return attachments.find((a) => a.kind === 'image')?.dataUrl
 }
+
+/** One JPEG of every attached still — used so older workers still receive multiple shots. */
+export async function collageImageDataUrl(attachments: BugAttachment[]): Promise<string | undefined> {
+  const images = attachments.filter((a) => a.kind === 'image')
+  if (images.length === 0) return undefined
+  if (images.length === 1) return images[0].dataUrl
+  try {
+    const bitmaps = await Promise.all(
+      images.map(async (img) => {
+        const blob = await (await fetch(img.dataUrl)).blob()
+        return createImageBitmap(blob)
+      }),
+    )
+    const width = Math.min(720, Math.max(...bitmaps.map((b) => b.width), 1))
+    const rows = bitmaps.map((b) => {
+      const scale = width / Math.max(b.width, 1)
+      return { b, w: width, h: Math.round(b.height * scale) }
+    })
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = Math.min(
+      rows.reduce((sum, row) => sum + row.h, 0),
+      3600,
+    )
+    const ctx = canvas.getContext('2d')
+    if (!ctx) {
+      rows.forEach((row) => row.b.close())
+      return images[0].dataUrl
+    }
+    let y = 0
+    for (const row of rows) {
+      if (y >= canvas.height) {
+        row.b.close()
+        continue
+      }
+      ctx.drawImage(row.b, 0, y, row.w, row.h)
+      y += row.h
+      row.b.close()
+    }
+    return canvas.toDataURL('image/jpeg', 0.72)
+  } catch {
+    return images[0].dataUrl
+  }
+}
