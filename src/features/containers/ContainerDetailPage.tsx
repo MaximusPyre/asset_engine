@@ -33,6 +33,7 @@ import { usePro } from '@/features/pro/ProContext'
 import { SpinCaptureModal } from '@/features/scan3d/SpinCaptureModal'
 import { SpinViewer } from '@/features/scan3d/SpinViewer'
 import { AiModelPanel } from '@/features/scan3d/AiModelPanel'
+import { Model3DViewer } from '@/features/scan3d/Model3DViewer'
 import { movementSourceLabel } from '@/features/location/arrivalTracker'
 import { ContainerIdentitySection } from './ContainerIdentitySection'
 import { NewContainerGuideModal } from './NewContainerGuideModal'
@@ -161,6 +162,17 @@ export function ContainerDetailPage() {
 
       <div className="flex flex-col gap-3 p-4 pb-6">
         <Card className="flex flex-col gap-3 p-4">
+          {container.model3d && (
+            <Model3DViewer
+              glb={container.model3d}
+              onUseAsPhoto={async (blob) => {
+                await containersRepo.update(container.id, {
+                  photo: blob,
+                  modelIcon: blob,
+                })
+              }}
+            />
+          )}
           <div className="flex items-center gap-4">
             <ContainerAvatar
               photo={container.photo}
@@ -242,7 +254,7 @@ export function ContainerDetailPage() {
               {!container.model3d && !container.model3dTaskId && (
                 <SpinViewer frames={container.spinFrames} />
               )}
-              <AiModelPanel container={container} />
+              <AiModelPanel container={container} hideViewer={Boolean(container.model3d)} />
               <button
                 type="button"
                 onClick={() =>
@@ -453,6 +465,7 @@ export function ContainerDetailPage() {
           await containersRepo.update(container.id, {
             spinFrames: frames,
             modelIcon: icon ?? undefined,
+            ...(icon && !container.photo ? { photo: icon } : {}),
           })
         }}
       />

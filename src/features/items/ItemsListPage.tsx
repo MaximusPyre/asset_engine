@@ -10,7 +10,7 @@ import { PageLoader } from '@/components/ui/Spinner'
 import { PlusIcon, SearchIcon } from '@/components/ui/Icon'
 import { formatCurrency } from '@/lib/format'
 import { useObjectUrl } from '@/lib/useObjectUrl'
-import { primaryItemPhoto } from '@/features/items/itemPhotos'
+import { displayItemPhoto } from '@/features/items/itemPhotos'
 import {
   buildLocationMaps,
   formatLocationPath,
@@ -206,7 +206,7 @@ function GlobalItemTile({
   path: string
   onClick: () => void
 }) {
-  const url = useObjectUrl(primaryItemPhoto(item) ?? item.modelIcon)
+  const url = useObjectUrl(displayItemPhoto(item))
   return (
     <button type="button" onClick={onClick} className="flex flex-col gap-1.5 text-left">
       <div className="relative aspect-square overflow-hidden rounded-xl border border-border bg-surface-muted">

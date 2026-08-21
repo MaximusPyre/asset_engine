@@ -27,7 +27,13 @@ const POLL_MS = 6000
  * GLB via a pluggable cloud provider (Manticore Cloud / fal.ai / Meshy),
  * with resumable cloud progress and a WebGL viewer for the result.
  */
-export function AiModelPanel({ container }: { container: Container }) {
+export function AiModelPanel({
+  container,
+  hideViewer = false,
+}: {
+  container: Container
+  hideViewer?: boolean
+}) {
   const navigate = useNavigate()
   const { isPro, openPaywall } = usePro()
   const wallet = useWallet()
@@ -140,7 +146,14 @@ export function AiModelPanel({ container }: { container: Container }) {
 
   return (
     <div className="flex flex-col gap-2">
-      {container.model3d && <Model3DViewer glb={container.model3d} />}
+      {container.model3d && !hideViewer && (
+        <Model3DViewer
+          glb={container.model3d}
+          onUseAsPhoto={async (blob) => {
+            await containersRepo.update(container.id, { photo: blob, modelIcon: blob })
+          }}
+        />
+      )}
 
       {container.model3d && (
         <button
