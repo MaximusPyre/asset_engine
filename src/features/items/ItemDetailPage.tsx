@@ -192,9 +192,14 @@ export function ItemDetailPage() {
           ) : photoUrl ? (
             <img src={photoUrl} alt={item.name} className="max-h-64 w-full object-contain" />
           ) : (
-            <div className="flex h-32 items-center justify-center bg-gradient-to-br from-slate-100 to-slate-200 text-4xl font-bold text-slate-400">
-              {item.name.charAt(0).toUpperCase()}
-            </div>
+            <button
+              type="button"
+              onClick={() => setEditOpen(true)}
+              className="flex h-32 w-full flex-col items-center justify-center gap-1 bg-gradient-to-br from-brand-50 to-slate-100 text-brand-800 active:bg-brand-100"
+            >
+              <span className="text-3xl">📷</span>
+              <span className="text-sm font-bold">Add photo</span>
+            </button>
           )}
           {gallery.length > 1 && (
             <div className="flex gap-2 overflow-x-auto border-t border-border p-2">

@@ -5,6 +5,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+# npm run sets npm_config_prefix, which nvm refuses to load under.
+unset npm_config_prefix || true
+
 if [[ -s "$HOME/.nvm/nvm.sh" ]]; then
   # shellcheck disable=SC1090
   . "$HOME/.nvm/nvm.sh"
