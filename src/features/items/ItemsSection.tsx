@@ -618,6 +618,7 @@ export function ItemForm({
             <p className="text-[10px] text-slate-400">First photo = eBay main image</p>
           )}
         </div>
+        {/* Empty gallery must stay visible when editing — receipt imports have no photos. */}
         {photos.length === 0 && (
           <button
             type="button"

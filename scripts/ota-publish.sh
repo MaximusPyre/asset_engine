@@ -9,6 +9,7 @@ cd "$ROOT"
 unset npm_config_prefix || true
 
 if [[ -s "$HOME/.nvm/nvm.sh" ]]; then
+  unset npm_config_prefix
   # shellcheck disable=SC1090
   . "$HOME/.nvm/nvm.sh"
   nvm use 22 >/dev/null 2>&1 || nvm use 20 >/dev/null 2>&1 || true

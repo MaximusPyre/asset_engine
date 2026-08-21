@@ -27,20 +27,89 @@ export async function captureItemPhoto(): Promise<Blob | null> {
       return null
     }
   }
-  return pickFileImage()
+  return pickFileImage({ capture: true })
 }
 
-function pickFileImage(): Promise<Blob | null> {
+/** Take a single photo with the camera (no gallery prompt). */
+export async function takeItemPhoto(): Promise<Blob | null> {
+  if (isNativePlatform()) {
+    try {
+      const photo = await Camera.getPhoto({
+        quality: 80,
+        allowEditing: false,
+        resultType: CameraResultType.DataUrl,
+        source: CameraSource.Camera,
+        width: MAX_DIMENSION,
+      })
+      if (!photo.dataUrl) return null
+      const blob = await (await fetch(photo.dataUrl)).blob()
+      return downscaleImage(blob)
+    } catch {
+      return null
+    }
+  }
+  return pickFileImage({ capture: true })
+}
+
+/** Pick one or more gallery photos. Returns downscaled JPEGs (possibly empty). */
+export async function pickItemPhotos(limit = 6): Promise<Blob[]> {
+  if (limit <= 0) return []
+  if (isNativePlatform()) {
+    try {
+      const result = await Camera.pickImages({
+        quality: 80,
+        width: MAX_DIMENSION,
+        limit,
+      })
+      const out: Blob[] = []
+      for (const photo of result.photos ?? []) {
+        try {
+          const src = photo.webPath
+          if (!src) continue
+          const blob = await (await fetch(src)).blob()
+          out.push(await downscaleImage(blob))
+        } catch {
+          // skip a single failed photo
+        }
+      }
+      return out
+    } catch {
+      const one = await captureItemPhoto()
+      return one ? [one] : []
+    }
+  }
+  return pickFileImages(limit)
+}
+
+function pickFileImage(options?: { capture?: boolean }): Promise<Blob | null> {
   return new Promise((resolve) => {
     const input = document.createElement('input')
     input.type = 'file'
     input.accept = 'image/*'
-    input.capture = 'environment'
+    if (options?.capture) input.capture = 'environment'
     input.onchange = async () => {
       const file = input.files?.[0]
       resolve(file ? await downscaleImage(file) : null)
     }
     // If the dialog is dismissed there is no reliable cancel event; that's fine.
+    input.click()
+  })
+}
+
+function pickFileImages(limit: number): Promise<Blob[]> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.accept = 'image/*'
+    input.multiple = limit > 1
+    input.onchange = async () => {
+      const files = Array.from(input.files ?? []).slice(0, limit)
+      const blobs: Blob[] = []
+      for (const file of files) {
+        blobs.push(await downscaleImage(file))
+      }
+      resolve(blobs)
+    }
     input.click()
   })
 }

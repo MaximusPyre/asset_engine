@@ -5,47 +5,113 @@ import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { TextField, TextAreaField } from '@/components/ui/Field'
 import { Spinner } from '@/components/ui/Spinner'
-import { captureItemPhoto } from '@/lib/photo'
+import { TrashIcon } from '@/components/ui/Icon'
+import { pickItemPhotos, takeItemPhoto } from '@/lib/photo'
 import { useAccount } from '@/features/account/AccountContext'
 import { bugsConfigured } from './config'
+import {
+  type BugAttachment,
+  MAX_BUG_ATTACHMENTS,
+  filesToAttachments,
+  imageBlobToAttachment,
+  pickMediaFiles,
+} from './attachments'
 import {
   BugsApiError,
   captureUiScreenshot,
   submitBugReport,
 } from './bugsApi'
 
-const APP_VERSION = '3.2.5'
+const APP_VERSION = '3.2.6'
+
+type Busy = null | 'photos' | 'camera' | 'video' | 'ui' | 'send'
 
 /**
- * Submit a bug with optional screenshot. Tickets land on the manticore-bugs
- * worker for Cursor automations to claim and fix.
+ * Submit a bug with optional screenshots and short videos. Tickets land on the
+ * manticore-bugs worker for Cursor automations to claim and fix.
  */
 export function BugReportPage() {
   const location = useLocation()
   const { session } = useAccount()
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
-  const [shot, setShot] = useState<string | null>(null)
-  const [busy, setBusy] = useState<null | 'shot' | 'ui' | 'send'>(null)
+  const [attachments, setAttachments] = useState<BugAttachment[]>([])
+  const [busy, setBusy] = useState<Busy>(null)
   const [error, setError] = useState<string>()
   const [doneId, setDoneId] = useState<string>()
 
-  const attachCamera = async () => {
-    setBusy('shot')
+  const remaining = MAX_BUG_ATTACHMENTS - attachments.length
+  const atLimit = remaining <= 0
+
+  const appendAttachments = (added: BugAttachment[], extraError?: string) => {
+    if (added.length) {
+      setAttachments((prev) => [...prev, ...added].slice(0, MAX_BUG_ATTACHMENTS))
+    }
+    if (extraError) setError(extraError)
+  }
+
+  const addPhotos = async () => {
+    if (atLimit) {
+      setError(`You can attach up to ${MAX_BUG_ATTACHMENTS} files.`)
+      return
+    }
+    setBusy('photos')
     setError(undefined)
     try {
-      const blob = await captureItemPhoto()
-      if (!blob) return
-      const dataUrl = await blobToDataUrl(blob)
-      setShot(dataUrl)
+      const blobs = await pickItemPhotos(remaining)
+      const added: BugAttachment[] = []
+      for (const blob of blobs) {
+        added.push(await imageBlobToAttachment(blob))
+      }
+      appendAttachments(added)
     } catch {
-      setError('Could not attach a photo.')
+      setError('Could not add photos.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const addCamera = async () => {
+    if (atLimit) {
+      setError(`You can attach up to ${MAX_BUG_ATTACHMENTS} files.`)
+      return
+    }
+    setBusy('camera')
+    setError(undefined)
+    try {
+      const blob = await takeItemPhoto()
+      if (!blob) return
+      appendAttachments([await imageBlobToAttachment(blob)])
+    } catch {
+      setError('Could not take a photo.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const addVideos = async () => {
+    if (atLimit) {
+      setError(`You can attach up to ${MAX_BUG_ATTACHMENTS} files.`)
+      return
+    }
+    setBusy('video')
+    setError(undefined)
+    try {
+      const files = await pickMediaFiles('video')
+      const { added, error: pickError } = await filesToAttachments(files, remaining)
+      appendAttachments(added, pickError)
+    } catch {
+      setError('Could not attach a video.')
     } finally {
       setBusy(null)
     }
   }
 
   const attachUi = async () => {
+    if (atLimit) {
+      setError(`You can attach up to ${MAX_BUG_ATTACHMENTS} files.`)
+      return
+    }
     setBusy('ui')
     setError(undefined)
     try {
@@ -54,7 +120,7 @@ export function BugReportPage() {
         setError('Could not capture the screen — try a camera photo instead.')
         return
       }
-      setShot(dataUrl)
+      appendAttachments([{ id: `ui-${Date.now()}`, kind: 'image', dataUrl }])
     } finally {
       setBusy(null)
     }
@@ -75,7 +141,7 @@ export function BugReportPage() {
         route: location.pathname || '/',
         deviceLabel: navigator.userAgent.slice(0, 80),
         reporterEmail: session?.user.email,
-        screenshotDataUrl: shot ?? undefined,
+        attachments,
       })
       setDoneId(id)
     } catch (e) {
@@ -112,7 +178,7 @@ export function BugReportPage() {
                 setDoneId(undefined)
                 setTitle('')
                 setBody('')
-                setShot(null)
+                setAttachments([])
               }}
             >
               File another
@@ -136,25 +202,36 @@ export function BugReportPage() {
             </Card>
 
             <Card className="flex flex-col gap-3 p-4">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Screenshot (optional)
-              </p>
-              {shot ? (
-                <img
-                  src={shot}
-                  alt="Bug screenshot"
-                  className="max-h-56 w-full rounded-xl border border-border object-contain"
-                />
+              <div className="flex items-baseline justify-between gap-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Photos &amp; video (optional)
+                </p>
+                <p className="text-[11px] text-slate-400">
+                  {attachments.length}/{MAX_BUG_ATTACHMENTS}
+                </p>
+              </div>
+              {attachments.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {attachments.map((att) => (
+                    <AttachmentThumb
+                      key={att.id}
+                      attachment={att}
+                      disabled={busy !== null}
+                      onRemove={() =>
+                        setAttachments((prev) => prev.filter((a) => a.id !== att.id))
+                      }
+                    />
+                  ))}
+                </div>
               ) : (
                 <p className="text-xs text-slate-500">
-                  Capture the current screen, or take / pick a photo of the bug.
+                  Add several screenshots or a short video if that shows the bug better.
                 </p>
               )}
-              <div className="flex flex-col gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 <Button
-                  block
                   variant="secondary"
-                  disabled={busy !== null}
+                  disabled={busy !== null || atLimit}
                   onClick={() => void attachUi()}
                 >
                   {busy === 'ui' ? (
@@ -162,23 +239,34 @@ export function BugReportPage() {
                       <Spinner className="h-4 w-4" /> Capturing…
                     </span>
                   ) : (
-                    'Capture this screen'
+                    'Capture screen'
                   )}
                 </Button>
                 <Button
-                  block
-                  variant="ghost"
-                  disabled={busy !== null}
-                  onClick={() => void attachCamera()}
+                  variant="secondary"
+                  disabled={busy !== null || atLimit}
+                  onClick={() => void addPhotos()}
                 >
-                  {busy === 'shot' ? 'Opening camera…' : 'Camera / gallery photo'}
+                  {busy === 'photos' ? 'Opening photos…' : 'Add photos'}
                 </Button>
-                {shot && (
-                  <Button block variant="ghost" onClick={() => setShot(null)}>
-                    Remove screenshot
-                  </Button>
-                )}
+                <Button
+                  variant="ghost"
+                  disabled={busy !== null || atLimit}
+                  onClick={() => void addCamera()}
+                >
+                  {busy === 'camera' ? 'Opening camera…' : 'Take photo'}
+                </Button>
+                <Button
+                  variant="ghost"
+                  disabled={busy !== null || atLimit}
+                  onClick={() => void addVideos()}
+                >
+                  {busy === 'video' ? 'Opening videos…' : 'Add video'}
+                </Button>
               </div>
+              <p className="text-[11px] text-slate-400">
+                Videos up to 8 MB. Adding a file does not replace the ones you already attached.
+              </p>
             </Card>
 
             {error && <p className="text-xs text-red-600">{error}</p>}
@@ -199,11 +287,42 @@ export function BugReportPage() {
   )
 }
 
-function blobToDataUrl(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => reject(reader.error)
-    reader.readAsDataURL(blob)
-  })
+function AttachmentThumb({
+  attachment,
+  disabled,
+  onRemove,
+}: {
+  attachment: BugAttachment
+  disabled: boolean
+  onRemove: () => void
+}) {
+  return (
+    <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-border bg-surface-muted">
+      {attachment.kind === 'video' ? (
+        <video
+          src={attachment.dataUrl}
+          className="h-full w-full object-cover"
+          muted
+          playsInline
+          preload="metadata"
+        />
+      ) : (
+        <img src={attachment.dataUrl} alt="" className="h-full w-full object-cover" />
+      )}
+      {attachment.kind === 'video' && (
+        <span className="pointer-events-none absolute bottom-0 left-0 right-0 bg-black/55 py-0.5 text-center text-[9px] font-semibold text-white">
+          Video
+        </span>
+      )}
+      <button
+        type="button"
+        aria-label="Remove attachment"
+        disabled={disabled}
+        onClick={onRemove}
+        className="absolute right-0.5 top-0.5 rounded-md bg-black/55 p-1 text-white disabled:opacity-50"
+      >
+        <TrashIcon width={12} height={12} />
+      </button>
+    </div>
+  )
 }

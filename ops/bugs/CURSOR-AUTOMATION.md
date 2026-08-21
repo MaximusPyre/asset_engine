@@ -51,7 +51,7 @@ Webhook runs may include a JSON body with event ticket.created and ticket.id —
 Otherwise: GET $BUGS_ENDPOINT/api/tickets?status=open with Authorization: Bearer $AGENT_SECRET
 
 1. Claim: POST .../tickets/<id>/claim { "agent": "cursor-automation" }
-2. GET ticket + screenshot if hasScreenshot
+2. GET ticket + screenshot if hasScreenshot; extra files via GET .../attachments and .../attachments/:n
 3. Fix the bug (keep surface.ts archive gates; do not delete archived features)
 4. Bump patch in package.json + Settings/BugReport APP_VERSION + changelogs/vX.Y.Z.md
    Only bump android versionCode/Name if the fix needs a native APK
