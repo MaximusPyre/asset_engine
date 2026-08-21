@@ -85,3 +85,64 @@ export async function removeImageBackground(blob: Blob): Promise<Blob> {
   const { removeBackground } = await import('@imgly/background-removal')
   return removeBackground(blob, { output: { format: 'image/png' } })
 }
+
+/** Crop rectangle in source-image pixels. */
+export interface ImageCrop {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+function encodeBlob(
+  canvas: HTMLCanvasElement,
+  source: Blob,
+  fallback: Blob,
+): Promise<Blob> {
+  const png = source.type.includes('png') || source.type.includes('webp')
+  return new Promise((resolve) => {
+    canvas.toBlob(
+      (out) => resolve(out ?? fallback),
+      png ? 'image/png' : 'image/jpeg',
+      png ? undefined : 0.9,
+    )
+  })
+}
+
+/** Crop an image blob to the given pixel rectangle. Preserves PNG transparency. */
+export async function cropImage(blob: Blob, crop: ImageCrop): Promise<Blob> {
+  const bitmap = await createImageBitmap(blob)
+  const sx = Math.max(0, Math.round(crop.x))
+  const sy = Math.max(0, Math.round(crop.y))
+  const sw = Math.max(1, Math.min(Math.round(crop.w), bitmap.width - sx))
+  const sh = Math.max(1, Math.min(Math.round(crop.h), bitmap.height - sy))
+  const canvas = document.createElement('canvas')
+  canvas.width = sw
+  canvas.height = sh
+  const ctx = canvas.getContext('2d')
+  if (!ctx) {
+    bitmap.close()
+    return blob
+  }
+  ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, sw, sh)
+  bitmap.close()
+  return encodeBlob(canvas, blob, blob)
+}
+
+/** Rotate an image 90° clockwise. Preserves PNG transparency. */
+export async function rotateImageClockwise(blob: Blob): Promise<Blob> {
+  const bitmap = await createImageBitmap(blob)
+  const canvas = document.createElement('canvas')
+  canvas.width = bitmap.height
+  canvas.height = bitmap.width
+  const ctx = canvas.getContext('2d')
+  if (!ctx) {
+    bitmap.close()
+    return blob
+  }
+  ctx.translate(canvas.width / 2, canvas.height / 2)
+  ctx.rotate(Math.PI / 2)
+  ctx.drawImage(bitmap, -bitmap.width / 2, -bitmap.height / 2)
+  bitmap.close()
+  return encodeBlob(canvas, blob, blob)
+}
