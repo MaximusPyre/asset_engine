@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # Build web assets, Capgo-zip them, upload to manticore-ota, set production channel.
+# Capgo replaces the entire web bundle — merge open fix(bugs) PRs and refuse
+# to publish if earlier OTA fixes (receipt Add photo, PhotoEditor, attachments)
+# are missing from the tree.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -27,6 +30,11 @@ if [[ -z "${OTA_PUBLISH_SECRET:-}" ]]; then
     exit 1
   fi
 fi
+
+echo "==> Folding in open fix(bugs) PRs (Capgo replaces the whole web bundle)"
+bash "$ROOT/scripts/merge-open-bug-prs.sh"
+echo "==> Checking prior OTA bug fixes are still in the tree"
+bash "$ROOT/scripts/check-ota-regressions.sh"
 
 VERSION="$(node -p "require('./package.json').version")"
 echo "==> Building web bundle for OTA $VERSION"

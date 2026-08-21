@@ -22,7 +22,7 @@ import {
   submitBugReport,
 } from './bugsApi'
 
-const APP_VERSION = '3.2.6'
+const APP_VERSION = '3.2.7'
 
 type Busy = null | 'photos' | 'camera' | 'video' | 'ui' | 'send'
 

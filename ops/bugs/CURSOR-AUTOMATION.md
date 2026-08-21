@@ -9,9 +9,11 @@ Phone Report a bug
   → manticore-bugs Worker (D1 + screenshot R2)
   → POST CURSOR_WEBHOOK_URL  (ticket.created)
   → Cursor Automation (cloud agent)
-  → claim → fix → bump patch → npm run ota:publish
+  → claim → merge-open-bug-prs.sh → fix → bump patch → npm run ota:publish
   → phones auto-apply (Capgo autoUpdate: always)
 ```
+
+**Capgo replaces the entire web bundle.** Publishing from `master` without unmerged `fix(bugs)` PRs wipes earlier OTA-only fixes (receipt Add photo, photo editor, multi-screenshot tickets). Always run `bash scripts/merge-open-bug-prs.sh` before changing code. `npm run ota:publish` runs that merge plus `scripts/check-ota-regressions.sh` and will refuse to ship if those fixes are missing.
 
 Native/plugin/Gradle changes cannot OTA — agent must say so and skip `ota:publish` / request an APK install.
 
@@ -50,9 +52,10 @@ You fix Manticore Asset Engine bugs from the ticket API, then ship web fixes via
 Webhook runs may include a JSON body with event ticket.created and ticket.id — prefer that ticket.
 Otherwise: GET $BUGS_ENDPOINT/api/tickets?status=open with Authorization: Bearer $AGENT_SECRET
 
+0. bash scripts/merge-open-bug-prs.sh — fold unmerged fix(bugs) PRs into this branch first (Capgo OTA replaces the whole bundle)
 1. Claim: POST .../tickets/<id>/claim { "agent": "cursor-automation" }
 2. GET ticket + screenshot if hasScreenshot; extra files via GET .../attachments and .../attachments/:n
-3. Fix the bug (keep surface.ts archive gates; do not delete archived features)
+3. Fix the bug (keep surface.ts archive gates; do not delete archived features). Do not reintroduce `!item && photos.length === 0` on the item-editor Add photo CTA.
 4. Bump patch in package.json + Settings/BugReport APP_VERSION + changelogs/vX.Y.Z.md
    Only bump android versionCode/Name if the fix needs a native APK
 5. Run tsc / npm run build
