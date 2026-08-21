@@ -35,7 +35,7 @@ import { getEbayConnection, isEbayConnected } from '@/features/resell/ebayAccoun
 import { delistEbayListing, EbayError } from '@/features/resell/ebayApi'
 import { itemsRepo } from '@/db/repositories/items'
 import { openExternal } from '@/lib/openExternal'
-import { itemPhotoList, primaryItemPhoto } from '@/features/items/itemPhotos'
+import { displayItemPhoto, itemPhotoList, MAX_ITEM_PHOTOS } from '@/features/items/itemPhotos'
 import { itemKindLabel, isImageMime } from '@/features/documents/documentScanner'
 import { FileBlobThumb } from '@/features/documents/FileBlobThumb'
 import { shareOrDownload } from '@/lib/labelRender'
@@ -71,7 +71,7 @@ export function ItemDetailPage() {
   const [delistMsg, setDelistMsg] = useState<string | null>(null)
   const [diamondOpen, setDiamondOpen] = useState(false)
 
-  const photoUrl = useObjectUrl(item ? primaryItemPhoto(item) ?? item.modelIcon : undefined)
+  const photoUrl = useObjectUrl(item ? displayItemPhoto(item) : undefined)
   const gallery = itemPhotoList(item)
   const docUrl = useObjectUrl(item?.fileBlob ?? item?.photo)
 
@@ -188,13 +188,31 @@ export function ItemDetailPage() {
         {/* Hero: photo / 3D */}
         <Card className="overflow-hidden">
           {item.model3d ? (
-            <Model3DViewer glb={item.model3d} />
+            <Model3DViewer
+              glb={item.model3d}
+              onUseAsPhoto={async (blob) => {
+                const next = [blob, ...gallery.filter((b) => b !== blob)].slice(
+                  0,
+                  MAX_ITEM_PHOTOS,
+                )
+                await itemsRepo.update(item.id, {
+                  photo: blob,
+                  photos: next,
+                  modelIcon: blob,
+                })
+              }}
+            />
           ) : photoUrl ? (
             <img src={photoUrl} alt={item.name} className="max-h-64 w-full object-contain" />
           ) : (
-            <div className="flex h-32 items-center justify-center bg-gradient-to-br from-slate-100 to-slate-200 text-4xl font-bold text-slate-400">
-              {item.name.charAt(0).toUpperCase()}
-            </div>
+            <button
+              type="button"
+              onClick={() => setEditOpen(true)}
+              className="flex h-32 w-full flex-col items-center justify-center gap-1 bg-gradient-to-br from-brand-50 to-slate-100 text-brand-800 active:bg-brand-100"
+            >
+              <span className="text-3xl">📷</span>
+              <span className="text-sm font-bold">Add photo</span>
+            </button>
           )}
           {gallery.length > 1 && (
             <div className="flex gap-2 overflow-x-auto border-t border-border p-2">

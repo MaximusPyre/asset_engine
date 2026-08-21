@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
 # Build web assets, Capgo-zip them, upload to manticore-ota, set production channel.
+# Capgo replaces the entire web bundle — merge open fix(bugs) PRs and refuse
+# to publish if earlier OTA fixes (receipt Add photo, PhotoEditor, attachments)
+# are missing from the tree.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+# npm run sets npm_config_prefix, which nvm refuses to load under.
+unset npm_config_prefix || true
+
 if [[ -s "$HOME/.nvm/nvm.sh" ]]; then
+  unset npm_config_prefix
   # shellcheck disable=SC1090
   . "$HOME/.nvm/nvm.sh"
   nvm use 22 >/dev/null 2>&1 || nvm use 20 >/dev/null 2>&1 || true
@@ -23,6 +30,11 @@ if [[ -z "${OTA_PUBLISH_SECRET:-}" ]]; then
     exit 1
   fi
 fi
+
+echo "==> Folding in open fix(bugs) PRs (Capgo replaces the whole web bundle)"
+bash "$ROOT/scripts/merge-open-bug-prs.sh"
+echo "==> Checking prior OTA bug fixes are still in the tree"
+bash "$ROOT/scripts/check-ota-regressions.sh"
 
 VERSION="$(node -p "require('./package.json').version")"
 echo "==> Building web bundle for OTA $VERSION"

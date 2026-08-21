@@ -1,6 +1,9 @@
 # Manticore Bugs
 
-Cloudflare Worker that collects in-app bug reports (with optional screenshots) and exposes an agent API for Cursor Automations to claim, fix, and resolve tickets.
+Cloudflare Worker that collects in-app bug reports (optional photos and short videos in R2) and exposes an agent API for Cursor Automations to claim, fix, and resolve tickets.
+
+Create payload: `screenshotDataUrl` (legacy first image) and/or `attachments: [{ dataUrl, fileName?, kind? }]`.
+Agent can `GET /api/tickets/:id/attachments` and `GET /api/tickets/:id/attachments/:n`.
 
 ## Setup
 
@@ -44,7 +47,7 @@ npx wrangler secret put CURSOR_WEBHOOK_URL
 
 1. `GET /api/tickets?status=open` with `Authorization: Bearer $AGENT_SECRET`
 2. Claim the oldest ticket
-3. Download screenshot if present
+3. Download screenshot if present (`GET .../screenshot`); extra files via `GET .../attachments`
 4. Reproduce from title/body/route/appVersion
 5. Fix in this repo; bump patch version + changelog
 6. Open a PR; `POST .../resolve` with `{ status: "fixed", prUrl, notes }`

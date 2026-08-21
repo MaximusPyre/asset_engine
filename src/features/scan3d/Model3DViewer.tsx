@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useObjectUrl } from '@/lib/useObjectUrl'
 
 /**
@@ -29,15 +29,35 @@ declare module 'react' {
   }
 }
 
+type ModelViewerElement = HTMLElement & {
+  toBlob?: (options?: {
+    mimeType?: string
+    qualityArgument?: number
+    idealAspect?: boolean
+  }) => Promise<Blob>
+}
+
 let loaderPromise: Promise<unknown> | null = null
 function ensureModelViewer(): Promise<unknown> {
   if (!loaderPromise) loaderPromise = import('@google/model-viewer')
   return loaderPromise
 }
 
-export function Model3DViewer({ glb, compact = false }: { glb: Blob; compact?: boolean }) {
+export function Model3DViewer({
+  glb,
+  compact = false,
+  onUseAsPhoto,
+}: {
+  glb: Blob
+  compact?: boolean
+  /** Capture the current camera view as a still — used as the main photo. */
+  onUseAsPhoto?: (blob: Blob) => void
+}) {
   const url = useObjectUrl(glb)
   const [ready, setReady] = useState(false)
+  const [capturing, setCapturing] = useState(false)
+  const [captureMsg, setCaptureMsg] = useState<string | null>(null)
+  const viewerRef = useRef<ModelViewerElement | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -49,12 +69,33 @@ export function Model3DViewer({ glb, compact = false }: { glb: Blob; compact?: b
     }
   }, [])
 
+  const captureView = async () => {
+    if (!onUseAsPhoto) return
+    const el = viewerRef.current
+    if (!el?.toBlob) {
+      setCaptureMsg('3D view is still loading — try again in a moment.')
+      return
+    }
+    setCapturing(true)
+    setCaptureMsg(null)
+    try {
+      const blob = await el.toBlob({ mimeType: 'image/png', idealAspect: true })
+      onUseAsPhoto(blob)
+      setCaptureMsg('Saved as the main photo.')
+    } catch {
+      setCaptureMsg('Could not capture this view — wait for the model to finish loading.')
+    } finally {
+      setCapturing(false)
+    }
+  }
+
   if (!url) return null
 
   if (compact) {
     // Bare viewer that fills its parent (pack reveal cards, thumbnails).
     return ready ? (
       <model-viewer
+        ref={viewerRef}
         src={url}
         alt="3D model"
         auto-rotate
@@ -72,6 +113,7 @@ export function Model3DViewer({ glb, compact = false }: { glb: Blob; compact?: b
     <div className="relative overflow-hidden rounded-2xl bg-gradient-to-b from-slate-100 to-slate-200">
       {ready ? (
         <model-viewer
+          ref={viewerRef}
           src={url}
           alt="3D model"
           camera-controls
@@ -90,6 +132,21 @@ export function Model3DViewer({ glb, compact = false }: { glb: Blob; compact?: b
       <span className="absolute left-2 top-2 rounded-full bg-violet-600/90 px-2 py-0.5 text-[10px] font-bold text-white">
         ✨ AI 3D MODEL
       </span>
+      {onUseAsPhoto && (
+        <button
+          type="button"
+          disabled={!ready || capturing}
+          onClick={() => void captureView()}
+          className="absolute right-2 top-2 rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-semibold text-slate-800 shadow-sm disabled:opacity-60"
+        >
+          {capturing ? 'Saving…' : 'Use as photo'}
+        </button>
+      )}
+      {captureMsg && (
+        <p className="absolute bottom-2 left-2 right-2 rounded-lg bg-black/55 px-2 py-1 text-center text-[11px] font-medium text-white">
+          {captureMsg}
+        </p>
+      )}
     </div>
   )
 }
